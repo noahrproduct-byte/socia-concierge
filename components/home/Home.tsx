@@ -17,7 +17,7 @@ import IntroGate from "@/components/intro/IntroGate";
 import { AskDemo, Engine, Orbit, Problem, Results, Steps } from "./HomeStory";
 import Transform from "./Transform";
 import Evidence from "./Evidence";
-import { LaunchCountdown, LaunchWas } from "@/components/pricing/Launch";
+import { LaunchKeep, LaunchOffer, LaunchWas } from "@/components/pricing/Launch";
 import "./home.css";
 import { START_HREF, START_LABEL } from "@/lib/signups";
 
@@ -316,7 +316,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
                 {yearly ? <>Pay monthly, <em>or save yearly.</em></> : <>Monthly plans. <em>No lock-in.</em></>}
               </h2>
             </div>
-            <LaunchCountdown className="hm-launch" />
+            <LaunchOffer className="hm-launch" />
             <div className="hm-plans" data-reveal="children" style={{ "--plans": SALE_ORDER.length } as React.CSSProperties}>
               {SALE_ORDER.map((id) => {
                 const p = PLANS[id];
@@ -325,11 +325,12 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
                   <div key={id} className="hm-plan">
                     <h3>{p.name}</h3>
                     <div>
-                      <LaunchWas plan={id} price={p.priceMonthly} />
+                      <LaunchWas plan={id} />
                       <div className="hm-price">
                         <b>${p.priceMonthly}</b>
                         <span>per month</span>
                       </div>
+                      <LaunchKeep plan={id} />
                       {yearly && isPaidPlanId(id) && (
                         <p className="hm-price-yearly">Or <b>{money(YEARLY_PER_MONTH[id])}</b> a month, billed yearly. Save {money(yearlySaving(id))} a year.</p>
                       )}

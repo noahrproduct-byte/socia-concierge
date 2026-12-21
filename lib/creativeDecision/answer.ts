@@ -3,7 +3,9 @@
 //
 // The decision step decides in software everything a rule can decide. What only the person's own words can tell (the
 // reading the separate keyword readers did) is taken from the cut's EXISTING model answer: the `studio_edl` answer
-// gains one optional field, `decision`, so no model call is added. It is sent only with CREATIVE_DECISION_ENGINE=1 and
+// gains one optional field, `decision`, so no model call is added. (With STUDIO_CRAFT on as well the field no longer fits
+// the API's grammar limit inside the cut's answer, so the same rules and schema are sent in a small call of their own
+// beside it: analysis.ts decisionApart and readDecision, 2026-12-20.) It is sent only with CREATIVE_DECISION_ENGINE=1 and
 // only on a cut whose brief holds words or settings of the person's (analysis.ts opportunityEdl, `decisionStep`). With
 // the switch off the schema and the prompt are byte for byte what they were.
 //

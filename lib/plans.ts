@@ -27,6 +27,8 @@
 // on top, so limits can be tuned from the database without touching code.
 
 
+import { priceNow } from "./launch";
+
 export type PlanId = "free" | "starter" | "growth" | "pro" | "scale";
 
 /** Ascending order; used for "requires Growth or higher" comparisons. */
@@ -341,11 +343,11 @@ export type PlanConfig = {
   id: PlanId;
   name: string;
   /**
-   * USD per month on a monthly plan. 0 for Free. Since 2026-11-17 (Noah) these are the full
-   * prices; a yearly plan costs less each month (lib/yearly.ts). Subscribers who joined at the
-   * launch prices keep them (their Stripe price never changes).
+   * USD per month a new member pays on a monthly plan right now (0 for Free): the launch price until the
+   * 50% launch offer ends on January 20, 2027, the standard price after (lib/launch.ts priceNow, read at
+   * the moment it is used). Subscribers keep the Stripe price they joined on; it never changes.
    */
-  priceMonthly: number;
+  readonly priceMonthly: number;
   /**
    * The most this plan's AI may cost SOCIA in a calendar month (Claude, transcription, music), in USD.
    * Past it, AI features pause until the 1st (lib/aiSpend.ts). A safety net since AI runs on credits
@@ -470,7 +472,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
   starter: {
     id: "starter",
     name: "Starter",
-    priceMonthly: 29.99,
+    get priceMonthly() { return priceNow("starter"); },
     aiSpendCapUsd: 15,
     tagline: "Run up to two brands with SOCIA.",
     audience: "Creators and small businesses managing one or two brands.",
@@ -482,7 +484,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
   growth: {
     id: "growth",
     name: "Growth",
-    priceMonthly: 49.99,
+    get priceMonthly() { return priceNow("growth"); },
     aiSpendCapUsd: 28,
     tagline: "Grow multiple brands across every platform.",
     audience: "Growing creators and businesses managing multiple brands and social platforms.",
@@ -495,12 +497,12 @@ export const PLANS: Record<PlanId, PlanConfig> = {
   pro: {
     id: "pro",
     name: "Pro",
-    priceMonthly: 79.99,
+    get priceMonthly() { return priceNow("pro"); },
     aiSpendCapUsd: 42,
     tagline: "Manage brands, clients, and teams at scale.",
     audience: "Agencies, teams, multi-location businesses, and people managing many brands or clients.",
     limits: { workspaces: 15, competitors: 30, team_members: 10, analytics_history_days: HISTORY_ALL_RETAINED, ...STUDIO_LIMITS.pro, studio_storage_gb: 50, assistant_requests_per_minute: 60, assistant_posts_per_hour: 20, ...STREAM_LIMITS.pro },
-    // Prices set 2026-11-02 (Noah: $19.99 / $34.99 / $49.99). AI allowances
+    // Prices first set 2026-11-02; since 2026-12-20 they come from lib/launch.ts. AI allowances
     // were trimmed so a customer who uses all of them roughly breaks even
     // (from estimated per-use AI costs; lib/aiUsage.ts records the real ones); Pro's extra
     // value is brands, seats and team features. Tune in plan_config_overrides.
@@ -511,7 +513,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
   scale: {
     id: "scale",
     name: "Scale",
-    priceMonthly: 119.99,
+    get priceMonthly() { return priceNow("scale"); },
     // Scale's AI budget is Pro's; the Clipper and AI Studio are paid for in
     // credits on top (lib/credits/config.ts), priced from what they cost SOCIA.
     aiSpendCapUsd: 42,

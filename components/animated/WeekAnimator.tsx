@@ -17,6 +17,7 @@ import { uploadMedia } from "@/lib/supabase/uploadMedia";
 import { ANIMATED_FPS, ANIMATED_SIZE, specTimeline, type AnimatedSpec } from "@/lib/animated/spec";
 import { AnimatedComposition } from "./AnimatedComposition";
 import { readableDay } from "@/lib/animated/day";
+import { actionCredits } from "@/lib/credits/config";
 
 type Pick = { index: number; day: string; animated: boolean; planned?: boolean; reason: string };
 type Made = { index: number; day: string; spec: AnimatedSpec; blob: Blob; keep: boolean };
@@ -147,7 +148,7 @@ export default function WeekAnimator({ open, onOpenChange, planId, skip, whenFor
         {!picks.length && <p className="wka-lead">Every day of this plan is already scheduled, posted or turned down.</p>}
       </>
     );
-    actions = <Button variant="primary" disabled={!chosen.length} onClick={() => void make()} title="Each video counts as one animated video">{chosen.length ? `Make ${chosen.length} video${chosen.length === 1 ? "" : "s"}` : "Choose a day"}</Button>;
+    actions = <Button variant="primary" disabled={!chosen.length} onClick={() => void make()} title="Each video counts as one animated video">{chosen.length ? `Make ${chosen.length} video${chosen.length === 1 ? "" : "s"}, ${chosen.length * actionCredits("animated_videos")} credits` : "Choose a day"}</Button>;
   } else if (phase.kind === "making") {
     body = <p className="mwa-status" role="status"><Loader2 size={14} className="spin" aria-hidden /> {phase.step === "writing" ? "Writing" : "Making"} {readableDay(phase.current)} ({phase.done + 1} of {phase.total}). Keep this window open.</p>;
   } else if (phase.kind === "review" || phase.kind === "scheduling") {

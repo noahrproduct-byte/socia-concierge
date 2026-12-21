@@ -89,11 +89,12 @@ export type Action =
   | "delete_workspace" // owner only
   | "manage_workspace" // rename, brand profile
   | "delete_on_platform" // remove a published post from its platform (lib/platformDelete)
-  | "assign_work";       // hand a plan post to someone (lib/teamWorkServer)
+  | "assign_work"        // hand a plan post to someone (lib/teamWorkServer)
+  | "edit_plan";         // change a saved Content Plan itself: its posts, ideas, days, decisions (lib/planEditRole.ts)
 
 const ROLE_ACTIONS: Record<WorkspaceRole, Set<Action>> = {
-  owner: new Set(["draft", "publish", "connect", "invite", "remove_member", "change_role", "billing", "delete_workspace", "manage_workspace", "delete_on_platform", "assign_work"]),
-  admin: new Set(["draft", "publish", "connect", "invite", "remove_member", "manage_workspace", "delete_on_platform", "assign_work"]),
+  owner: new Set(["draft", "publish", "connect", "invite", "remove_member", "change_role", "billing", "delete_workspace", "manage_workspace", "delete_on_platform", "assign_work", "edit_plan"]),
+  admin: new Set(["draft", "publish", "connect", "invite", "remove_member", "manage_workspace", "delete_on_platform", "assign_work", "edit_plan"]),
   // A member makes drafts (the header of this file): the studio's uploads, cuts and exports are drafts until an owner or admin publishes them.
   member: new Set(["draft"]),
 };
@@ -116,6 +117,7 @@ export function forbiddenCopy(action: Action): string {
     case "manage_workspace": return "Only the workspace owner or an admin can change workspace settings.";
     case "delete_on_platform": return "Only the workspace owner or an admin can delete a post from a platform.";
     case "assign_work": return "Only the workspace owner or an admin can hand out the plan's videos.";
+    case "edit_plan": return "Only the workspace owner or an admin can change the plan.";
   }
 }
 

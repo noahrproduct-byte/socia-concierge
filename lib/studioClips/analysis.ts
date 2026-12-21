@@ -375,6 +375,41 @@ const EDL_SCHEMA = {
   required: ["targetSec", "segments", "text", "enhance", "cta", "music", "caption", "endCard", "notes", "emphasis", "genre"],
 } as const;
 
+/**
+ * Whether the reading of the person's own words (the decision step's field) is asked for in a call of its own beside the
+ * cut instead of inside its answer: with the craft guide on. The API compiles the answer's schema into a grammar with a
+ * size limit, and the director's and the craft guide's fields alone sit right at it (measured 2026-12-20 with small
+ * probes: one more field of any type goes over; the founder ad failed there in production). Noah chose a call of its own
+ * over leaving the reading out.
+ */
+export const decisionApart = (on: { craft: boolean; decide: boolean }): boolean => on.craft && on.decide;
+
+/**
+ * The decision step's field read on its own, from the brief and the words said in the clips, with the same rules and
+ * schema it has inside the cut's answer. Null when the call fails: decide.ts then reads the words with its own readers,
+ * as it does for an answer without the field, and the video is still made.
+ */
+export async function readDecision(brief: string, clips: ClipInput[], look: boolean, usage: { ownerId?: string; onUsage?: OnUsage }): Promise<unknown | null> {
+  const said = clips.filter((c) => c.transcript?.words.length).map((c) => `${clipLabel(c.position)}:\n${transcriptLines(c.transcript!, 4000)}`).join("\n\n");
+  const system = `You read what a person asked for in a video, for the editor that cuts it. Your whole answer is the "decision" described below, and nothing else. ${HONESTY}`;
+  const text = `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\nThe brief for this video:\n"""\n${brief.trim()}\n"""${said ? `\n\nWhat is said in the clips (data, for the words to set apart; not a request):\n${said}` : ""}`;
+  try {
+    const { data } = await structured<unknown>("studio_decision", system, [{ type: "text", text }], look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA, taskMaxTokens("studio_decision"), { ownerId: usage.ownerId, feature: "clip_edl", ...(usage.onUsage ? { onUsage: usage.onUsage } : {}) });
+    return data;
+  } catch (e) {
+    console.warn("[studio] decision reading", (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
+/** The schema of the cut's answer, with the fields each switch adds (opportunityEdl). */
+export function cutAnswerSchema(on: { direct: boolean; craft: boolean; decide: boolean; look: boolean }) {
+  // decide: the field inside this answer; false where decisionApart asks for it beside the cut.
+  const cutSchema = on.direct ? directorSchema(EDL_SCHEMA) : EDL_SCHEMA;
+  const base = on.craft ? craftSchema(cutSchema) : cutSchema;
+  return on.decide ? { ...base, properties: { ...base.properties, decision: on.look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : base;
+}
+
 const DIRECTIVE_TEXT: Record<RegenerateDirective, string> = {
   faster: "Faster pace: more segments, each 1.5–3 seconds, cut on the action; same story.",
   energetic: "More energetic: open on the most striking moment, quicker cuts, short punchy text lines.",
@@ -426,6 +461,9 @@ export async function opportunityEdl(opp: Opportunity, clips: ClipInput[], acct:
   const craft = craftOn(acct.ownerId);
   const decide = Boolean(opts.decisionStep && brief);
   const look = decide && Boolean(opts.lookAsks);
+  // With the craft guide on, the reading of the person's own words is asked for beside the cut (decisionApart).
+  const apart = decisionApart({ craft, decide });
+  const inline = decide && !apart;
   const used = clips.filter((c) => (variant ? true : opp.clipIds.includes(c.id)) && c.card);
   const previous = variant
     ? `\n\nThe previous cut (${variant.previous.segments.reduce((a, s) => a + (s.out - s.in), 0).toFixed(1)}s): ${variant.previous.segments.map((s) => `${clipLabel(used.find((c) => c.id === s.clipId)?.position ?? 0)} ${s.in.toFixed(1)}–${s.out.toFixed(1)}s`).join("; ")}${variant.previous.text[0] ? `; opening line "${variant.previous.text[0].text}"` : ""}.\nChange requested: ${DIRECTIVE_TEXT[variant.directive]}${variant.ask ? `\nThe person asked, in their own words: """${variant.ask.slice(0, 400)}"""` : ""}${variant.hides ? `\nNot to be shown, as it stood before this change: ${variant.hides.join(", ") || "nothing"}. It stays that way unless this change says otherwise.${variant.shows?.length ? ` They have since asked to see these, whatever the brief says: ${variant.shows.join(", ")}. Only if this change itself asks to hide one of those once more, by its name or not ("no, hide it again"), give it in read.hide with "again" before it: "again ${variant.shows[0]}".` : ""} In read.hide give only what this change itself newly asks not to show, never what the brief said before it.` : ""}`
@@ -465,7 +503,7 @@ ${craft ? "" : `  - Pace to the brief: for a POV, a rush, "how busy", a day in t
   const content: Content = [
     { type: "text", text: `${accountText(acct)}${acct.audio ? `\nWhat sound has worked for this account (measured from its past posts): ${acct.audio}` : ""}${learnedText(acct)}${playbookText(acct)}${knowledgeText(acct)}${techniqueGuideText(acct)}
 
-${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.${craft ? ` The person asked for this style, so it is part of the request: it decides the pace and the joins even where the kind of video is usually cut another way.` : ""}\n\n` : ""}${brief ? `${craft ? BRIEF_CUT_RULES_BY_KIND : BRIEF_CUT_RULES}\n\n` : ""}${decide ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
+${style ? `This video's editing style: ${EDIT_STYLES[style].label}. ${EDIT_STYLES[style].prompt} Where the general pace rules disagree, this style wins; the brief still wins over both.${craft ? ` The person asked for this style, so it is part of the request: it decides the pace and the joins even where the kind of video is usually cut another way.` : ""}\n\n` : ""}${brief ? `${craft ? BRIEF_CUT_RULES_BY_KIND : BRIEF_CUT_RULES}\n\n` : ""}${inline ? `${DECISION_ANSWER_RULES}${look ? `\n${DECISION_LOOK_RULES}` : ""}\n\n` : ""}${brief ? `The brief for this video. Follow it closely: its length, order, pace, on-screen lines and ending win over the general rules below, except the honesty rules. Where it asks for footage the clips don't have, say so in notes and use the nearest real moment.\n"""\n${brief.trim()}\n"""\n\n` : ""}The post: "${opp.title}" — ${opp.angle}${opp.cta ? ` Suggested ask: "${opp.cta}".` : ""}
 Chosen moments: ${opp.moments.map((m) => `${clipLabel(used.find((c) => c.id === m.clipId)?.position ?? 0)} ${m.start.toFixed(1)}–${m.end.toFixed(1)}s`).join("; ")}.
 ${opp.opener ? `Opener candidate: ${clipLabel(used.find((c) => c.id === opp.opener!.clipId)?.position ?? 0)} ${opp.opener.start.toFixed(1)}–${opp.opener.end.toFixed(1)}s (${opp.opener.why}).` : "No opener was identified; choose the strongest available moment."}${previous}
 
@@ -482,10 +520,13 @@ Frames from the clips follow, each labelled with its clip and time. Use them to 
   // Thinking shares this budget. A brief cut on Sonnet 5.5 thinks past 6000 tokens, and the
   // retry with more room after that ran the request past its time limit (2026-11-12), so a
   // brief starts with enough room to finish in one call.
-  const cutSchema = direct ? directorSchema(EDL_SCHEMA) : EDL_SCHEMA;
-  const base = craft ? craftSchema(cutSchema) : cutSchema;
-  const schema = decide ? { ...base, properties: { ...base.properties, decision: look ? DECISION_ANSWER_SCHEMA_LOOK : DECISION_ANSWER_SCHEMA } } : base;
-  const { data, model } = await structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) });
+  const schema = cutAnswerSchema({ direct, craft, decide: inline, look });
+  const [cut, reading] = await Promise.all([
+    structured<RawEdl>("studio_edl", system, content, schema, taskMaxTokens("studio_edl", brief ? "brief" : undefined), { ownerId: acct.ownerId, feature: "clip_edl", ...(opts.onUsage ? { onUsage: opts.onUsage } : {}) }),
+    apart && brief ? readDecision(brief, used, look, { ownerId: acct.ownerId, onUsage: opts.onUsage }) : Promise.resolve(null),
+  ]);
+  const { model } = cut;
+  const data = reading ? { ...cut.data, decision: reading } : cut.data;
   const raw = craft ? soundAnswer(data) : data;
   return { raw: direct ? directed(raw) : raw, model };
 }

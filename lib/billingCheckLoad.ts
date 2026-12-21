@@ -3,6 +3,7 @@
 // Read-only; returns no secret. Server only.
 import type Stripe from "stripe";
 import { getStripe, priceIdFor, isProductId, resolvePriceId, type PaidPlan } from "./stripe";
+import { STANDARD_PRICE, launchOn, priceNowCents } from "./launch";
 import { SALE_ORDER, checkoutAvailable, type PlanId } from "./plans";
 import type { BillingFacts, PriceFacts, PromoFacts } from "./billingCheck";
 
@@ -18,14 +19,18 @@ async function priceFacts(stripe: Stripe, plan: PaidPlan, interval: "month" | "y
   const configured = priceIdFor(plan, interval);
   if (!configured) return { plan, configured: "missing", price: null, product: null, error: null };
   try {
-    const priceId = await resolvePriceId(stripe, plan, interval);
+    // Monthly: the price checkout charges now (the product's active price at the advertised amount), as checkout picks it.
+    const priceId = await resolvePriceId(stripe, plan, interval, interval === "month" ? priceNowCents(plan) : null);
     const price = priceId ? await stripe.prices.retrieve(priceId, { expand: ["product"] }) : null;
+    const stdId = interval === "month" && launchOn() ? await resolvePriceId(stripe, plan, "month", Math.round(STANDARD_PRICE[plan] * 100)) : null;
+    const std = stdId ? await stripe.prices.retrieve(stdId) : null;
     const prod = price && typeof price.product === "object" && !("deleted" in price.product && price.product.deleted) ? (price.product as Stripe.Product)
       : isProductId(configured) ? await stripe.products.retrieve(configured) : null;
     const taxCode = prod?.tax_code == null ? null : typeof prod.tax_code === "string" ? prod.tax_code : prod.tax_code.id;
     return {
       plan, configured: isProductId(configured) ? "product" : "price", error: null,
       price: price ? { id: price.id, active: price.active, currency: price.currency, unitAmount: price.unit_amount, interval: price.recurring?.interval ?? null, taxBehavior: price.tax_behavior ?? null } : null,
+      ...(interval === "month" && launchOn() ? { standard: std ? { id: std.id, active: std.active, currency: std.currency, unitAmount: std.unit_amount, interval: std.recurring?.interval ?? null, taxBehavior: std.tax_behavior ?? null } : null } : {}),
       product: prod ? { id: prod.id, name: prod.name, active: prod.active, taxCode } : null,
     };
   } catch (e) {
@@ -53,6 +58,7 @@ export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
       return {
         active: c.active, isDefault: c.is_default,
         updateEnabled: f.subscription_update.enabled, productIds: (f.subscription_update.products ?? []).map((p) => p.product),
+        productPrices: Object.fromEntries((f.subscription_update.products ?? []).map((p) => [p.product, p.prices ?? []])),
         updateProration: f.subscription_update.proration_behavior ?? null,
         cancelEnabled: f.subscription_cancel.enabled, cancelMode: f.subscription_cancel.mode ?? null,
         cardUpdate: f.payment_method_update.enabled,

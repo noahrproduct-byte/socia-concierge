@@ -64,7 +64,6 @@ export const TASKS = {
   comment_reply: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_COMMENT_REPLY", effort: "low", maxTokens: 1024, background: "sometimes", where: "lib/commentDrafts.ts", candidate: "claude-haiku-5-5, effort low; batch for the 30-minute job" },
   content_guide: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_CONTENT_GUIDE", effort: "medium", maxTokens: 4000, background: "no", where: "lib/studioGuideLoad.ts", candidate: "effort low" },
   brief_enhance: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_BRIEF_ENHANCE", effort: "medium", maxTokens: 1500, background: "no", where: "app/api/studio/projects/[id]/brief/enhance/route.ts", candidate: "effort low" },
-  animated_improve: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ANIMATED_IMPROVE", effort: "medium", maxTokens: 1200, background: "no", where: "app/api/animated/improve/route.ts", candidate: "effort low" },
   clipper_captions: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_CLIPPER_CAPTIONS", effort: null, maxTokens: 4000, background: "yes", where: "lib/aiStudio/captions.ts", candidate: "effort low (none is sent today); batch" },
 
   // ---------------------------------------------------------------- Ideas and plans
@@ -116,6 +115,9 @@ export const TASKS = {
   studio_batch: { tier: "advanced", base: "main", env: "ANTHROPIC_MODEL_STUDIO_BATCH", effort: "high", maxTokens: 4000, background: "yes", where: "lib/studioClips/analysis.ts batchGroups", candidate: "effort medium" },
   // Noah, 2026-12-11 (Dough to box): the cut is the product; it plans on the main model.
   studio_edl: { tier: "advanced", base: "main", env: "ANTHROPIC_MODEL_STUDIO_EDL", effort: "high", maxTokens: 8000, variants: { brief: 16000 }, background: "no", where: "lib/studioClips/analysis.ts edl (Make This Video, brief, regenerate)", candidate: "effort medium" },
+  // With STUDIO_CRAFT and the decision step both on, the reading of the person's own words no longer fits in the cut's
+  // answer (the API's grammar limit, 2026-12-20), so it is asked for beside it (Noah chose this over dropping it).
+  studio_decision: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_DECISION", effort: "low", maxTokens: 3000, background: "no", where: "lib/studioClips/analysis.ts readDecision (beside the cut, only with STUDIO_CRAFT and the decision step)", candidate: "claude-haiku-5-5" },
   studio_review: { tier: "advanced", base: "main", env: "ANTHROPIC_MODEL_STUDIO_REVIEW", effort: "medium", maxTokens: 4000, background: "no", where: "lib/studioClips/analysis.ts storyVerdict, from lib/studioClips/storyCheck.ts (the director's check of a cut, then at most one remake)", candidate: "effort low" },
   reference_breakdown: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_EDL", effort: "high", maxTokens: 6000, background: "no", where: "lib/studioClips/analysis.ts breakDownReference (also Learn my editing style)", candidate: "effort medium" },
   studio_visuals: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_STUDIO_EDL", effort: "medium", maxTokens: 6000, background: "no", where: "lib/studioClips/visualsModel.ts", candidate: "effort low" },

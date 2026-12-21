@@ -5,9 +5,10 @@ import { openPlatformsText } from "@/lib/platformStatus";
 import { INTRO_COOKIE, visitorIntroDue } from "@/lib/intro";
 import { marketingFonts } from "@/components/home/fonts";
 import { priceIdFor } from "@/lib/stripe";
+import { YEARLY_ON_SALE } from "@/lib/yearly";
 
 /** Yearly plans are on sale once all four yearly prices are set (lib/yearly.ts). */
-const yearlyOnSale = () => (["starter", "growth", "pro", "scale"] as const).every((p) => priceIdFor(p, "year"));
+const yearlyOnSale = () => YEARLY_ON_SALE && (["starter", "growth", "pro", "scale"] as const).every((p) => priceIdFor(p, "year"));
 
 
 const TAGLINE =
