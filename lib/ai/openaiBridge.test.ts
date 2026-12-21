@@ -3,10 +3,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/providerAlarm", () => ({ raiseAdminAlarm: vi.fn(() => Promise.resolve()) }));
+// The cost ledger's writes, stood in for: what would be reserved, settled or left uncertain is read from the calls.
+vi.mock("@/lib/costLedger/guard", async (orig) => ({
+  ...(await orig<typeof import("@/lib/costLedger/guard")>()),
+  later: (fn: () => Promise<unknown>) => { void fn(); },
+  reserveFor: vi.fn(async (spec: { provider: string }) => ({ id: "t1", key: "k1", mode: "enforce", wouldRefuse: null, provider: spec.provider, ready: Promise.resolve("t1") })),
+  settleTicket: vi.fn(async () => null),
+  uncertainTicket: vi.fn(async () => null),
+}));
 
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
-import { asClaudeStream, dropNulls, fromResponses, needsAdmin, openAiBridge, openAiEffort, pictureUrls, strictSchema, toResponses, untranslatable } from "./openaiBridge";
-import { claudeFallback, isOpenAiModel } from "./openaiModels";
+import { asClaudeStream, brokenJson, dropNulls, fromResponses, needsAdmin, openAiBridge, openAiEffort, pictureUrls, resetOpenAiBridge, safeReason, strictSchema, toResponses, untranslatable } from "./openaiBridge";
+import { claudeFallback, isOpenAiModel, openAiTimeoutMs } from "./openaiModels";
+import { reserveFor, settleTicket, uncertainTicket } from "@/lib/costLedger/guard";
 import { effortFor, isTask, OPENAI_TASKS, taskModel } from "./tasks";
 import { claudeMicros, hasListPrice, listPrice } from "@/lib/aiSpend";
 import { claudeEstimate } from "@/lib/costLedger/claude";
@@ -25,8 +34,9 @@ function door(answer: (c: Call) => Response | Promise<Response>) {
 }
 const claudeAnswer = () => Response.json({ id: "msg_1", type: "message", model: "claude-opus-5-5", content: [{ type: "text", text: "from Claude" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } });
 
-beforeEach(() => { vi.stubEnv("OPENAI_API_KEY", "test-key"); vi.spyOn(console, "warn").mockImplementation(() => {}); });
-afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.mocked(raiseAdminAlarm).mockClear(); });
+const tick = () => new Promise((r) => setTimeout(r, 0));
+beforeEach(() => { resetOpenAiBridge(); vi.stubEnv("OPENAI_API_KEY", "test-key"); vi.spyOn(console, "warn").mockImplementation(() => {}); });
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); for (const f of [raiseAdminAlarm, reserveFor, settleTicket, uncertainTicket]) vi.mocked(f).mockClear(); });
 
 describe("which models are OpenAI's and who stands in for them", () => {
   it("gpt models are OpenAI's; Claude's and none are not", () => {
@@ -40,6 +50,19 @@ describe("which models are OpenAI's and who stands in for them", () => {
     expect(claudeFallback("gpt-6-luna")).toBe("claude-haiku-5-5");
     vi.stubEnv("ANTHROPIC_MODEL_FAST", "claude-haiku-5-5");
     expect(claudeFallback(TERRA)).toBe("claude-haiku-5-5");
+  });
+  it("a stand-in is never one of OpenAI's, whatever the base models were set to", () => {
+    vi.stubEnv("ANTHROPIC_MODEL", SOL);
+    vi.stubEnv("ANTHROPIC_MODEL_FAST", TERRA);
+    expect(claudeFallback(SOL)).toBe("claude-opus-5-5");
+    expect(claudeFallback(TERRA)).toBe("claude-sonnet-5-5");
+    expect(taskModel("caption")).toBe("claude-sonnet-5-5");
+    expect(taskModel("studio_batch")).toBe("claude-opus-5-5");
+  });
+  it("the quick steps get less time than the cut and the designs, and both less than their routes", () => {
+    expect(openAiTimeoutMs(TERRA)).toBeLessThanOrEqual(60_000);
+    expect(openAiTimeoutMs(SOL)).toBeLessThanOrEqual(120_000);
+    expect(openAiTimeoutMs(SOL)).toBeGreaterThan(87_000);
   });
   it("only the video editor's steps can be moved to OpenAI", () => {
     vi.stubEnv("SOCIA_MODEL_OVERRIDES", JSON.stringify({ studio_edl: SOL, studio_instruct: TERRA, caption: SOL, comment_reply: TERRA, studio_make_review: "claude-opus-5-5" }));
@@ -129,6 +152,10 @@ describe("OpenAI's answer in Claude's shape", () => {
     expect(fromResponses(done("x", { status: "incomplete", incomplete_details: { reason: "content_filter" } }), o)).toEqual({ unusable: "status incomplete (content_filter)" });
     expect(fromResponses(done("  "), { ...o, structured: false })).toEqual({ unusable: "empty answer" });
     expect(fromResponses(done("not json"), o)).toEqual({ unusable: "answer is not the JSON asked for" });
+    // A step that asks for JSON in plain text: one that opens as JSON and can't be read is no use; prose is the caller's to judge.
+    expect(fromResponses(done('{"ops":[{"op":"trim"'), { ...o, structured: false })).toEqual({ unusable: "answer starts as JSON and can't be read" });
+    expect(fromResponses(done('```json\n{"ops":[]}\n```'), { ...o, structured: false })).toHaveProperty("message");
+    expect([brokenJson("Here is the plan."), brokenJson('{"a":1}'), brokenJson('{"a":'), brokenJson("{"), brokenJson("[1, 2]")]).toEqual([false, false, true, true, false]);
     expect(fromResponses({ status: "completed", output: [{ type: "message", content: [{ type: "refusal", refusal: "no" }] }] }, o)).toEqual({ unusable: "refused" });
   });
   it("the same message as a stream carries its text, stop reason and output tokens", () => {
@@ -183,6 +210,7 @@ describe("the door", () => {
     expect(JSON.parse(String(last.init?.body))).toEqual({ ...(body as object), model: stand });
     expect((last.init?.headers as Record<string, string>)["x-api-key"]).toBe("claude-key");
     expect(await res.json()).toMatchObject({ content: [{ text: "from Claude" }] });
+    resetOpenAiBridge();
   };
   it("with no key, nothing goes to OpenAI and Claude answers", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
@@ -202,6 +230,60 @@ describe("the door", () => {
       expect(d.calls).toHaveLength(2);
     }
     expect(raiseAdminAlarm).not.toHaveBeenCalled();
+  });
+  it("after a failure OpenAI is left alone: the next step, and a retry of the same one, go straight to Claude", async () => {
+    const d = door((c) => (c.url.includes("openai") ? Response.json({ error: { message: "overloaded" } }, { status: 500 }) : claudeAnswer()));
+    await d.send(ask());
+    await d.send(ask({ messages: [{ role: "user", content: "Another step." }] }));
+    await d.send(ask());
+    expect(d.calls.map((c) => (c.url.includes("openai") ? "openai" : "claude"))).toEqual(["openai", "claude", "claude", "claude"]);
+    // An answer that can't be used doesn't rest the model, but the same request is not sent there twice.
+    resetOpenAiBridge();
+    const d2 = door((c) => (c.url.includes("openai") ? Response.json(done("  ")) : claudeAnswer()));
+    await d2.send(ask());
+    await d2.send(ask());
+    await d2.send(ask({ messages: [{ role: "user", content: "Another step." }] }));
+    expect(d2.calls.map((c) => (c.url.includes("openai") ? "openai" : "claude"))).toEqual(["openai", "claude", "claude", "openai", "claude"]);
+  });
+  it("the effort goes to the stand-in only when it takes one", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("ANTHROPIC_MODEL", "claude-3-opus");
+    const d = door(claudeAnswer);
+    await d.send(ask({ output_config: { effort: "high", format: { type: "json_schema", schema: {} } } }));
+    expect(JSON.parse(String(d.calls[0].init?.body))).toMatchObject({ model: "claude-3-opus", output_config: { format: { type: "json_schema" } } });
+    expect(JSON.parse(String(d.calls[0].init?.body)).output_config.effort).toBeUndefined();
+  });
+  it("an OpenAI answer that is thrown away is written to the cost ledger at what it cost", async () => {
+    const d = door((c) => (c.url.includes("openai") ? Response.json(done("not json")) : claudeAnswer()));
+    await d.send(ask({ output_config: { format: { type: "json_schema", schema: { type: "object", properties: {} } } } }));
+    await tick();
+    expect(vi.mocked(reserveFor).mock.calls[0][0]).toMatchObject({ model: SOL, estimateMicros: 3280, estimateBasis: "openai_answer_unused" });
+    expect(vi.mocked(settleTicket).mock.calls[0][1]).toBe(3280);
+    expect(uncertainTicket).not.toHaveBeenCalled();
+  });
+  it("one that was sent and never answered is written as uncertain; one OpenAI turned down is not written", async () => {
+    const d = door((c) => { if (c.url.includes("openai")) throw new TypeError("fetch failed"); return claudeAnswer(); });
+    await d.send(ask());
+    await tick();
+    expect(vi.mocked(reserveFor).mock.calls[0][0]).toMatchObject({ model: SOL, estimateBasis: "openai_no_answer" });
+    // Sol's own price for the worst case, not Sol's plus its stand-in's.
+    expect(vi.mocked(reserveFor).mock.calls[0][0].estimateMicros).toBe(claudeEstimate(ask(), { allowRetry: false, ownPriceOnly: true }).micros);
+    expect(uncertainTicket).toHaveBeenCalledTimes(1);
+    expect(settleTicket).not.toHaveBeenCalled();
+    resetOpenAiBridge(); vi.mocked(reserveFor).mockClear();
+    const d2 = door((c) => (c.url.includes("openai") ? Response.json({ error: { message: "bad request" } }, { status: 400 }) : claudeAnswer()));
+    await d2.send(ask());
+    await tick();
+    expect(reserveFor).not.toHaveBeenCalled();
+  });
+  it("nothing shaped like a key reaches the log or the alert", async () => {
+    expect(safeReason(401, "Incorrect API key provided: sk-proj-****abcd.")).toBe("401 the key was not accepted");
+    expect(safeReason(429, "Quota exceeded for sk-proj-12ab****cdEF, org-abc12345")).toBe("429 Quota exceeded for [removed], [removed]");
+    const warn = vi.mocked(console.warn);
+    const d = door((c) => (c.url.includes("openai") ? Response.json({ error: { message: "Incorrect API key provided: sk-proj-****abcd." } }, { status: 401 }) : claudeAnswer()));
+    await d.send(ask());
+    expect(JSON.stringify([warn.mock.calls, vi.mocked(raiseAdminAlarm).mock.calls])).not.toMatch(/sk-proj|test-key/);
+    expect(raiseAdminAlarm).toHaveBeenCalledTimes(1);
   });
   it("a picture that can't be read, or a connection that drops, sends the step to Claude", async () => {
     const pic = { type: "image", source: { type: "url", url: "https://x.test/gone.jpg" } };
@@ -238,12 +320,15 @@ describe("what it costs", () => {
     // 600 uncached, 400 cached at 0.1x, 200 out, per million: 600*2 + 400*0.2 + 200*10 micro-dollars.
     expect(claudeMicros(SOL, { input_tokens: 600, output_tokens: 200, cache_read_input_tokens: 400 })).toBe(3280);
   });
-  it("a step sent to OpenAI is reserved at the dearer of its price and its stand-in's", () => {
+  it("a step sent to OpenAI is reserved at its price plus its stand-in's, since both can be billed", () => {
     const body = { max_tokens: 1000, messages: [{ role: "user", content: "x".repeat(2000) }] };
-    const onClaude = claudeEstimate({ ...body, model: "claude-opus-5-5" }, { allowRetry: false }).micros;
-    expect(claudeEstimate({ ...body, model: SOL }, { allowRetry: false }).micros).toBe(onClaude);
-    expect(claudeEstimate({ ...body, model: "gpt-6.3-astra" }, { allowRetry: false }).micros).toBe(onClaude * 2);
-    expect(claudeEstimate({ ...body, model: TERRA }, { allowRetry: false }).micros).toBe(claudeEstimate({ ...body, model: "claude-sonnet-5-5" }, { allowRetry: false }).micros);
+    const at = (model: string, own = false) => claudeEstimate({ ...body, model }, { allowRetry: false, ownPriceOnly: own }).micros;
+    expect(at(SOL)).toBe(at(SOL, true) + at("claude-opus-5-5"));
+    expect(at(TERRA)).toBe(at(TERRA, true) + at("claude-sonnet-5-5"));
+    expect(at("gpt-6.3-astra")).toBe(at("claude-opus-5-5") * 3);
+    expect(at("claude-opus-5-5", true)).toBe(at("claude-opus-5-5"));
+    // With the cut-off retry: two calls at each provider.
+    expect(claudeEstimate({ ...body, model: SOL }, { allowRetry: true }).micros).toBe(claudeEstimate({ ...body, model: SOL }, { allowRetry: true, ownPriceOnly: true }).micros + claudeEstimate({ ...body, model: "claude-opus-5-5" }, { allowRetry: true }).micros);
   });
 });
 

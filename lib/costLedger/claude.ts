@@ -55,16 +55,17 @@ function promptSize(v: unknown, acc = { chars: 0, images: 0, cached: false }): t
 }
 
 type Card = ReturnType<typeof listPrice>;
-const dearer = (a: Card, b: Card): Card => ({ input: Math.max(a.input, b.input), output: Math.max(a.output, b.output), ...(b.long ? { long: b.long } : {}) });
+/** Both prices added: a step sent to OpenAI can be billed there and, when that answer can't be used, by its stand-in too. */
+const both = (a: Card, b: Card): Card => ({ input: a.input + b.input, output: a.output + b.output, ...(b.long ? { long: { input: a.input + b.long.input, output: a.output + b.long.output, fromTokens: b.long.fromTokens } } : {}) });
 
 /** The most one request can cost (see the top of this file), in micro-dollars. Pure. */
-export function claudeEstimate(body: Body, opts: { allowRetry: boolean }): { micros: number; maxTokens: number; basis: string } {
+export function claudeEstimate(body: Body, opts: { allowRetry: boolean; /** price at the model's own card only (lib/ai/openaiBridge.ts, for the OpenAI part alone) */ ownPriceOnly?: boolean }): { micros: number; maxTokens: number; basis: string } {
   const model = body?.model ?? null;
   const maxTokens = Math.max(0, Number(body?.max_tokens) || 0);
   const size = promptSize([body?.system, body?.messages, body?.tools]);
   const tokensIn = Math.ceil(size.chars / 2) + size.images * IMAGE_TOKENS;
-  // A step sent to OpenAI may be answered by the Claude model that stands in for it: the dearer of the two.
-  const card = isOpenAiModel(model) ? dearer(listPrice(model), listPrice(claudeFallback(model!))) : listPrice(model);
+  // A step sent to OpenAI may be paid for there and again at the Claude model that stands in for it: both.
+  const card = isOpenAiModel(model) && !opts.ownPriceOnly ? both(listPrice(model), listPrice(claudeFallback(model!))) : listPrice(model);
   const p = card.long && tokensIn > card.long.fromTokens ? card.long : card;
   const inX = size.cached ? CACHE_WRITE_1H_X : 1;
   const tools = Array.isArray(body?.tools) ? (body!.tools as { type?: unknown; max_uses?: unknown }[]) : [];

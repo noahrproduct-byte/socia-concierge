@@ -184,9 +184,9 @@ export function modelOverrides(raw = process.env.SOCIA_MODEL_OVERRIDES): Partial
 
 /**
  * The video editor's steps: the only tasks that may run on one of OpenAI's models (Noah, 2026-12-21, the hybrid of
- * the stage 2 benchmark; lib/ai/openaiBridge.ts sends them). Every other task works on material the privacy policy
- * says goes to Anthropic only (posts, comments, analytics, a connected YouTube channel), so a gpt-* model set for
- * one of them is ignored and the task stays on its Claude model.
+ * the stage 2 benchmark; lib/ai/openaiBridge.ts sends them). The privacy policy names the video editor as the only
+ * feature that sends anything to OpenAI, so a gpt-* model set for any other task is ignored and the task stays on
+ * its Claude model.
  */
 export const OPENAI_TASKS: readonly TaskId[] = ["studio_edl", "studio_decision", "studio_review", "studio_visuals", "studio_instruct", "motion_explore", "motion_pick", "motion_execute", "motion_review", "studio_make_review"];
 
@@ -197,8 +197,10 @@ export function taskModel(id: TaskId): string {
   const base = s.base === "main" ? mainModel() : fastModel();
   const picked = modelOverrides()[id] ?? env(s.env) ?? base;
   if (/^gpt-/i.test(picked) && !OPENAI_TASKS.includes(id)) {
-    if (warnedOpenAi !== `${id}:${picked}`) { warnedOpenAi = `${id}:${picked}`; console.warn(`[ai] ${id} can't run on ${picked}: only the video editor's steps go to OpenAI. Using ${base}.`); }
-    return base;
+    // Also when the base itself was set to one of OpenAI's: this task runs on Claude.
+    const claude = /^gpt-/i.test(base) ? (s.base === "main" ? DEFAULT_MAIN_MODEL : DEFAULT_FAST_MODEL) : base;
+    if (warnedOpenAi !== `${id}:${picked}`) { warnedOpenAi = `${id}:${picked}`; console.warn(`[ai] ${id} can't run on ${picked}: only the video editor's steps go to OpenAI. Using ${claude}.`); }
+    return claude;
   }
   return picked;
 }

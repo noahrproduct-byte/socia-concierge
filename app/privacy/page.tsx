@@ -339,9 +339,11 @@ export default function PrivacyPage() {
           (planning the cut, checking it, and designing its text and graphics),
           when SOCIA runs them on OpenAI&apos;s models instead of Claude. Those
           steps send what they need: still frames and transcripts of the clips
-          you upload, your request, your brand details and the editing style
-          SOCIA has learned from your videos. Nothing else in SOCIA is sent to
-          OpenAI. OpenAI&apos;s terms say data sent through its API is not used
+          you upload and of the video being made, your request, your brand
+          details, the editing style SOCIA has learned from your videos, how
+          your earlier posts did on the platforms you connected, and what SOCIA
+          has learned works in your niche. No other SOCIA feature sends
+          anything to OpenAI. OpenAI&apos;s terms say data sent through its API is not used
           to train its models unless the sender opts in, and SOCIA does not opt
           in; OpenAI keeps it for up to 30 days to watch for misuse.
         </li>
@@ -581,7 +583,8 @@ export default function PrivacyPage() {
         we do not use it for advertising, and we do not use it to develop,
         improve or train generalized AI or machine-learning models; when it is
         sent to Anthropic to produce your analysis, Anthropic does not train on
-        it. We do not transfer it to others except as needed to provide these
+        it, and when the video editor sends how your earlier videos did to
+        OpenAI, OpenAI does not train on it either. We do not transfer it to others except as needed to provide these
         user-facing features, to comply with applicable law, or as part of a
         merger or acquisition, and humans do not read it except with your
         consent, for security purposes such as investigating abuse, or to comply

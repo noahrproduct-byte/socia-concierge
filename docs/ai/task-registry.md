@@ -23,8 +23,10 @@ Ten tasks, the video editor's steps, may be set to an OpenAI model; a `gpt-*` mo
 ignored with one warning (`OPENAI_TASKS` in `lib/ai/tasks.ts`). `lib/ai/openaiBridge.ts` sends such a call to
 OpenAI's Responses API and hands the answer back in Claude's shape. The same step runs on the Claude model of the
 same tier (Sol and Astra: `ANTHROPIC_MODEL`; Terra: `ANTHROPIC_MODEL_FAST`; Luna: Haiku) when there is no
-`OPENAI_API_KEY`, when the request holds tools or documents, and when OpenAI fails, takes more than 150 seconds or
-sends an answer that can't be read. A refused key or an empty balance also puts an alert in the admins' bell.
+`OPENAI_API_KEY`, when the request holds tools or documents, and when OpenAI fails, takes too long (45 seconds for
+Terra's quick steps, 110 for Sol's) or sends an answer that can't be read. After a failure OpenAI is left alone for
+a minute (ten after a refused key or an empty balance, which also puts an alert in the admins' bell), and a request
+that fell back is not sent there again.
 
 It is off until both are set in the environment:
 
@@ -34,10 +36,15 @@ It is off until both are set in the environment:
 
 To turn it off, take the `gpt-*` entries out of `SOCIA_MODEL_OVERRIDES` (or remove the key) and redeploy.
 
+Money: a step set to an OpenAI model is reserved at OpenAI's price plus its stand-in's, since both can be billed.
+An OpenAI answer that was thrown away gets its own ledger line at its real usage; one that was sent and never
+answered is left uncertain.
+
 Known limits: the cost ledger's provider column says `anthropic` for these calls (its check constraint has no
-`openai` yet; the model column tells them apart). An OpenAI answer that was billed and then thrown away as
-unreadable is in the server log, not in the ledger. OpenAI's prices in `lib/aiSpend.ts` are the ones the benchmark's
-ledger used; a cached read is priced at 0.1x, above OpenAI's rate.
+`openai` yet; the model column tells them apart). OpenAI's prices in `lib/aiSpend.ts` are the ones the benchmark's
+ledger used; a cached read is priced at 0.1x, above OpenAI's rate. The stand-in is chosen by the OpenAI model's
+tier, not by the task's own variable. `studio_make_review` stays on Claude in the hybrid: its route ends after 180
+seconds, which leaves a stand-in little time after a Sol timeout.
 
 ## Prompt caching
 
