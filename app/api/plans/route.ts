@@ -99,13 +99,16 @@ export async function PATCH(req: Request) {
     if (!mine.length) return NextResponse.json({ error: PLAN_COPY.change, code: "plan_protected" }, { status: 403 });
     const incoming = withItemIds(sanitizePlanItems(body.weeklyPlan));
     const others = await othersShots(ctx, body.id);
+    // Who has which shot couldn't be read: nothing is saved rather than risk writing over a teammate's footage.
+    if (!others) return NextResponse.json({ error: "SOCIA couldn't check who films which shot just now. Try again in a moment." }, { status: 503 });
     // Built on the plan as stored a moment ago, and written only if it is still exactly that: a change the owner, an
     // admin or SOCIA saved meanwhile is never undone by this footage save. Started again on a fresh read otherwise.
     let base = cur.data as Record<string, unknown>;
     for (let attempt = 0; attempt < 3; attempt++) {
       const was = ((base as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
       const merged = mergeMemberFootage(sanitizePlanItems(was), incoming, mine, was, others);
-      if (!merged.ok) return NextResponse.json({ error: merged.error, code: "plan_protected" }, { status: 403 });
+      // "footage_moved": a teammate gave the video its footage first; the Planner reloads the plan (lib/planPermissions.ts).
+      if (!merged.ok) return NextResponse.json({ error: merged.error, code: merged.error === PLAN_COPY.reload ? "footage_moved" : "plan_protected" }, { status: 403 });
       const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, merged.weeklyPlan);
       const again = await scopeToWorkspace(ctx.client.from("plans").select("id, data").eq("id", body.id).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle();
       if (again.error || !again.data) return NextResponse.json({ error: "Plan not found." }, { status: 404 });

@@ -118,13 +118,15 @@ export async function myAssignments(ctx: Ctx, planId: string, items?: Beats): Pr
 
 /**
  * The shots of one plan handed to someone other than the viewer: a whole-video task never writes over them. Kept even
- * when the shot has changed since, so nobody's footage is overwritten by mistake.
+ * when the shot has changed since, so nobody's footage is overwritten by mistake. None before shots exist
+ * (team-assignments.sql not run); null when the tasks can't be read.
  */
-export async function othersShots(ctx: Ctx, planId: string): Promise<Assignment[]> {
+export async function othersShots(ctx: Ctx, planId: string): Promise<Assignment[] | null> {
   const svc = await teamWorkFor(ctx).catch(() => null);
   if (!svc || !ctx.workspace) return [];
   const { data, error } = await svc.from("plan_tasks").select("plan_item_id, shot, assignee_id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("plan_id", planId);
-  if (error) return [];
+  // Unreadable: null, and the caller saves nothing (never a whole-video save over shots it couldn't see).
+  if (error) return isMissingColumnError(error) ? [] : null;
   return ((data ?? []) as unknown as { plan_item_id: string; shot: number | null; assignee_id: string }[])
     .filter((r) => r.assignee_id !== ctx.viewerId && typeof r.shot === "number" && r.shot >= 0)
     .map((r) => ({ itemId: r.plan_item_id, shot: r.shot as number }));

@@ -21,7 +21,7 @@ export const PLAN_COPY = {
   footageOnly: "On this plan you can only add footage to the videos and shots given to you. Nothing else was saved. Reload the plan to see it as it is.",
   notYours: "That video isn't given to you, so you can't add footage to it. Ask the owner or an admin to hand it to you.",
   guide: "The owner or an admin made this plan, so only they can write a guide for this video. You can write guides for the videos given to you.",
-  reload: "Someone added footage to this video while you had it open. Reload the plan, then add yours again.",
+  reload: "Someone added footage to this video while you had it open, so yours wasn't saved. The plan now shows theirs. Add your clips again.",
   startLater: "Only the owner or an admin can start a plan in this workspace for now. Ask them to make this week's plan.",
   weekTaken: (week: string) => `This workspace already has a plan for the week of ${week}. Only the owner or an admin can replace it. Open that plan from the plan list, or ask them.`,
 } as const;

@@ -144,8 +144,10 @@ those decisions.
 ## Review round 2 (sentinel FAIL, fixed)
 
 - **Takes saved into a footage project the post no longer uses.** When two people add the first footage to one video
-  at once, the second page made its own project. The merge now refuses such a save ("Someone added footage to this
-  video while you had it open. Reload the plan, then add yours again.") instead of keeping takes nobody can find.
+  at once, the second page made its own project. The merge now refuses such a save (code `footage_moved`) instead of
+  keeping takes nobody can find, and the Planner reads the plan again at once so the next try adds to the real
+  project. If who has which shot can't be read, a member's footage save is refused (503) rather than risk an
+  overwrite.
 - **Whole-video task over a shot handed to someone else.** A whole-video task now covers every shot except the ones
   handed to other people, on the server (`othersShots`) and in the Planner's shot list.
 - **Guide links on a locked plan.** Decision: shown only on the member's own videos, even when a guide exists,

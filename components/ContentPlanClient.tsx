@@ -809,6 +809,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
+      // A teammate gave this video its footage first: the plan is read again so the next try adds to their project.
+      if (res.status === 403 && j.code === "footage_moved") {
+        const list = await fetch("/api/plans").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const fresh = (list?.plans as { id: string; data: Deliverable }[] | undefined)?.find((p) => p.id === planId);
+        if (fresh) onUpdate({ ...data, weeklyPlan: fresh.data.weeklyPlan });
+        return false;
+      }
       // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
       // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
       if (res.status === 409 && typeof j.refused === "string") {
