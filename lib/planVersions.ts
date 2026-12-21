@@ -459,6 +459,6 @@ export function testLines(test: ComposerTest | null | undefined, dests: { platfo
   const normal = [...new Set(dests.filter((d) => d.platform in names && !(d.platform === "instagram" && trial)).map((d) => names[d.platform]))];
   const out: string[] = [];
   if (trial) out.push("On Instagram this post goes out as a Trial Reel, shown to people who don't follow you first. You can turn that off in the Instagram tab of Platform settings.");
-  if (normal.length) out.push(`On ${normal.length > 1 ? `${normal.slice(0, -1).join(", ")} and ${normal[normal.length - 1]}` : normal[0]}, this test post goes out as a normal post, so your followers may see more than one version.`);
+  if (normal.length) out.push(`On ${normal.length > 1 ? `${normal.slice(0, -1).join(", ")} and ${normal[normal.length - 1]}` : normal[0]}, this test goes out as a normal post, so your followers may see more than one version.`);
   return out;
 }

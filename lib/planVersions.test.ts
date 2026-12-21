@@ -313,9 +313,9 @@ describe("creative versions of one post", () => {
     const ig = (format: string, trial: boolean) => ({ platform: "instagram", settings: { format, trial: trial ? { share: "manual" } : null } });
     expect(testLines(version, [ig("reel", true)])).toEqual([expect.stringContaining("Trial Reel")]);
     // Trial Reel turned off, or no longer a Reel: Instagram is a normal post, said plainly.
-    for (const d of [ig("reel", false), ig("image", true), ig("carousel", true), ig("story", true)]) expect(testLines(version, [d])).toEqual(["On Instagram, this test post goes out as a normal post, so your followers may see more than one version."]);
-    expect(testLines(version, [ig("reel", true), { platform: "facebook" }, { platform: "tiktok" }])).toEqual([expect.stringContaining("Trial Reel"), "On Facebook and TikTok, this test post goes out as a normal post, so your followers may see more than one version."]);
-    expect(testLines(version, [{ platform: "youtube" }, { platform: "facebook" }, { platform: "tiktok" }])[0]).toBe("On YouTube, Facebook and TikTok, this test post goes out as a normal post, so your followers may see more than one version.");
+    for (const d of [ig("reel", false), ig("image", true), ig("carousel", true), ig("story", true)]) expect(testLines(version, [d])).toEqual(["On Instagram, this test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [ig("reel", true), { platform: "facebook" }, { platform: "tiktok" }])).toEqual([expect.stringContaining("Trial Reel"), "On Facebook and TikTok, this test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, [{ platform: "youtube" }, { platform: "facebook" }, { platform: "tiktok" }])[0]).toBe("On YouTube, Facebook and TikTok, this test goes out as a normal post, so your followers may see more than one version.");
     expect([testLines(null, [{ platform: "facebook" }]), testLines(version, [])]).toEqual([[], []]);
     expect(testLines(version, [ig("reel", true), { platform: "facebook" }]).join(" ")).not.toMatch(/—/);
   });
