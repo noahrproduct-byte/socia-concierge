@@ -48,8 +48,9 @@ price make sure to mention that".
 ## Steps
 
 - [x] Code, tests, browser check (pricing page and homepage at desktop and phone widths).
-- [ ] Review (sentinel) and tests (qa).
-- [ ] Noah, in Stripe, BEFORE the merge (live mode). On each plan's monthly product, two monthly USD
+- [x] Review (sentinel) and tests (qa).
+- [x] Done 2026-12-20 by Claude on Noah's word ("add them yourself"): all eight prices added, tax not
+      included, old prices kept as default. Noah, in Stripe, BEFORE the merge (live mode). On each plan's monthly product, two monthly USD
       prices with "Include tax in price" set to No:
       Starter $19.99 and $39.99, Growth $34.99 and $69.99, Pro $49.99 and $99.99, Scale $79.99 and $159.99.
       The November launch prices ($19.99, $34.99, $49.99, $79.99) may still be there and active: reuse them.
