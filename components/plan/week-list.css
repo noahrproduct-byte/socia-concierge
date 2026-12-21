@@ -57,6 +57,7 @@
     margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4));
     padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border); background: var(--surface);
+    border-radius: 0 0 var(--r-panel) var(--r-panel);
   }
   .pf-card .pf-bar { flex-wrap: nowrap; }
   .pf-card .pf-bar > * { min-height: 44px; min-width: 0; flex: 0 1 auto; white-space: normal; text-align: center; }
