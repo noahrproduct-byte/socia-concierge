@@ -338,7 +338,7 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
         if (!res?.enabled) {
           if (!state.notes.some((n) => n.startsWith("Instagram"))) state.notes.push("Instagram accounts couldn't be read: SOCIA needs a connected Facebook Page or its research account.");
         } else {
-          // With RELEVANCE_CHECK on, accounts that fail the free code checks (inactive, mostly bait, another language)
+          // With RELEVANCE_CHECK on, accounts that fail the free code checks (inactive, mostly bait, another language, a repost page)
           // aren't studied (lib/research/relevance.ts, R0.5). Off, every found account is read as before.
           const brandLanguage = relevanceCheckOn() ? detectLanguage(state.niche) : null;
           const found = res.competitors.filter((c) => c.found).filter((c) => {

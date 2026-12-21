@@ -39,7 +39,7 @@ export default function ResearchStatusView({ s }: { s: ResearchStatus }) {
             <thead><tr><th>What</th><th>State</th><th>What it does</th></tr></thead>
             <tbody>
               <Switch label="Editing knowledge (EDITING_KNOWLEDGE)" on={sw.editingKnowledge} note="Scans write editing patterns and reference videos for each brand." />
-              <Switch label="Relevance model check (RELEVANCE_CHECK)" on={sw.relevanceCheck} note="A model checks each suggested account against the brand. Off until it is evaluated." />
+              <Switch label="Relevance checks (RELEVANCE_CHECK)" on={sw.relevanceCheck} note="Code checks drop inactive accounts, giveaway-heavy accounts, repost pages and accounts in another language before a scan studies them. The model check is not connected." />
               <Switch label="Shared Reel record (LIBRARY_WRITE)" on={sw.libraryWrite ?? null} unknown="Not reported." note="Each Instagram read is also kept once per Reel in public_reels. Needs supabase/public-reels.sql run first." />
               <Switch label="Playbook history in prompts (LIBRARY_READ)" on={sw.libraryRead ?? null} unknown="Not reported." note="The playbook text says how many scans a format has held up for, and what dropped out." />
               <Switch label="Research account set" on={sw.researchConfigured} note="SOCIA_RESEARCH_USER_ID or SOCIA_RESEARCH_IG_USERNAME." />
