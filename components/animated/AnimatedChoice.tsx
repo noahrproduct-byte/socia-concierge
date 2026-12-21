@@ -29,7 +29,7 @@ export default function AnimatedChoice({ autoScan = false, canEdit = true }: { a
   const scan = useCallback(async () => {
     setScanning(true); setErr(null);
     try {
-      const r = await call<{ on: boolean; fit: AnimatedFit }>("/api/animated/fit", { method: "POST" });
+      const r = await call<{ on: boolean; fit: AnimatedFit }>("/api/animated/fit", { method: "POST", headers: pinHeaders() });
       setFit(r.fit); setOn(r.on);
     } catch (e) { setErr((e as Error).message); } finally { setScanning(false); }
   }, []);

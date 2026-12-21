@@ -44,7 +44,7 @@ export default function BrandReadCard({ initial, thumbs, canEdit, connected }: {
   async function readAgain() {
     setBusy("read"); setMsg(null); setPlanError(null);
     try {
-      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: "{}" });
       const j = await r.json().catch(() => null);
       if (!r.ok) {
         if (isPlanError(j)) setPlanError(j);

@@ -156,7 +156,7 @@ const GoalStep = forwardRef<GoalStepHandle, Props>(function GoalStep({ tableRead
       // Every number this step can set, under any wording of the customer goal.
       const pickable = new Set<string>([...GOALS.map((m) => m.metric), ...CUSTOMER_GOALS.map((c) => c.metric)]);
       for (const g of saved) {
-        if (g.id && ids.includes(g.id) && pickable.has(g.metric) && !keep.has(g.metric)) await fetch(`/api/goals?id=${encodeURIComponent(g.id)}`, { method: "DELETE" }).catch(() => null);
+        if (g.id && ids.includes(g.id) && pickable.has(g.metric) && !keep.has(g.metric)) await fetch(`/api/goals?id=${encodeURIComponent(g.id)}`, { method: "DELETE", headers: pinHeaders() }).catch(() => null);
       }
       const fresh = await fetch("/api/goals").then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (Array.isArray(fresh?.goals)) setSaved(fresh.goals as Goal[]);

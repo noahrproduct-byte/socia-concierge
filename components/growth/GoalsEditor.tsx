@@ -5,6 +5,7 @@
 // SOCIA can't measure says so, and asks the person for the number instead.
 
 import { useState } from "react";
+import { pinHeaders } from "@/lib/workspacePin";
 import { Trash2 } from "lucide-react";
 import { Button, Field, Input, Select, IconButton } from "@/components/system";
 import { GOAL_METRICS, GOAL_PLATFORM_NAME, farGoalNote, goalMetric, goalSentence, type Goal, type GoalMetricId, type GoalPlatform } from "@/lib/growth";
@@ -50,7 +51,7 @@ export default function GoalsEditor({
       kind: goals.some((g) => g.kind === "primary") ? "secondary" : "primary",
     };
     try {
-      const r = await fetch("/api/goals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch("/api/goals", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Couldn't save that goal. Try again.");
       update([...goals, { id: j.id, kind: body.kind as Goal["kind"], metric: form.metric, platforms: m.measuredOn.length ? form.platforms : [], baseline: typeof j.baseline === "number" ? j.baseline : null, target: Number(String(form.target).replace(/,/g, "")), due_date: form.due || null, current_value: body.current_value ? Number(body.current_value) : null }]);
@@ -64,7 +65,7 @@ export default function GoalsEditor({
 
   async function remove(id: string) {
     setError(null);
-    const r = await fetch(`/api/goals?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    const r = await fetch(`/api/goals?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: pinHeaders() }).catch(() => null);
     if (!r?.ok) return setError("Couldn't remove that goal. Try again.");
     update(goals.filter((g) => g.id !== id));
   }

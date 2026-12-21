@@ -42,7 +42,7 @@ export default function GrowthProfileCard({
     setReading(true);
     setReadMsg(null);
     try {
-      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const r = await fetch("/api/understand", { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: "{}" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || j.message || "SOCIA couldn't read your accounts just now.");
       if (j.status === "no_accounts") setReadMsg("No account is connected in this brand yet.");
