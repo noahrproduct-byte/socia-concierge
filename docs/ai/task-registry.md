@@ -16,6 +16,37 @@ Unknown ids in `SOCIA_MODEL_OVERRIDES` and unreadable JSON are ignored with one 
 (`product_events` "ai_usage") now also carries `task`, `stop_reason`, `retried: true` when the max_tokens retry
 paid for a second call, and `duration_ms`.
 
+## OpenAI for the video editor
+
+Noah chose the hybrid editor of the stage 2 benchmark on 2026-12-21 (`docs/editor/openai-stage2-2026-12-21.md`).
+Ten tasks, the video editor's steps, may be set to an OpenAI model; a `gpt-*` model set for any other task is
+ignored with one warning (`OPENAI_TASKS` in `lib/ai/tasks.ts`). `lib/ai/openaiBridge.ts` sends such a call to
+OpenAI's Responses API and hands the answer back in Claude's shape. The same step runs on the Claude model of the
+same tier (Sol and Astra: `ANTHROPIC_MODEL`; Terra: `ANTHROPIC_MODEL_FAST`; Luna: Haiku) when there is no
+`OPENAI_API_KEY`, when the request holds tools or documents, and when OpenAI fails, takes too long (45 seconds for
+Terra's quick steps, 110 for Sol's) or sends an answer that can't be read. After a failure OpenAI is left alone for
+a minute (ten after a refused key or an empty balance, which also puts an alert in the admins' bell), and a request
+that fell back is not sent there again.
+
+It is off until both are set in the environment:
+
+- `OPENAI_API_KEY`
+- `SOCIA_MODEL_OVERRIDES`, the hybrid of the benchmark:
+  `{"studio_edl":"gpt-6.2-sol","studio_decision":"gpt-6.1-terra","studio_review":"gpt-6.2-sol","studio_visuals":"gpt-6.1-terra","studio_instruct":"gpt-6.1-terra","motion_explore":"claude-sonnet-5-5","motion_pick":"gpt-6.2-sol","motion_execute":"gpt-6.2-sol","motion_review":"gpt-6.2-sol","studio_make_review":"claude-opus-5-5"}`
+
+To turn it off, take the `gpt-*` entries out of `SOCIA_MODEL_OVERRIDES` (or remove the key) and redeploy.
+
+Money: a step set to an OpenAI model is reserved at OpenAI's price plus its stand-in's, since both can be billed.
+An OpenAI answer that was thrown away gets its own ledger line at its real usage; one that was sent and never
+answered is left uncertain.
+
+Known limits: the cost ledger's provider column says `anthropic` for these calls (its check constraint has no
+`openai` yet; the model column tells them apart). OpenAI's prices in `lib/aiSpend.ts` are the ones the benchmark's
+ledger used; a cached read is priced at 0.1x, above OpenAI's rate. The stand-in is chosen by the OpenAI model's
+tier, not by the task's own variable. `studio_make_review` stays on Claude in the hybrid: its route ends after 180
+seconds, which leaves a stand-in little time after a Sol timeout. For the same reason `studio_instruct` and
+`studio_visuals` (routes that end after 120 seconds) belong on Terra, not Sol.
+
 ## Prompt caching
 
 Caching is used where the same instructions are sent again within five minutes. A cache write costs 1.25x the

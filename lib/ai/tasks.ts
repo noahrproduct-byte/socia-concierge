@@ -155,11 +155,13 @@ export function taskMaxTokens(id: TaskId, variant?: string): number {
 }
 
 const env = (k: string): string | undefined => process.env[k] || undefined;
+/** The base models are Claude's: one of OpenAI's set there would send every feature to OpenAI, so it is not used. */
+export const claudeOnly = (model: string | undefined, fallback: string): string => (!model || /^gpt-/i.test(model) ? fallback : model);
 
 /** ANTHROPIC_MODEL, or the default main model. Read at call time. */
-export const mainModel = (): string => env("ANTHROPIC_MODEL") ?? DEFAULT_MAIN_MODEL;
+export const mainModel = (): string => claudeOnly(env("ANTHROPIC_MODEL"), DEFAULT_MAIN_MODEL);
 /** ANTHROPIC_MODEL_FAST, or the default fast model. Read at call time. */
-export const fastModel = (): string => env("ANTHROPIC_MODEL_FAST") ?? DEFAULT_FAST_MODEL;
+export const fastModel = (): string => claudeOnly(env("ANTHROPIC_MODEL_FAST"), DEFAULT_FAST_MODEL);
 
 let warnedOverrides = "";
 /** SOCIA_MODEL_OVERRIDES read as task id to model. Unreadable JSON, non-strings and unknown ids are ignored (logged once). */
@@ -182,10 +184,27 @@ export function modelOverrides(raw = process.env.SOCIA_MODEL_OVERRIDES): Partial
   return out;
 }
 
+/**
+ * The video editor's steps: the only tasks that may run on one of OpenAI's models (Noah, 2026-12-21, the hybrid of
+ * the stage 2 benchmark; lib/ai/openaiBridge.ts sends them). The privacy policy names the video editor as the only
+ * feature that sends anything to OpenAI, so a gpt-* model set for any other task is ignored and the task stays on
+ * its Claude model.
+ */
+export const OPENAI_TASKS: readonly TaskId[] = ["studio_edl", "studio_decision", "studio_review", "studio_visuals", "studio_instruct", "motion_explore", "motion_pick", "motion_execute", "motion_review", "studio_make_review"];
+
+let warnedOpenAi = "";
 /** The model a task runs on now: SOCIA_MODEL_OVERRIDES, then the task's variable, then its base. */
 export function taskModel(id: TaskId): string {
   const s = aiTask(id);
-  return modelOverrides()[id] ?? env(s.env) ?? (s.base === "main" ? mainModel() : fastModel());
+  const base = s.base === "main" ? mainModel() : fastModel();
+  const picked = modelOverrides()[id] ?? env(s.env) ?? base;
+  if (/^gpt-/i.test(picked) && !OPENAI_TASKS.includes(id)) {
+    // Also when the base itself was set to one of OpenAI's: this task runs on Claude.
+    const claude = /^gpt-/i.test(base) ? (s.base === "main" ? DEFAULT_MAIN_MODEL : DEFAULT_FAST_MODEL) : base;
+    if (warnedOpenAi !== `${id}:${picked}`) { warnedOpenAi = `${id}:${picked}`; console.warn(`[ai] ${id} can't run on ${picked}: only the video editor's steps go to OpenAI. Using ${claude}.`); }
+    return claude;
+  }
+  return picked;
 }
 
 /**
@@ -193,7 +212,8 @@ export function taskModel(id: TaskId): string {
  * the 5 family; models before it may not take effort, so an override to one of them gets nothing.
  */
 export function effortFor(model: string, effort: Effort = "high"): { effort?: Effort } {
-  return /^claude-(opus|sonnet|haiku|fable)-5/.test(model) ? { effort } : {};
+  // OpenAI's models take one too: the door to them (lib/ai/openaiBridge.ts) reads it from the request and sends it as theirs.
+  return /^claude-(opus|sonnet|haiku|fable)-5/.test(model) || /^gpt-/i.test(model) ? { effort } : {};
 }
 
 /** A task's effort for `model` (its resolved model), to spread into output_config; {} when the task sends none. */

@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 18, 2026</p>
+      <p className="legal-date">Last updated: December 21, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -335,6 +335,20 @@ export default function PrivacyPage() {
           this data is not used to train its models.
         </li>
         <li>
+          <b>OpenAI</b>: some steps of the video editor in Content Studio
+          (planning the cut, checking it, and designing its text and graphics),
+          when SOCIA runs them on OpenAI&apos;s models instead of Claude. Those
+          steps send what they need: still frames and transcripts of the clips
+          you upload and of the video being made, your request and what SOCIA
+          noted about a reference video you chose, your brand
+          details, the editing style SOCIA has learned from your videos, how
+          your earlier posts did on the platforms you connected, and what SOCIA
+          has learned works in your niche. No other SOCIA feature sends
+          anything to OpenAI. OpenAI&apos;s terms say data sent through its API is not used
+          to train its models unless the sender opts in, and SOCIA does not opt
+          in; OpenAI keeps it for up to 30 days to watch for misuse.
+        </li>
+        <li>
           <b>AssemblyAI</b>: speech-to-text for videos you analyze, caption,
           build from or clip. For a video you analyze or caption, the audio file
           is deleted from our storage as soon as the transcript is back; for
@@ -570,7 +584,8 @@ export default function PrivacyPage() {
         we do not use it for advertising, and we do not use it to develop,
         improve or train generalized AI or machine-learning models; when it is
         sent to Anthropic to produce your analysis, Anthropic does not train on
-        it. We do not transfer it to others except as needed to provide these
+        it, and when the video editor sends how your earlier videos did to
+        OpenAI, OpenAI does not train on it either. We do not transfer it to others except as needed to provide these
         user-facing features, to comply with applicable law, or as part of a
         merger or acquisition, and humans do not read it except with your
         consent, for security purposes such as investigating abuse, or to comply
