@@ -74,7 +74,7 @@ import { refResult } from "@/lib/trendSignals";
 import ContentIdeas from "@/components/plan/ContentIdeas";
 import VideoWorkspace from "@/components/plan/VideoWorkspace";
 import { workspacePostId } from "@/lib/videoWorkspace";
-import { PlanTrack, WeekStrip, beatsLength, builtOn, type StripItem } from "@/components/plan/PostFocus";
+import { PlanTrack, beatsLength, builtOn } from "@/components/plan/PostFocus";
 import { clock as shotClock, noteParts } from "@/lib/shotDetail";
 import { FilmNotes } from "@/components/plan/ShotPlan";
 import { planStage, planStatus, postBuilderHref } from "@/lib/planStage";
@@ -94,6 +94,8 @@ import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
+import WeekList from "@/components/plan/WeekList";
+import { weekCounts, weekRows } from "@/lib/plannerWeek";
 import { reviewPlan } from "@/lib/planReview";
 import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
@@ -531,11 +533,11 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
 
         {/* plan stage */}
         <section className="cpl-stage">
-          {/* One video at a time, above the week (components/plan/ContentIdeas.tsx); Help me make a video takes the week's place until Back. */}
+          {/* One video at a time (components/plan/ContentIdeas.tsx): above the empty state, under the week once a plan is open; Help me make a video takes the week's place until Back. */}
           {videoWs ? (
             <VideoWorkspace onBack={closeVideoWs} niche={context.profile.niche} brandKey={context.brandKey} planId={result?.id ?? null} planItems={result?.data.weeklyPlan ?? null}
               onPlanSaved={(items) => setResult((r) => (r ? { ...r, data: { ...r.data, weeklyPlan: items as typeof r.data.weeklyPlan } } : r))} />
-          ) : <ContentIdeas onMakeVideo={() => openVideoWs(null)} />}
+          ) : !result || loading ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
           {videoWs ? null : loading ? (
             <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
           ) : result?.id && stillBuilding(result.data) ? (
@@ -664,6 +666,8 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               )}
             </div>
           )}
+          {/* With a plan open, the week comes first and one-off ideas sit under it (docs/plans/planner-redesign.md). */}
+          {!videoWs && result && !loading ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
         </section>
       </div>
     </div>
@@ -1034,7 +1038,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
       )}
       {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
@@ -1093,8 +1097,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             </div>
           )}
           {weekIdx.length > 0 && (() => {
-            // One post at a time: the week as a strip, the chosen post in full below it.
-            const i = weekIdx.includes(focus) ? focus : weekIdx[0];
+            // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, itemOutcome);
+            const whenOf = (k: number) => { const it = data.weeklyPlan[k]; const t = timeFor(it); return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}`; };
+            const card = (i: number) => {
             const post = data.weeklyPlan[i];
             const pos = weekIdx.indexOf(i);
             const when = timeFor(post);
@@ -1103,22 +1109,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const basis = builtOn(post.ref);
             const calState = itemOutcome(i)?.state ?? null;
             const stage = planStage(post, calState);
-            const stripItems: StripItem[] = weekIdx.map((k) => {
-              const it = data.weeklyPlan[k];
-              return {
-                index: k,
-                day: weekdayOf(it.day).slice(0, 3),
-                time: timeFor(it),
-                title: it.title ?? it.hook,
-                animated: Boolean(it.animated),
-                state: it.decision?.status === "rejected" ? "rejected" : it.decision?.status === "approved" ? "approved" : onCalendar(k) ? "calendar" : null,
-                stage: planStage(it, itemOutcome(k)?.state),
-                status: planStatus(it, itemOutcome(k)?.state),
-              };
-            });
             return (
-              <>
-                <WeekStrip items={stripItems} selected={i} onSelect={pickFocus} />
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
@@ -1344,8 +1335,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     </span>
                   </div>
                 </article>
-              </>
             );
+            };
+            const open = weekIdx.includes(focus) ? focus : -1;
+            return <WeekList rows={rows} open={open} when={whenOf} onToggle={(k) => pickFocus(k === open ? -1 : k)} renderOpen={card} />;
           })()}
           <Button className="pi-add" size="sm" onClick={() => setEditing("new")}><Plus size={13} aria-hidden /> Add your own idea</Button>
           {planId && animatingWeek && (

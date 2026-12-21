@@ -61,6 +61,10 @@ export type ItemOutcome = {
   manual?: "platform" | "manual";
   /** Linked to a post already counted for another planned video: posted, but learned from there, not here. */
   duplicate?: true;
+  /** The Calendar post holds its video or photos, and its review marks: what lib/contentStatus.ts reads. */
+  hasMedia?: boolean;
+  review?: "waiting" | "approved" | "rejected" | null;
+  readyAt?: string | null;
 };
 
 export type PlanOutcome = {
@@ -182,7 +186,9 @@ export function buildPlanOutcome(
     const measured = results.filter((r) => r.measured);
     const best = measured.filter((r) => r.multiplier != null).sort((a, b) => (b.multiplier ?? 0) - (a.multiplier ?? 0))[0] ?? measured[0] ?? results[0] ?? null;
     const publishedAt = published.map((d) => d.publishedAt).filter((x): x is string => Boolean(x)).sort()[0] ?? (post.status === "published" ? post.updated_at : null);
-    return { ...base, state, postId: post.id, scheduledAt: post.scheduled_at, publishedAt, permalink: published.find((d) => d.permalink)?.permalink ?? post.permalink, results, result: best };
+    // Loaded with select("*"): review_status and ready_at are there when their columns exist.
+    const marks = post as ScheduledPost & { review_status?: "waiting" | "approved" | "rejected" | null; ready_at?: string | null };
+    return { ...base, state, postId: post.id, scheduledAt: post.scheduled_at, publishedAt, permalink: published.find((d) => d.permalink)?.permalink ?? post.permalink, results, result: best, hasMedia: Boolean(post.media_path || post.media_url), review: marks.review_status ?? null, readyAt: marks.ready_at ?? null };
   });
 
   // Posted outside SOCIA counts as posted, not as on the Calendar.
