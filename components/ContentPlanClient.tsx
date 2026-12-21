@@ -1227,6 +1227,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       planIds={{ planId, postId: post.id ?? null }}
                       // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
                       idea={post.words ?? ""}
+                      title={post.title}
                       direction={post.direction}
                       editing={post.editing}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}

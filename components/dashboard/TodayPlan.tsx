@@ -149,6 +149,7 @@ export default function TodayPlan({ data, canApprove }: { data: TodayContent; ca
                   resumeKey={item.id}
                   planIds={{ planId: it.planId, postId: item.id ?? null }}
                   idea={item.words ?? ""}
+                  title={it.title}
                   direction={item.direction}
                   editing={item.editing}
                   onSave={save(it)}

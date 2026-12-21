@@ -45,8 +45,10 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey }: {
   beats: PlanBeat[];
+  /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
+  title?: string;
   /** the studio project holding this post's footage, when it has one */
   footage?: string;
   /** the video Build My Video made before, and the chosen clips it was made from */
@@ -90,6 +92,9 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   const takesRef = useRef<HTMLDivElement | null>(null);
   /** The storyboard as it is now, and whether this screen is still open: a long wait never saves an old storyboard. */
   const beatsRef = useRef(beats);
+  // Stop after this clip: a clip being read or uploaded finishes (stopping it halfway would leave a clip with no file).
+  const stopRef = useRef(false);
+  const [stopping, setStopping] = useState(false);
   beatsRef.current = beats;
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -152,7 +157,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   /** The studio project holding this video's footage: made with the first clip, then kept on the post. */
   const ensureFootage = async (): Promise<string | null> => {
     if (footage) return footage;
-    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }).catch(() => null);
+    const name = title?.trim() ? `Footage: ${title.trim()}`.slice(0, 120) : undefined;
+    const r = await fetch("/api/studio/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(name ? { title: name } : {}) }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
     if (!r?.ok || typeof j?.id !== "string") { setError(j?.error ?? "Couldn't open the footage for this video. Try again."); return null; }
     return j.id as string;
@@ -167,12 +173,15 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
     const files = Array.from(list ?? []).filter(isVideoFile);
     if (!files.length || busy) return;
     setBusy("upload"); setError(null); setPlanErr(null);
+    stopRef.current = false; setStopping(false);
     const project = await ensureFootage();
     if (!project) { setBusy(null); return; }
     let next = beats;
     const problems: string[] = [];
     const added: FootageClip[] = [];
-    for (const f of files) {
+    let stoppedAt = -1;
+    for (const [n, f] of files.entries()) {
+      if (stopRef.current) { stoppedAt = n; break; }
       const step = (p: { stageNote?: string | null; progress?: number }) => setUp((u) => ({ shot, name: f.name, note: p.stageNote ?? u?.note ?? "Reading the clip", progress: p.progress ?? u?.progress ?? 0 }));
       try {
         const r = await registerClipFile(f, project, step);
@@ -189,6 +198,8 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
       }
     }
     setUp(null);
+    if (stoppedAt > 0) problems.push(`Stopped. ${stoppedAt === 1 ? "1 clip was" : `${stoppedAt} clips were`} added; ${files.length - stoppedAt === 1 ? "1 wasn't" : `${files.length - stoppedAt} weren't`}.`);
+    setStopping(false);
     // Upload all: each new clip goes to a shot still waiting for footage, by what SOCIA already knows it shows or says,
     // else its name, else the order filmed (lib/guidedFootage.ts; no AI). Shots with a chosen take or skipped are never
     // touched. The person checks and can move any.
@@ -304,7 +315,7 @@ export default function GuidedShots({ beats, footage, built, idea, direction, ed
   };
   const thumbOf = (id: string | null | undefined) => (id ? clips?.find((c) => c.id === id)?.frames?.[0]?.url ?? null : null);
   const uploading = (shot: number | null) => up && up.shot === shot && (
-    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span></p>
+    <p className="gc-up"><Loader2 size={13} className="spin" aria-hidden /> <span role="status">{up.name}: {up.note}</span> <span aria-hidden>{Math.round(up.progress * 100)}%</span>{" "}<Button size="sm" variant="ghost" disabled={stopping} onClick={() => { stopRef.current = true; setStopping(true); }}>{stopping ? "Stopping after this clip" : "Stop after this clip"}</Button></p>
   );
 
   return (
