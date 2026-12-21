@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
+import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, testForComposer, testLines, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
 import type { ExperimentDimension } from "./strategy";
 
@@ -299,4 +299,22 @@ describe("creative versions of one post", () => {
     // "am" is a time of day, not "a minute"; a word count needs the unit written out.
     expect(["7:30 am", "Live at 7:30 AM", "Post at 9 am", "A min", "One minute"].map((label) => meantLength({ label }))).toEqual([null, null, null, { secs: 60 }, { secs: 60 }]);
   });
+  // Stage 4 (docs/plans/growth-engine-2026-12-18.md 7b): the composer and test posts.
+  it("finds a plan post's test by its day, and tells a version from the original", () => {
+    const plan = [{ id: "p1", day: "Monday", experiment: "e1abc", version: "a" }, { id: "p2", day: "Friday", experiment: "e1abc", version: "b", versionOf: "p1" }, { id: "p3", day: "Sunday" }];
+    expect([testForComposer(plan, "Monday"), testForComposer(plan, "Friday"), testForComposer(plan, "Sunday"), testForComposer(plan, "Tuesday"), testForComposer(null, "Friday"), testForComposer(plan, null)])
+      .toEqual([{ experiment: "e1abc", version: "a", isVersion: false }, { experiment: "e1abc", version: "b", isVersion: true }, null, null, null, null]);
+    expect(testForComposer([{ day: "Friday", experiment: "not an id", version: "b", versionOf: "p1" }], "Friday")).toBeNull();
+  });
+  it("says a version starts as a Trial Reel on Instagram, and that a test is a normal post elsewhere", () => {
+    const version = { experiment: "e1abc", version: "b" as const, isVersion: true }, original = { ...version, version: "a" as const, isVersion: false };
+    expect(testLines(version, ["instagram"])).toEqual([expect.stringContaining("Trial Reel")]);
+    expect(testLines(original, ["instagram"])).toEqual([]);
+    expect(testLines(original, ["instagram", "facebook", "tiktok"])).toEqual(["On Facebook and TikTok, a test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(version, ["youtube", "facebook", "tiktok"])).toEqual(["On YouTube, Facebook and TikTok, a test goes out as a normal post, so your followers may see more than one version."]);
+    expect(testLines(null, ["facebook"])).toEqual([]);
+    // Plain words, no em dashes.
+    expect(testLines(version, ["instagram", "facebook"]).join(" ")).not.toMatch(/—/);
+  });
 });
+

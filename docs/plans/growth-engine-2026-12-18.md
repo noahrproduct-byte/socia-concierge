@@ -224,7 +224,7 @@ Each stage ships on its own and is tested before the next one starts.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing
   style, sound and calls to action aren't things an experiment can vary yet (`EXPERIMENT_DIMENSIONS`).
 
-### 7b. Plan for stage 4: posting the tests (written 2026-12-20 overnight; not built yet)
+### 7b. Stage 4: posting the tests (planned 2026-12-20, steps 1 to 3 built 2026-12-21 on `growth-engine-stage-4`)
 
 Builds on stage 3 (PR #642), on branch `growth-engine-stage-4`. Nothing here posts by itself; a person schedules each
 post as today, and the first real test still needs Noah's word for each post (section 8, item 2).
@@ -243,6 +243,10 @@ post as today, and the first real test still needs Noah's word for each post (se
 4. **The scheduled post keeps its version.** Saving stamps the test and version on the post the same way stage 2
    reads them (`lib/experimentVersions.ts` reads `test.version`), so results are counted per version. Check that
    the posts route keeps it on edit, and that a Trial Reel is counted apart from normal posts (stage 5 needs this).
+   Built so far: steps 1 to 3 (`testForComposer`, `testLines` in `lib/planVersions.ts`; the create page reads the
+   owner's plan by id and day; `useComposer` seeds `trial: { share: "manual" }` on Instagram destinations for a
+   version; the lines show under "Post to"). Step 4: stage 2 already finds a post's version through its plan day, so
+   no new stamp is written; keeping Trial Reels apart from normal posts is left to stage 5.
 5. **Tests:** pure tests for steps 1 and 4, a route test that a saved version keeps its mark, and the lab page for
    the composer line at desktop and phone, light and dark.
 

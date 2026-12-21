@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { testForComposer } from "@/lib/planVersions";
 import { getViewer } from "@/lib/supabase/server";
 import { getEntitlements, canUseFeature, checkFeature } from "@/lib/entitlements";
 import { getIgSnapshot, type IgMediaItem } from "@/lib/instagramSync";
@@ -99,6 +100,12 @@ export default async function CreatePostPage({ searchParams }: { searchParams: P
   // Ready for review (every plan with a team): Members mark drafts ready, the owner and Admins see it.
   const readyRole = (await teamWorkFor(ctx).catch(() => null)) ? readyRoleFor(ctx.role, approvalsOn) : null;
 
+  // A plan post that is part of a test: read from the owner's own plan, by its day. A failed read is no test.
+  const test = planId && planDay
+    ? await ctx.client.from("plans").select("data").eq("id", planId).eq("user_id", ctx.ownerId).maybeSingle()
+        .then((r: { data: { data?: { weeklyPlan?: unknown } } | null }) => testForComposer(r.data?.data?.weeklyPlan, planDay), () => null)
+    : null;
+
   const props: ComposerPageProps = {
     approvalRole,
     readyRole,
@@ -107,7 +114,7 @@ export default async function CreatePostPage({ searchParams }: { searchParams: P
     accounts: accountsRes.accounts,
     accountsComplete: accountsRes.complete,
     timing,
-    initial: { item: null, caption, planId, planDay, source, mode, at, intent },
+    initial: { item: null, caption, planId, planDay, source, mode, at, intent, test },
     canPublish,
     planError,
     ready,

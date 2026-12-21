@@ -17,6 +17,7 @@ import { byteLength, formatIdFor } from "@/lib/publishing/validate";
 import { formatSpec } from "@/lib/publishing/capabilities";
 import type { ComposerPageProps, RailProps } from "./contracts";
 import { useComposer, MIGRATION_SENTENCE } from "./useComposer";
+import { testLines } from "@/lib/planVersions";
 import DestinationPicker, { accountFor } from "./DestinationPicker";
 import MediaSection from "./MediaSection";
 import MasterContent from "./MasterContent";
@@ -180,6 +181,7 @@ export default function ComposerPage(props: ComposerPageProps & { postId?: strin
     <section className={secClass(st)} aria-labelledby="cp-s1">
       <SectionHead n={n} st={st} id="cp-s1" title="Post to" sub="Only accounts SOCIA can publish to right now have a checkbox." />
       <DestinationPicker draft={draft} accounts={accounts} accountsComplete={accountsComplete} dispatch={dispatch} />
+      {testLines(props.initial.test, enabled.map((d) => d.platform)).map((line) => <p key={line} className="cp-help cp-note">{line}</p>)}
     </section>
   );
   const sectionMedia = (n: number | null, st: SecState = "todo") => (

@@ -99,6 +99,9 @@ function seedFrom(props: ComposerPageProps["initial"], accounts: PickerAccount[]
   if (props.item) return fromItem(props.item, accounts);
   const d = newDraft(props.mode);
   d.destinations = seedDestinations(accounts);
+  // A version of a test starts as a Trial Reel on Instagram, so followers don't see two versions of one idea. The
+  // person can turn it off. The original post is left as a normal Reel (docs/plans/growth-engine-2026-12-18.md, 7b).
+  if (props.test?.isVersion) d.destinations = d.destinations.map((x) => (x.platform === "instagram" ? { ...x, settings: { ...x.settings, trial: { share: "manual" } } as typeof x.settings } : x));
   d.masterCaption = props.caption ?? "";
   d.planId = props.planId;
   d.planDay = props.planDay;

@@ -7,7 +7,7 @@ import { isAnimatedDay, WEEK } from "./animated/day";
 import { BEATS_MAX, type PlanItem } from "./planItems";
 import { weekdayIndex } from "./scheduling";
 import type { PlanBeat } from "./schema";
-import type { ExperimentDimension, ExperimentVersion, StrategyExperiment, VersionKey } from "./strategy";
+import { isExperimentId, isVersionKey, type ExperimentDimension, type ExperimentVersion, type StrategyExperiment, type VersionKey } from "./strategy";
 
 type Words = Pick<PlanBeat, "label" | "from" | "to" | "show" | "say">;
 /** A version's shot: `keep` is the original's shot (from 1) it is, unchanged; 0 is a new shot. */
@@ -431,3 +431,30 @@ export function keepVersions(incoming: PlanItem[], stored: PlanItem[]): PlanItem
   // The restored versions go before posts this save adds, so the most a plan keeps never cuts them.
   return [...marked.filter(known), ...stored.filter((p) => p.versionOf && p.id && !have.has(p.id)), ...marked.filter((p) => !known(p))];
 }
+
+/** A plan post the composer opens as part of a test: its test, its version, and whether it is one of the versions (not the original). */
+export type ComposerTest = { experiment: string; version: VersionKey; isVersion: boolean };
+/**
+ * The test a plan post belongs to, found by its day in the stored plan, as the Calendar matches posts to the plan
+ * (lib/planCalendar.ts calendarEntry). Null when the day has no post in a test. Pure.
+ */
+export function testForComposer(weeklyPlan: unknown, planDay: string | null | undefined): ComposerTest | null {
+  if (!Array.isArray(weeklyPlan) || typeof planDay !== "string" || !planDay) return null;
+  const item = weeklyPlan.find((p): p is Record<string, unknown> => !!p && typeof p === "object" && (p as { day?: unknown }).day === planDay);
+  if (!item || !isExperimentId(item.experiment) || !isVersionKey(item.version)) return null;
+  return { experiment: item.experiment, version: item.version, isVersion: typeof item.versionOf === "string" && item.versionOf.length > 0 };
+}
+/**
+ * What the composer says about a test post, for the platforms it is going to. Instagram versions start as Trial Reels
+ * (useComposer); everywhere else a test is a normal public post, and SOCIA says so (plan section 2: no fake trial). Pure.
+ */
+export function testLines(test: ComposerTest | null | undefined, platforms: string[]): string[] {
+  if (!test) return [];
+  const names: Record<string, string> = { facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+  const others = [...new Set(platforms)].filter((p) => p in names).map((p) => names[p]);
+  const out: string[] = [];
+  if (test.isVersion && platforms.includes("instagram")) out.push("This post is a version in a test. On Instagram it starts as a Trial Reel, shown to people who don't follow you first. You can turn that off in the Instagram settings.");
+  if (others.length) out.push(`On ${others.length > 1 ? `${others.slice(0, -1).join(", ")} and ${others[others.length - 1]}` : others[0]}, a test goes out as a normal post, so your followers may see more than one version.`);
+  return out;
+}
+
