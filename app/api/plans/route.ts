@@ -10,9 +10,12 @@ import { summaryOf, type PlanOutcomeSummary } from "@/lib/planOutcomes";
 import type { Deliverable } from "@/lib/schema";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { resolveContext } from "@/lib/context";
+import { resolveContext, can } from "@/lib/context";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
+import { refuseChange, myAssignments } from "@/lib/planPermissionsServer";
+import { footageAdded } from "@/lib/teamWorkServer";
+import { mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
 export const runtime = "nodejs";
 
@@ -79,6 +82,24 @@ export async function PATCH(req: Request) {
   if (readErr || !cur) return NextResponse.json({ error: "Plan not found." }, { status: 404 });
   // Storyboard drawings finish on the server; a page holding an older copy of the plan doesn't drop them.
   const stored = ((cur.data as Deliverable | null)?.weeklyPlan ?? []) as Deliverable["weeklyPlan"];
+  // A member changes only a plan they made. On the owner's or an admin's plan they may only add footage to the posts
+  // and shots handed to them: the saved plan is the stored one with just that footage copied over
+  // (lib/planPermissions.ts), so nothing else on it can change, however the request is written.
+  if (!can(ctx, "manage_plans") && (await refuseChange(ctx, body.id))) {
+    const mine = await myAssignments(ctx, body.id);
+    if (!mine.length) return NextResponse.json({ error: PLAN_COPY.change, code: "plan_protected" }, { status: 403 });
+    const merged = mergeMemberFootage(sanitizePlanItems(stored), withItemIds(sanitizePlanItems(body.weeklyPlan)), mine, stored);
+    if (!merged.ok) return NextResponse.json({ error: merged.error, code: "plan_protected" }, { status: 403 });
+    const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, merged.weeklyPlan);
+    const { data: rows, error } = await scopeToWorkspace(
+      ctx.client.from("plans").update({ data: { ...(cur.data as Record<string, unknown>), weeklyPlan } }).eq("id", body.id).eq("user_id", ctx.ownerId),
+      ctx.workspace?.id,
+    ).select("id, client_handle, niche, platform, data, created_at");
+    if (error) return dbErrorResponse("plans", error);
+    if (!rows?.length) return NextResponse.json({ error: "SOCIA couldn't save the footage on the plan. Try again." }, { status: 500 });
+    await footageAdded(ctx, body.id, merged.touched);
+    return NextResponse.json({ plan: rows[0] });
+  }
   // Footage a post points at (Guided Creation) is kept only where this owner and workspace hold it.
   const weeklyPlan = await ownedFootage(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, keepAutopilotDraft(keepFrames(withItemIds(sanitizePlanItems(body.weeklyPlan)), stored), stored));
   if (!weeklyPlan.length) return NextResponse.json({ error: "The plan needs at least one day with a concept." }, { status: 400 });

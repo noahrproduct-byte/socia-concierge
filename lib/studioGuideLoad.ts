@@ -6,6 +6,7 @@
 import type { Ctx } from "./context";
 import { brandWorkspace } from "./context";
 import { scopeToWorkspace } from "./workspaces";
+import { refuseItem } from "./planPermissionsServer";
 import { getProfile } from "./profile";
 import { brandContext } from "./prompt";
 import { mainGoalLabel as labelFor } from "./growth";
@@ -70,6 +71,8 @@ export async function writeGuide(ctx: Ctx, concept: StudioConcept, now = new Dat
 export async function saveGuideOnPlan(ctx: Ctx, planId: string, index: number, guide: ProductionGuide): Promise<boolean> {
   const plan = await readPlan(ctx, planId).catch(() => null);
   if (!plan?.data?.weeklyPlan?.[index]) return false;
+  // Kept on the plan only by someone who may change it, or by the person the post was handed to (lib/planPermissions.ts).
+  if (await refuseItem(ctx, planId, plan.data.weeklyPlan[index].id)) return false;
   const weeklyPlan = plan.data.weeklyPlan.map((it, i) => (i === index ? { ...it, guide } : it));
   const { data, error } = await scopeToWorkspace(
     ctx.client.from("plans").update({ data: { ...plan.data, weeklyPlan } }).eq("id", planId).eq("user_id", ctx.ownerId),

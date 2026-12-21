@@ -168,7 +168,7 @@ export async function startStepPlan(ctx: Ctx, form: GenerateInput, now = new Dat
       build, ...(askedWeek(form.weekOf, now) ? { weekOf: askedWeek(form.weekOf, now)! } : {}), ...(left.length ? { ideasLeft: left } : {}),
       ...(bundle.evidence ? { evidenceUsed: { ...bundle.evidence.used, references: 0 } } : {}),
     };
-    const saved = await savePlan(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, input, data);
+    const saved = await savePlan(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, input, data, ctx.viewerId);
     if (!saved) throw new StepError("The plan couldn't be saved. Try again.", 500);
     return { plan: saved, usage: u.usage };
   } catch (e) {

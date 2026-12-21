@@ -434,3 +434,8 @@ export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boo
     }),
   };
 }
+
+/** A member added footage to plan posts or shots handed to them (PATCH /api/plans). Filled in with the task stages. */
+export async function footageAdded(_ctx: Ctx, _planId: string, _touched: { itemId: string; shot: number }[]): Promise<void> {
+  void _ctx; void _planId; void _touched;
+}

@@ -1,0 +1,121 @@
+// Weekly plans are protected on the server (lib/planPermissions.ts): a Member can't start a plan for a week the
+// workspace already has one for, and can't change a plan the owner or an admin made, on every route that creates
+// or changes a plan. The owner and admins can.
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+vi.setConfig({ testTimeout: 60_000 });
+import { PLAN_COPY } from "@/lib/planPermissions";
+
+type Role = "owner" | "admin" | "member";
+let role: Role = "member";
+/** The plans this workspace has: made this week by the owner, unless a test says otherwise. */
+let plans: { id: string; created_at: string; data: Record<string, unknown>; created_by: string | null }[] = [];
+const PLAN_ID = "11111111-2222-4333-8444-555555555555";
+const writes: string[] = [];
+
+function dbClient() {
+  return { from: (table: string) => tableQuery(table === "plans" ? plans : []), rpc: () => tableQuery([]), storage: { from: () => tableQuery([]) }, auth: { getUser: async () => ({ data: { user: { id: "viewer-1", email: "v@example.com" } } }) } };
+}
+function tableQuery(rows: unknown[]) {
+  const one = () => rows[0] ?? null;
+  const q: Record<string, unknown> = {};
+  const self: Record<string, unknown> = new Proxy(q, {
+    get(_t, prop) {
+      if (prop === "then") return (res: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(res);
+      if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: one(), error: null });
+      if (prop === "update" || prop === "delete" || prop === "insert" || prop === "upsert") return () => { writes.push(String(prop)); return self; };
+      return () => self;
+    },
+  });
+  return self;
+}
+const ctxFor = (r: Role) => ({ viewerId: "viewer-1", ownerId: "owner-1", workspace: { id: "ws-1", name: "Brand", isDefault: true }, role: r, client: dbClient(), isOwner: r === "owner" });
+
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => dbClient() }));
+vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => dbClient() }));
+vi.mock("@/lib/context", async (orig) => ({ ...(await orig<typeof import("@/lib/context")>()), resolveContext: async () => ctxFor(role) }));
+vi.mock("@/lib/rateLimit", () => ({ perUserLimit: async () => null }));
+vi.mock("@/lib/crossSite", () => ({ refuseCrossSite: () => null }));
+const startStepPlan = vi.fn(async () => ({ plan: { id: PLAN_ID, created_at: new Date().toISOString(), data: {} }, usage: null }));
+const editStep = vi.fn(async () => ({ id: PLAN_ID }));
+vi.mock("@/lib/planStepsServer", () => ({ startStepPlan, editStep, acceptStep: vi.fn(), retryStep: vi.fn(), rewriteStep: vi.fn(), stepPlan: vi.fn(), pickEarlierStep: vi.fn() }));
+vi.mock("@/lib/weeklyPlanJob", async (orig) => ({ ...(await orig<typeof import("@/lib/weeklyPlanJob")>()), planInputsFor: async () => ({ input: {}, platform: null }) }));
+vi.mock("@/lib/instagramSync", () => ({ getIgSnapshot: async () => null }));
+vi.mock("@/lib/guidedCreationServer", () => ({ ownedFootage: async (_c: unknown, _o: unknown, _w: unknown, items: unknown[]) => items }));
+
+const post = (body: unknown, method = "POST") => new Request("https://sociaos.com/x", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const ownersPlan = (createdBy: string | null = "owner-1") => [{ id: PLAN_ID, created_at: new Date().toISOString(), data: { weeklyPlan: [{ id: "it_aaaaaaaa", day: "Monday", concept: "C", hook: "H", format: "Reel", rationale: "R" }] }, created_by: createdBy }];
+const edited = { id: PLAN_ID, weeklyPlan: [{ id: "it_aaaaaaaa", day: "Monday", concept: "Rewritten", hook: "H", format: "Reel", rationale: "R" }] };
+
+beforeEach(() => {
+  writes.length = 0; startStepPlan.mockClear(); editStep.mockClear();
+  process.env.ANTHROPIC_API_KEY = "test-key-not-real";
+});
+
+describe("starting a plan", () => {
+  it("is refused for a Member when the week already has a plan, on every route that makes one", async () => {
+    role = "member"; plans = ownersPlan();
+    const steps = await import("./plan/steps/route");
+    const r1 = await steps.POST(post({ action: "start", clientHandle: "@brand", niche: "pizza" }));
+    expect(r1.status).toBe(403);
+    expect((await r1.json()).error).toMatch(/already has a plan for the week of/);
+    const manager = await import("./manager/plan/route");
+    const r2 = await manager.POST(post({ week: null, force: true }));
+    expect(r2.status).toBe(403);
+    const generate = await import("./generate/route");
+    const r3 = await generate.POST(post({ clientHandle: "@brand", niche: "pizza" }));
+    expect(r3.status).toBe(403);
+    expect(startStepPlan).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it("is allowed for a Member when the week has none", async () => {
+    role = "member"; plans = [];
+    const steps = await import("./plan/steps/route");
+    expect((await steps.POST(post({ action: "start", clientHandle: "@brand", niche: "pizza" }))).status).toBe(200);
+    expect(startStepPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("is allowed for the owner and an admin to replace the week's plan", async () => {
+    for (const r of ["owner", "admin"] as const) {
+      role = r; plans = ownersPlan();
+      const steps = await import("./plan/steps/route");
+      expect((await steps.POST(post({ action: "start", clientHandle: "@brand", niche: "pizza" }))).status).toBe(200);
+    }
+    expect(startStepPlan).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("changing a plan", () => {
+  it("is refused for a Member on a plan the owner made, or one made before plans had a maker", async () => {
+    role = "member";
+    for (const by of ["owner-1", null]) {
+      plans = ownersPlan(by);
+      const { PATCH } = await import("./plans/route");
+      const r = await PATCH(post(edited, "PATCH"));
+      expect(r.status).toBe(403);
+      expect((await r.json()).error).toBe(PLAN_COPY.change);
+      const steps = await import("./plan/steps/route");
+      const s = await steps.POST(post({ action: "edit", plan: PLAN_ID, day: 0, idea: { title: "Mine now" } }));
+      expect(s.status).toBe(403);
+    }
+    expect(editStep).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it("is allowed for a Member on a plan they made", async () => {
+    role = "member"; plans = ownersPlan("viewer-1");
+    const { PATCH } = await import("./plans/route");
+    expect((await PATCH(post(edited, "PATCH"))).status).toBe(200);
+    expect(writes).toContain("update");
+  });
+
+  it("is allowed for the owner and an admin on any plan", async () => {
+    for (const r of ["owner", "admin"] as const) {
+      role = r; plans = ownersPlan("viewer-2");
+      const { PATCH } = await import("./plans/route");
+      expect((await PATCH(post(edited, "PATCH"))).status).toBe(200);
+    }
+  });
+});

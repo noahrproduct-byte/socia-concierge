@@ -175,7 +175,21 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
  * returned; if only the `workspace_id` column is missing (workspaces migration
  * not run yet), the row is saved without it.
  */
-export async function savePlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable): Promise<SavedPlan | null> {
+export async function savePlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable, createdBy?: string | null): Promise<SavedPlan | null> {
+  const saved = await insertPlan(client, ownerId, workspaceId, input, data);
+  // Who made it (lib/planPermissions.ts): stamped after the save, so a database without the column still saves the
+  // plan. A plan SOCIA writes for the owner (the weekly job, the first plan) has no maker and counts as the owner's.
+  if (saved && createdBy) {
+    try {
+      await client.from("plans").update({ created_by: createdBy }).eq("id", saved.id).eq("user_id", ownerId).is("created_by", null);
+    } catch {
+      // the plan is saved either way
+    }
+  }
+  return saved;
+}
+
+async function insertPlan(client: Supa, ownerId: string, workspaceId: string | null, input: GenerateInput, data: Deliverable): Promise<SavedPlan | null> {
   const base = {
     user_id: ownerId,
     client_handle: input.clientHandle || null,
@@ -206,13 +220,15 @@ export async function generatePlan(opts: {
   brand: BrandDetail | null;
   evidence: Evidence | null;
   onProgress?: (e: PlanEvent) => void;
+  /** the person who asked for it, recorded as the plan's maker; none for a plan SOCIA writes for the owner */
+  createdBy?: string | null;
 }): Promise<{ data: Deliverable; saved: SavedPlan | null }> {
   const t0 = Date.now();
   const data = await generatePlanData(opts.input, opts.brand, opts.evidence, opts.ownerId, opts.onProgress);
   // How long this plan took, so the page can tell the next one how long to expect.
   data.buildSeconds = Math.round((Date.now() - t0) / 1000);
   opts.onProgress?.({ type: "step", step: "saving", state: "active" });
-  const saved = await savePlan(opts.client, opts.ownerId, opts.workspaceId, opts.input, data);
+  const saved = await savePlan(opts.client, opts.ownerId, opts.workspaceId, opts.input, data, opts.createdBy);
   opts.onProgress?.({ type: "step", step: "saving", state: "done" });
   return { data, saved };
 }

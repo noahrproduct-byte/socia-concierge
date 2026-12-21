@@ -5,7 +5,8 @@ import { resolveContext } from "@/lib/context";
 import { requireUsage } from "@/lib/planGuard";
 import { AI_UNAVAILABLE_COPY, aiFailure } from "@/lib/anthropic";
 import { conceptFromIdea, sanitizeGuide, type StudioConcept } from "@/lib/studioGuide";
-import { formatConcept, planConcept, saveGuideOnPlan, writeGuide } from "@/lib/studioGuideLoad";
+import { formatConcept, planConcept, planPost, saveGuideOnPlan, writeGuide } from "@/lib/studioGuideLoad";
+import { refuseItem } from "@/lib/planPermissionsServer";
 import { platformName } from "@/lib/planItems";
 
 export const runtime = "nodejs";
@@ -65,6 +66,9 @@ export async function PUT(req: Request) {
   const now = new Date();
   const guide = sanitizeGuide(body?.guide, now);
   if (!guide || typeof body?.planId !== "string" || !Number.isInteger(body?.index)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  const item = await planPost(c.ctx, body.planId, body.index as number);
+  const refused = item ? await refuseItem(c.ctx, body.planId, item.id) : null;
+  if (refused) return NextResponse.json({ error: refused.error, code: refused.code }, { status: refused.status });
   const ok = await saveGuideOnPlan(c.ctx, body.planId, body.index as number, { ...guide, edited_at: now.toISOString() });
   return ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "That planned post wasn't found." }, { status: 404 });
 }

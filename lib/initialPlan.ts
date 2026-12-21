@@ -13,6 +13,7 @@ import { generateStrategy, readStrategy, saveStrategy } from "./strategyLoad";
 import { comingWeekLabel, planInputsFor } from "./weeklyPlanJob";
 import { createServiceClient } from "./supabase/service";
 import { trackEvent } from "./events";
+import { refuseStart } from "./planPermissionsServer";
 
 /**
  * Whether SOCIA already wrote this brand's first plan. Kept as a server-only
@@ -48,6 +49,8 @@ export async function needsInitialPlan(ctx: Ctx): Promise<boolean> {
 
 export async function generateInitialPlan(ctx: Ctx, now = new Date()): Promise<"generated" | "exists" | "no_inputs"> {
   if (!(await needsInitialPlan(ctx))) return "exists";
+  // Only ever written for a brand with no plan, so a member passes too; asked anyway, like every plan that is made.
+  if (await refuseStart(ctx, null, now)) return "exists";
   // The plan is built from the strategy, so write that first when it's missing.
   if (!(await readStrategy(ctx))) {
     const s = await generateStrategy(ctx, now).catch(() => null);

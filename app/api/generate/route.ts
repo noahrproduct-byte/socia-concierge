@@ -6,6 +6,7 @@ import { DeadlineError, TOOK_TOO_LONG, deadlineFor, withDeadline } from "@/lib/d
 import { createClient } from "@/lib/supabase/server";
 import { requireUsage } from "@/lib/planGuard";
 import { resolveContext } from "@/lib/context";
+import { refuseStart } from "@/lib/planPermissionsServer";
 import { loadPlanContext, planMixFor } from "@/lib/planContext";
 import type { PlanEvent } from "@/lib/planProgress";
 
@@ -62,6 +63,11 @@ export async function POST(req: Request) {
     );
   }
 
+  // A member may start a plan only for a week the workspace has none for (lib/planPermissions.ts). This route
+  // writes the plan for the week it is made in.
+  const refused = await refuseStart(ctx, null);
+  if (refused) return NextResponse.json({ error: refused.error, code: refused.code }, { status: refused.status });
+
   // The plan is built step by step; the page asks to hear each step as it
   // happens (lib/planProgress.ts) with this header, and gets one JSON object
   // a line. Without it the answer is a single JSON response, as before.
@@ -112,7 +118,7 @@ async function build(ctx: Awaited<ReturnType<typeof resolveContext>>, input: Gen
   if (u.denied) return { status: u.denied.status, body: await u.denied.json().catch(() => ({ error: "This plan can't build a Content Plan right now." })) };
 
   try {
-    const { data, saved } = await withDeadline(generatePlan({ client: ctx.client, ownerId: ctx.ownerId, workspaceId: ctx.workspace?.id ?? null, input, brand, evidence, onProgress: send }), deadlineFor(maxDuration));
+    const { data, saved } = await withDeadline(generatePlan({ client: ctx.client, ownerId: ctx.ownerId, workspaceId: ctx.workspace?.id ?? null, input, brand, evidence, onProgress: send, createdBy: ctx.viewerId }), deadlineFor(maxDuration));
     return { status: 200, body: { data, saved, usage: u.usage } };
   } catch (err: unknown) {
     await u.release();
