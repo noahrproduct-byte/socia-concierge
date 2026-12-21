@@ -7,6 +7,7 @@ import { repairCut, technicalFindings } from "./finishedReview";
 import { renderPlan } from "./renderCheck";
 import { addScene, sanitizeScenes, withPictures, MAX_SCENES } from "./scenes";
 import { timeline } from "./timeline";
+import { clearLines, oneEndingAsk } from "./lineClear";
 import type { Edl, TranscriptWord } from "./types";
 
 const NOAH = "Make a 60 second ad for my app SOCIA from this clip. I'm talking to local business owners about why they should use it. Keep everything I say. Halfway through the camera points at my notebook, so don't show that part, use animated text and graphics over my voice instead. Clean black and white look, bold captions, modern motion graphics like a tech ad. End on the 25% off offer and telling people to comment SOCIA.";
@@ -256,5 +257,45 @@ describe("what the stage leaves bare over covered footage, the words fill large 
   });
   it("nothing with the captions off", () => {
     expect(stageCaptions({ ...covered(), captions: null }, [CLIP])).toBeNull();
+  });
+});
+
+// Both founder ads of 2026-12-21 showed "Comment SOCIA" twice at the end: a designed graphic, and the ending card on
+// top of it in another typeface. The ask is shown once: the graphic stays and the card's ask goes.
+describe("the ask is shown once at the ending", () => {
+  const words = { c1: W };
+  const carded = (extra: Partial<Edl> = {}) => cut({ text: [], endCard: { location: "", site: "", cta: "Comment SOCIA", look: "bold" }, ...extra });
+  const total = timeline(carded()).durationSec;
+  const graphic = (atSec: number, dur = 2.8) => ({ id: "motion-5", kind: "line" as const, key: "", atSec, dur, text: "", motion: { v: 1, dur, layers: [{ id: "a", type: "text", text: "COMMENT" }, { id: "b", type: "text", text: "SOCIA" }] } });
+
+  it("a graphic showing the same ask as the card comes in takes the card out, and says so", () => {
+    const e = carded({ scenes: [graphic(total - 3)] as never });
+    const r = oneEndingAsk(e, words);
+    expect(r.edl.endCard).toBeUndefined();
+    expect(r.note).toContain("Comment SOCIA");
+    expect(clearLines(e, words).edl.endCard).toBeUndefined();
+  });
+
+  it("the finished check does not put the card back on top of the graphic", () => {
+    const r = repairCut(oneEndingAsk(carded({ scenes: [graphic(total - 3)] as never }), words).edl, review);
+    expect(r.edl.endCard).toBeUndefined();
+    expect(r.left.some((f) => f.id === "comment-ending")).toBe(false);
+  });
+
+  it("a card with a place on it keeps the place", () => {
+    const r = oneEndingAsk(carded({ endCard: { location: "Nashville, Tennessee", site: "", cta: "Comment SOCIA" }, scenes: [graphic(total - 3)] as never }), words);
+    expect(r.edl.endCard).toMatchObject({ location: "Nashville, Tennessee", cta: "" });
+  });
+
+  it("a graphic that ended well before the card, or shows other words, leaves the card alone", () => {
+    const early = carded({ scenes: [graphic(10)] as never });
+    expect(oneEndingAsk(early, words)).toEqual({ edl: early, note: null });
+    const other = carded({ scenes: [{ ...graphic(total - 3), motion: { v: 1, dur: 2.8, layers: [{ id: "a", type: "text", text: "25% off" }] } }] as never });
+    expect(oneEndingAsk(other, words).edl).toBe(other);
+  });
+
+  it("a cut with no graphics is returned as it was", () => {
+    const e = carded();
+    expect(oneEndingAsk(e, words).edl).toBe(e);
   });
 });

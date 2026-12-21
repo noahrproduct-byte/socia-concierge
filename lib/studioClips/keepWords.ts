@@ -14,7 +14,7 @@ import { patternPicks, stageBeats, type HeardWord } from "./coverStage";
 import { coverSpans } from "./oneClip";
 import { outputSecAt } from "./outputTime";
 import { MAX_MOMENTS } from "./sceneFx";
-import { sceneSpans, type EdlScene } from "./scenes";
+import { sceneSpans, sceneWords, type EdlScene } from "./scenes";
 import { captionPages, timeline } from "./timeline";
 import { captionStyle, LEGACY_STYLE } from "./style";
 import type { Edl, EdlSegment, TranscriptWord } from "./types";
@@ -375,10 +375,15 @@ export function commentWord(prompt: string | null | undefined, spellings: string
   return null;
 }
 
-/** Whether the cut's ending already asks for that comment: its end card, its closing lines, its post. */
+/**
+ * Whether the cut already asks for that comment on screen: its end card, its closing lines, or a graphic that shows
+ * the ask. A graphic counts since 2026-12-21: both founder ads of the OpenAI benchmark showed "Comment SOCIA" as a
+ * designed graphic and again on the card, in another typeface, and the finished check kept putting the card back.
+ * lineClear.ts oneEndingAsk takes the card out when the graphic is on at the ending.
+ */
 export function endsOnComment(edl: Edl, word: string): boolean {
   const asks = (t: string | undefined) => Boolean(t && /\bcomment/i.test(t) && t.toLowerCase().includes(word.toLowerCase()));
-  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text));
+  return asks(edl.endCard?.cta) || edl.text.some((t) => t.role === "cta" && asks(t.text)) || (edl.scenes ?? []).some((s) => asks(sceneWords(s)));
 }
 
 /** The cut ending on the comment the person asked for: the bold end card, its ask "Comment <word>" in the brand's

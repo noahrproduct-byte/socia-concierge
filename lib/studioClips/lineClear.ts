@@ -7,7 +7,7 @@ import { briefQuotedLines } from "./briefIntent";
 import { storedAskedOf } from "./briefParts";
 import { LINE_MIN_SEC, linesClearOfGraphics } from "./captionClear";
 import { fxNeedsPerson } from "./sceneFx";
-import { sceneSpans, type SceneSpan } from "./scenes";
+import { sceneSpans, sceneWords, type SceneSpan } from "./scenes";
 import { END_CARD_SEC } from "./teach";
 import { resolveTheme } from "./themes/apply";
 import { timeline } from "./timeline";
@@ -119,6 +119,31 @@ function keepOwn(edl: Edl, words: Words): { edl: Edl; notes: string[]; own: (t: 
  * (null, and the same object, when nothing did).
  */
 export function clearLines(given: Edl, words: Words): { edl: Edl; note: string | null } {
+  const one = oneEndingAsk(given, words);
+  const lines = clearLinesOnly(one.edl, words);
+  return one.note ? { edl: lines.edl, note: [one.note, lines.note].filter(Boolean).join("; ") } : lines;
+}
+
+/** How close to the ending card a graphic must still be on for its words to count as shown at the ending. */
+const NEAR_CARD_SEC = 1.5;
+
+/**
+ * The ask is shown once at the ending. When a graphic that is on as the ending card comes in (or ended a moment
+ * before) already shows the card's ask, the card's ask is taken out: the same words twice, in two typefaces, read as
+ * a mistake (both founder ads of 2026-12-21). The graphic stays, because it is the designed one. A card with a place
+ * on it keeps the place. Returns the same object and no note when nothing changed. Pure.
+ */
+export function oneEndingAsk(edl: Edl, words: Words): { edl: Edl; note: string | null } {
+  const ask = bare(edl.endCard?.cta ?? ""), cardAt = cardTime(edl);
+  if (ask.length < 6 || cardAt === Infinity) return { edl, note: null };
+  const shown = sceneSpans(edl, words, edl.fps).some((sp) => drawn(edl, sp) && (sp.from + sp.durationInFrames) / edl.fps > cardAt - NEAR_CARD_SEC && ` ${bare(sceneWords(sp.scene))} `.includes(` ${ask} `));
+  if (!shown) return { edl, note: null };
+  const { endCard, ...rest } = edl;
+  const note = `the ending card's “${endCard!.cta}” taken out, because a graphic already shows it at the end`;
+  return { edl: endCard!.location ? { ...rest, endCard: { ...endCard!, cta: "" } } : (rest as Edl), note };
+}
+
+function clearLinesOnly(given: Edl, words: Words): { edl: Edl; note: string | null } {
   const { edl, notes, own } = keepOwn(given, words);
   const kept = new Map(linesClearOfGraphics(endBeforeCard(edl.text, cardTime(edl)), graphicTimes(edl, words), linePlace(edl, captionsDrawn(edl, words)), true).map((t) => [t.id, t]));
   // Whatever is left to decide, a line of the person's own stays as it was rather than go.
