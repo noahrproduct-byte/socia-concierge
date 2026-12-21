@@ -16,7 +16,7 @@ export const ACTIONS: Record<string, { href: string; label: string }> = {
   plan: { href: "/plan", label: "Open the Planner" },
   calendar: { href: "/plan/calendar", label: "Open the Calendar" },
   create: { href: "/create", label: "Create a post" },
-  studio: { href: "/studio?mode=make", label: "Open Content Studio" },
+  studio: { href: "/studio?mode=edit", label: "Open Content Studio" },
   autopilot: { href: "/autopilot", label: "Open Autopilot" },
   discover: { href: "/discover", label: "Open Discover" },
   strategy: { href: "/plan/strategy", label: "Open the strategy" },

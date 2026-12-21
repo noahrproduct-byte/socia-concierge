@@ -7,10 +7,11 @@ import HomeFooter from "@/components/home/HomeFooter";
 import PricingCards from "@/components/pricing/PricingCards";
 import BillingSwitch from "@/components/pricing/BillingSwitch";
 import { priceIdFor } from "@/lib/stripe";
-import { isPaidPlanId } from "@/lib/yearly";
+import { YEARLY_ON_SALE, isPaidPlanId } from "@/lib/yearly";
 import { loadPlanCounts } from "@/lib/planCounts";
 import ComparisonTable from "@/components/pricing/ComparisonTable";
-import { LaunchCountdown } from "@/components/pricing/Launch";
+import { LaunchOffer } from "@/components/pricing/Launch";
+import { launchOn } from "@/lib/launch";
 import "@/components/home/home.css";
 import "./pricing.css";
 import { marketingFonts } from "@/components/home/fonts";
@@ -43,7 +44,7 @@ async function readVisitor(): Promise<{ signedIn: boolean; plan: PlanId | null }
 
 /** Yearly plans are on sale once all four yearly prices are set in Vercel (STRIPE_PRICE_<PLAN>_ANNUAL). */
 const PAID = SALE_ORDER.filter(isPaidPlanId);
-const yearlyOnSale = () => PAID.every((p) => priceIdFor(p, "year"));
+const yearlyOnSale = () => YEARLY_ON_SALE && PAID.every((p) => priceIdFor(p, "year"));
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ plan?: string; billing?: string; interval?: string }> }) {
   const [{ signedIn, plan }, { plan: wanted, billing, interval: askedInterval }, counts] = await Promise.all([readVisitor(), searchParams, loadPlanCounts()]);
@@ -75,14 +76,14 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           )}
           {checkout && (
             <p className="pr-fine">
-              Have a promo code from one of our videos? Enter it on the checkout page.{" "}
+              {!launchOn() && <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>}
               Prices in USD before tax. Payments are handled by Stripe and sold through Link, which adds sales tax at checkout where it applies; charges show as LINK.COM* on your statement.
             </p>
           )}
         </header>
 
         <div className="hm-wrap pr-launch">
-          <LaunchCountdown />
+          <LaunchOffer />
         </div>
 
         <section className="hm-wrap" aria-label="Plans">

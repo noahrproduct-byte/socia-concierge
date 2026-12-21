@@ -1,7 +1,7 @@
 /* The launch offer (components/pricing/Launch.tsx), on the homepage's tokens
-   (components/home/home.css). The countdown is the one dark object on the
-   page: ink panel, large serif numerals, each digit rolling up as it changes.
-   No glow, no gradient, no looping motion; only a changed digit moves. */
+   (components/home/home.css). The offer panel is the one dark object above
+   the plans: the offer on the left, its terms on the right. No clock, no glow,
+   no gradient and no motion. */
 
 .ln-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -24,72 +24,54 @@
   white-space: nowrap;
 }
 
-/* ---- the countdown band --------------------------------------------------- */
+/* ---- under a launch price: the saving, kept while subscribed ------------- */
+.ln-keep { display: block; margin: 6px 0 14px; font-size: var(--hm-fs-sm); line-height: 1.45; color: var(--hm-smoke); }
+/* In a row of plan cards the line keeps two lines' height (Free's is empty), so the text below starts level. */
+.pr-card .ln-keep, .hm-plan .ln-keep { min-height: 2.9em; }
+
+/* ---- the offer panel ------------------------------------------------------ */
 .ln-band {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 28px 40px;
+  gap: 24px 48px;
   padding: clamp(28px, 4vw, 44px) clamp(24px, 4vw, 52px);
   border-radius: var(--hm-r-card);
   background: var(--hm-mist);
   color: var(--hm-on-mist);
   box-shadow: var(--hm-lift);
 }
-.ln-copy { flex: 1 1 280px; min-width: 0; display: grid; gap: 10px; text-align: left; }
-.ln-title {
+.ln-copy { flex: 1 1 300px; min-width: 0; display: grid; gap: 10px; text-align: left; }
+.ln-kicker {
   margin: 0;
-  font-family: var(--hm-display);
-  font-weight: 400;
-  font-size: clamp(28px, 3vw, 40px);
-  line-height: 1.05;
-  letter-spacing: -0.01em;
-  color: var(--hm-on-mist);
-  text-wrap: balance;
-}
-.ln-sub { margin: 0; max-width: 46ch; font-size: var(--hm-fs-sm); line-height: 1.5; color: var(--hm-iron); }
-
-.ln-clock { display: flex; align-items: flex-start; gap: clamp(6px, 1.2vw, 14px); }
-.ln-unit { display: grid; justify-items: center; gap: 8px; }
-.ln-digits { display: flex; gap: 2px; }
-.ln-digit {
-  display: grid;
-  place-items: center;
-  width: clamp(30px, 4.4vw, 50px);
-  height: clamp(46px, 6.4vw, 72px);
-  overflow: hidden;
-  border-radius: var(--hm-r-btn);
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
-  font-family: var(--hm-display);
-  font-size: clamp(32px, 4.6vw, 54px);
-  line-height: 1;
-  font-variant-numeric: tabular-nums lining-nums;
-  color: var(--hm-on-mist);
-}
-.ln-digit.is-live { animation: ln-roll 380ms cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes ln-roll {
-  from { transform: translateY(-38%); opacity: 0; filter: blur(3px); }
-  to { transform: translateY(0); opacity: 1; filter: blur(0); }
-}
-.ln-label {
   font-family: var(--hm-mono);
   font-size: var(--hm-fs-eyebrow);
   letter-spacing: 0.06em;
   color: var(--hm-quiet);
 }
-.ln-sep {
+.ln-title {
+  margin: 0;
   font-family: var(--hm-display);
-  font-size: clamp(26px, 3.6vw, 42px);
-  line-height: clamp(46px, 6.4vw, 72px);
-  color: var(--hm-ash);
+  font-weight: 400;
+  font-size: clamp(30px, 3.4vw, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  color: var(--hm-on-mist);
+  text-wrap: balance;
 }
-
-@media (max-width: 560px) {
-  .ln-band { justify-content: center; }
-  .ln-copy { text-align: center; justify-items: center; }
+.ln-sub { margin: 0; max-width: 48ch; font-size: var(--hm-fs-sm); line-height: 1.55; color: var(--hm-iron); }
+.ln-terms {
+  flex: 1 1 280px;
+  min-width: 0;
+  max-width: 46ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+  font-size: var(--hm-fs-sm);
+  line-height: 1.5;
+  color: var(--hm-iron);
 }
-@media (prefers-reduced-motion: reduce) {
-  .ln-digit.is-live { animation: none; }
-}
+.ln-terms li { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.16); }

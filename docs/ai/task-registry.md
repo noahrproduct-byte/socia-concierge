@@ -51,7 +51,6 @@ job and from a click.
 | comment_reply | standard | Sonnet | low | 1,024 | ANTHROPIC_MODEL_COMMENT_REPLY | 1 per new comment, up to 20 per sync | sometimes | no: per-brand system of about 400 tokens, under the minimum | Haiku, low; batch for the job |
 | content_guide | standard | Sonnet | medium | 4,000 | ANTHROPIC_MODEL_CONTENT_GUIDE | 1 | no | no: one call | effort low |
 | brief_enhance | standard | Sonnet | medium | 1,500 | ANTHROPIC_MODEL_BRIEF_ENHANCE | 1 | no | no: one call | effort low |
-| animated_improve | standard | Sonnet | medium | 1,200 | ANTHROPIC_MODEL_ANIMATED_IMPROVE | 1 | no | no: one call | effort low |
 | clipper_captions | standard | Sonnet | none | 4,000 | ANTHROPIC_MODEL_CLIPPER_CAPTIONS | 1 per clip job | yes | no: one call | effort low; batch |
 | content_plan | advanced | Opus | high | 32,000 | ANTHROPIC_MODEL_CONTENT_PLAN | 1 (streamed) | sometimes | no: one call per plan (see follow-ups) | effort medium; batch for the Monday plan |
 | animated_plan | advanced | Opus | low | 6,000 | ANTHROPIC_MODEL_ANIMATED_PLAN | 0 or 1 per plan | sometimes | no: one call | Sonnet, low |

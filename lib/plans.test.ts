@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   PLANS, PLAN_ORDER, SALE_ORDER, SCALE_ON_SALE, FEATURE_STATUS, FEATURE_LABEL, METER_LABEL, LIMIT_LABEL, METER_UNIT, LIMIT_UNIT, METER_PERIOD,
   HISTORY_ALL_RETAINED, PLATFORMS_PER_WORKSPACE, WORKSPACE_PLATFORMS, FEATURE_MIN_PLAN,
@@ -15,11 +15,14 @@ const METERS = Object.keys(METER_LABEL) as MeterKey[];
 describe("plan configuration", () => {
   it("has the five confirmed plans at the confirmed prices, in order", () => {
     expect(PLAN_ORDER).toEqual(["free", "starter", "growth", "pro", "scale"]);
-    expect(PLANS.scale.priceMonthly).toBe(119.99);
-    expect(PLANS.free.priceMonthly).toBe(0);
-    expect(PLANS.starter.priceMonthly).toBe(29.99);
-    expect(PLANS.growth.priceMonthly).toBe(49.99);
-    expect(PLANS.pro.priceMonthly).toBe(79.99);
+    // The 50% launch offer (lib/launch.ts): launch prices to January 20, 2027, standard prices after.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.parse("2027-01-20T23:59:00-06:00"));
+      expect([PLANS.free, PLANS.starter, PLANS.growth, PLANS.pro, PLANS.scale].map((p) => p.priceMonthly)).toEqual([0, 19.99, 34.99, 49.99, 79.99]);
+      vi.setSystemTime(Date.parse("2027-01-21T00:00:00-06:00"));
+      expect([PLANS.free, PLANS.starter, PLANS.growth, PLANS.pro, PLANS.scale].map((p) => p.priceMonthly)).toEqual([0, 39.99, 69.99, 99.99, 159.99]);
+    } finally { vi.useRealTimers(); }
     expect(PLANS.growth.popular).toBe(true);
   });
 
@@ -171,7 +174,13 @@ describe("plan helpers", () => {
 
   it("formats prices, history and pricing links", () => {
     expect(formatPrice(PLANS.free)).toBe("$0");
-    expect(formatPrice(PLANS.pro)).toBe("$79.99");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.parse("2027-01-05T12:00:00-06:00"));
+      expect(formatPrice(PLANS.pro)).toBe("$49.99");
+      vi.setSystemTime(Date.parse("2027-02-01T12:00:00-06:00"));
+      expect(formatPrice(PLANS.pro)).toBe("$99.99");
+    } finally { vi.useRealTimers(); }
     expect(formatHistory(30)).toBe("30 days");
     expect(formatHistory(90)).toBe("90 days");
     expect(formatHistory(365)).toBe("1 year");

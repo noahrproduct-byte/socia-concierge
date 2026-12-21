@@ -10,7 +10,7 @@ import { brandWorkspace } from "@/lib/context";
 import { PLANS, SALE_ORDER, checkoutAvailable, formatPrice } from "@/lib/plans";
 import { creditsBuy, creditsOnSale, planCredits, type CreditAction } from "@/lib/credits/config";
 import { priceIdFor } from "@/lib/stripe";
-import { YEARLY_PER_MONTH, isPaidPlanId } from "@/lib/yearly";
+import { YEARLY_ON_SALE, YEARLY_PER_MONTH, isPaidPlanId } from "@/lib/yearly";
 import { recommendPlan } from "@/lib/planRecommend";
 import type { GrowthProfile } from "@/lib/growth";
 
@@ -24,7 +24,7 @@ const ASSUMED_POSTS = 3;
 // read from the saved strategy, the tracked competitors, the connected
 // accounts and the plans' own numbers.
 //   GET -> { currentPlan, checkout, yearly, assumed, recommendation, plans: [...] }
-// yearly: all four yearly prices are set (STRIPE_PRICE_<PLAN>_ANNUAL), as on the pricing page.
+// yearly: yearly plans are on sale (lib/yearly.ts YEARLY_ON_SALE) and all four yearly prices are set, as on the pricing page.
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -50,7 +50,7 @@ export async function GET() {
   return NextResponse.json({
     currentPlan: ent.plan,
     checkout: checkoutAvailable(),
-    yearly: SALE_ORDER.filter(isPaidPlanId).every((id) => priceIdFor(id, "year")),
+    yearly: YEARLY_ON_SALE && SALE_ORDER.filter(isPaidPlanId).every((id) => priceIdFor(id, "year")),
     assumed: strategy ? null : ASSUMED_POSTS,
     recommendation,
     plans: SALE_ORDER.map((id) => {

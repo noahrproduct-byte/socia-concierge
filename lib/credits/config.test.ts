@@ -112,22 +112,25 @@ describe("credits kept when one of SOCIA's own clip jobs stops early", () => {
 });
 
 describe("Pro's credits follow the price paid", () => {
-  it("gives full-price Pro subscribers more, and launch-price or unknown ones the launch amount", async () => {
+  it("gives Pro subscribers above the launch price more, and launch-price or unknown ones the launch amount", async () => {
     const { planCredits, FULL_PRICE_CREDITS } = await import("./config");
-    const { FULL_PRICE } = await import("@/lib/launch");
-    expect(planCredits("pro", Math.round(FULL_PRICE.pro * 100))).toBe(FULL_PRICE_CREDITS.pro);
+    const { STANDARD_PRICE } = await import("@/lib/launch");
+    expect(planCredits("pro", Math.round(STANDARD_PRICE.pro * 100))).toBe(FULL_PRICE_CREDITS.pro);
+    // Subscribers at the full price of November 17 to December 20 keep their credits.
+    expect(planCredits("pro", 7999)).toBe(FULL_PRICE_CREDITS.pro);
+    expect(planCredits("scale", 11999)).toBe(FULL_PRICE_CREDITS.scale);
     expect(planCredits("pro", 4999)).toBe(MONTHLY_CREDITS.pro);
+    expect(planCredits("scale", 7999)).toBe(MONTHLY_CREDITS.scale);
     expect(planCredits("pro", null)).toBe(MONTHLY_CREDITS.pro);
-    expect(planCredits("starter", Math.round(FULL_PRICE.starter * 100))).toBe(MONTHLY_CREDITS.starter);
+    expect(planCredits("starter", Math.round(STANDARD_PRICE.starter * 100))).toBe(MONTHLY_CREDITS.starter);
   });
 
-  it("keeps a full month of full-price Pro credits under 65% of the full price", async () => {
-    const { FULL_PRICE_CREDITS } = await import("./config");
-    const { FULL_PRICE } = await import("@/lib/launch");
-    expect(((FULL_PRICE_CREDITS.pro ?? 0) * CREDIT_USD) / MARGIN).toBeLessThan(FULL_PRICE.pro * 0.65);
+  it("keeps a full month of Pro's larger credits under 65% of the lowest price that gets them", async () => {
+    const { FULL_PRICE_CREDITS, FULL_CREDITS_FROM_CENTS } = await import("./config");
+    expect(((FULL_PRICE_CREDITS.pro ?? 0) * CREDIT_USD) / MARGIN).toBeLessThan(((FULL_CREDITS_FROM_CENTS.pro ?? 0) / 100) * 0.65);
   });
 
-  it("sells the launch amounts until the launch ends, the full-price amounts after", async () => {
+  it("sells the launch amounts until the offer ends, the larger amounts after", async () => {
     const { creditsOnSale, FULL_PRICE_CREDITS } = await import("./config");
     const { LAUNCH_ENDS_AT } = await import("@/lib/launch");
     expect(creditsOnSale("pro", LAUNCH_ENDS_AT - 1)).toBe(MONTHLY_CREDITS.pro);

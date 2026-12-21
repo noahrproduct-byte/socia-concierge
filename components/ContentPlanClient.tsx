@@ -8,7 +8,6 @@ import PostedDialog from "@/components/plan/PostedDialog";
 import type { PlanPosted } from "@/lib/planPosted";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/system";
 import GuidedShots from "@/components/plan/GuidedShots";
-import { waitingDayIndexes } from "@/lib/planWaiting";
 import EvidenceSplitView from "@/components/plan/EvidenceSplitView";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -96,6 +95,9 @@ import type { PlanCompetitor } from "@/lib/planEvidence";
 import type { PlanMix } from "@/lib/planMix";
 import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, StrategySection, formatLabel, weekOrder, type PlanSectionId } from "@/components/plan/PlanSections";
 import FilmingSessions from "@/components/filming/FilmingSessions";
+import PlanSummary from "@/components/plan/PlanSummary";
+import { reviewPlan } from "@/lib/planReview";
+import { actionCredits } from "@/lib/credits/config";
 import { plainRead, plainReason, postNames } from "@/lib/plainReason";
 
 // Server-assembled context: real prefill from the connected account/profile,
@@ -719,6 +721,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
         const j = await res.json().catch(() => ({}));
         setSaveNote(res.ok ? `${p.day} updated and saved to this plan.` : j.error ?? "Applied on screen, but the plan could not be saved.");
+        // Refused on purpose (a Member can't change the plan): the plan as saved goes back on screen.
+        if (res.status === 403 && j.refusedPlan && Array.isArray(j.plan?.data?.weeklyPlan)) onUpdate({ ...data, weeklyPlan: j.plan.data.weeklyPlan as Deliverable["weeklyPlan"] });
       } catch { setSaveNote("Applied on screen, but the plan could not be saved."); }
     } else setSaveNote(`${p.day} updated on screen. Generate or open a saved plan to keep changes.`);
     return true;
@@ -797,6 +801,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       const res = await fetch("/api/plans", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: planId, weeklyPlan }) });
       const j = await res.json().catch(() => ({}));
       setSaveNote(res.ok ? ok : j.error ?? "Changed on screen, but the plan could not be saved.");
+      // A Member's change to the plan itself is refused on purpose (lib/planEditRole.ts): the plan comes back as saved
+      // (their footage kept), and the screen shows that, so no later save carries the refused change again.
+      // A footage save that was kept counts as saved (the shot shows it), though the rest of the change was refused.
+      if (res.status === 403 && j.refusedPlan && Array.isArray(j.plan?.data?.weeklyPlan)) {
+        onUpdate({ ...data, weeklyPlan: j.plan.data.weeklyPlan as Deliverable["weeklyPlan"] });
+        return j.kept === true;
+      }
       // Refused on purpose (a video still scheduled to publish can't be marked posted): only that mark comes off the
       // screen, and the plan as it is now (with any other change made meanwhile) is saved again without it.
       if (res.status === 409 && typeof j.refused === "string") {
@@ -910,13 +921,19 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // "Schedule this week" so the chips update at once.
   const [outcome, setOutcome] = useState<PlanOutcome | null>(null);
   const [outcomeTick, setOutcomeTick] = useState(0);
+  /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
+  const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
+  const outcomePlan = useRef<string | null>(null);
   useEffect(() => {
-    if (!planId) { setOutcome(null); return; }
+    if (!planId) { outcomePlan.current = null; setOutcome(null); setOutcomeRead("ok"); return; }
+    // Another plan: forget what was read, so no piece is counted from the old plan's Calendar. A refresh of the same plan
+    // keeps its last reading until the new one arrives (the animated maker reads which days to skip from it).
+    if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setOutcomeRead("loading"); }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (live) setOutcome(j?.outcome ?? null); })
-      .catch(() => { if (live) setOutcome(null); });
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
+      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setOutcomeRead("ok"); } })
+      .catch(() => { if (live) { setOutcome(null); setOutcomeRead("failed"); } });
     return () => { live = false; };
   }, [planId, outcomeTick]);
   const itemOutcome = (i: number): ItemOutcome | null => outcome?.items[i] ?? null;
@@ -927,11 +944,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     planError: null,
   });
 
-  // Days still waiting for a decision: not turned down, not approved, not already on the Calendar.
-  // Animated posts go on the Calendar with their video ("Generate animated videos"), not through Approve week.
-  const pendingDays = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).length;
-  const anyApproved = (data.weeklyPlan ?? []).some((d) => !d.animated && d.decision?.status === "approved");
-
   // When a plan day would post if placed now: the same week and audience hour
   // Approve week uses. null when that day has already passed.
   const whenFor = (i: number): string | null => {
@@ -941,13 +953,22 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     const d = draftsFromPlan([item], planWeekStart(now), hourFor(item)).drafts[0];
     return d && new Date(d.scheduled_at).getTime() > now.getTime() ? d.scheduled_at : null;
   };
-  // Days already scheduled or posted are not offered for animated videos.
-  const animatedSkip = (data.weeklyPlan ?? []).map((_, i) => i).filter((i) => ["scheduled", "publishing", "published"].includes(itemOutcome(i)?.state ?? ""));
+  // Days already on the Calendar (a draft included), posted or turned down are not offered for animated videos, so the
+  // maker never makes, and charges for, a day that already has one.
+  const animatedSkip = (data.weeklyPlan ?? []).map((_, i) => i).filter((i) => onCalendar(i) || data.weeklyPlan[i].decision?.status === "rejected" || Boolean(data.weeklyPlan[i].posted));
 
-  // Approve week: every day not turned down goes on the Calendar as a draft
-  // (the same drafts "Schedule this week" made), and each day it placed is
+  // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
+  const review = reviewPlan(data.weeklyPlan ?? [], (i) => itemOutcome(i)?.state ?? null, (i) => whenFor(i) != null);
+  // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
+  // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
+  async function approvePlan() {
+    const animatedLeft = animatedOn && planId ? review.toApprove.animated.length : 0;
+    if (review.toApprove.filmed.length) { const ok = await approveWeek(); if (!ok) return; }
+    if (animatedLeft) setAnimatingWeek(true);
+  }
+  // Approve week: every piece still waiting (not animated) goes on the Calendar as a draft, and each day it placed is
   // recorded as approved on the plan, as one-by-one approval does.
-  async function approveWeek() {
+  async function approveWeek(): Promise<boolean> {
     setSched({ busy: true, ok: false, msg: null, planError: null });
     try {
       const now = new Date();
@@ -956,10 +977,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       // Only days still waiting for a decision: a day turned down never goes
       // on the Calendar, and one already approved or placed is never placed a
       // second time (in a later week, or at a different hour).
-      const waiting = waitingDayIndexes(data.weeklyPlan ?? [], onCalendar).map((i) => data.weeklyPlan[i]);
+      // The same pieces the summary counts (lib/planReview.ts): waiting, not animated, not turned down, not posted, not past.
+      const waiting = review.toApprove.filmed.map((i) => data.weeklyPlan[i]);
       if (!waiting.length) {
         setSched({ busy: false, ok: true, planError: null, msg: "Every day of this plan is already approved, turned down or on your Calendar." });
-        return;
+        return true;
       }
       const { drafts, skipped } = draftsFromPlan(waiting, weekStart, (wd) =>
         suggestedHour(aud, (wd + 6) % 7)
@@ -973,7 +995,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (isPlanError(j)) { setSched({ busy: false, ok: false, msg: null, planError: j }); return; }
+        if (isPlanError(j)) { setSched({ busy: false, ok: false, msg: null, planError: j }); return false; }
         throw new Error(j.error || "Couldn't add the drafts.");
       }
       const n = (j.posts ?? []).length;
@@ -999,8 +1021,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               ? `${n} draft${n === 1 ? "" : "s"} added to the week of ${wk}${noteText}. Attach a video to each on the Calendar and they'll post themselves.`
               : `${n} draft${n === 1 ? "" : "s"} saved to the week of ${wk}${noteText}. They stay as drafts on your plan: nothing publishes by itself.`,
       });
+      return true;
     } catch (e) {
       setSched({ busy: false, ok: false, msg: e instanceof Error ? e.message : "Couldn't add the drafts.", planError: null });
+      return false;
     }
   }
 
@@ -1034,19 +1058,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+      )}
+      {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
           <div className="cpl-rsec-head">
             <button type="button" className="ov-btn ghost small" onClick={() => setAsk({ q: null, day: null })}><Sparkles size={12} /> Ask SOCIA about this plan</button>
-            <Button
-              variant="primary"
-              size="sm"
-              className="cpl-approve-week"
-              onClick={approveWeek}
-              busy={sched.busy}
-              disabled={sched.busy || sched.ok || pendingDays === 0}
-            >
-              <CalendarDays size={14} aria-hidden /> {sched.ok || (pendingDays === 0 && anyApproved) ? "Week approved" : pendingDays === 0 ? "Nothing to approve" : "Approve week"}
-            </Button>
             {animatedOn && planId && (
               <Button size="sm" onClick={() => setAnimatingWeek(true)} title="SOCIA makes an animated video for each day that suits one; you review them before they're scheduled">
                 <Film size={14} aria-hidden /> Generate animated videos
@@ -1236,6 +1253,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       taken={post.footage ? data.weeklyPlan.filter((d, j) => j !== i && d.footage === post.footage).flatMap((d) => (d.beats ?? []).flatMap((x) => x.takes?.clips ?? [])) : undefined}
                       // Only what the person typed for this post goes as their words (PlanItem.words); SOCIA's titles go as the plan.
                       idea={post.words ?? ""}
+                      title={post.title || post.hook}
                       direction={post.direction}
                       editing={post.editing}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}

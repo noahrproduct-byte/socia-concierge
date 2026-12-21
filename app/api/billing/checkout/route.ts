@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { getStripe, isBillingInterval, isPaidPlan, resolvePriceId } from "@/lib/stripe";
+import { getStripe, isAdvertisedPrice, isBillingInterval, isPaidPlan, resolvePriceId } from "@/lib/stripe";
 import { hasLiveSubscription, readBillingInfo, saveCustomerId } from "@/lib/billing";
 import { PLANS, checkoutAvailable, onSale } from "@/lib/plans";
 import { recordEvent } from "@/lib/planGuard";
 import { supporterPromotionCode } from "@/lib/waitlist/discount";
+import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
+import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 
 export const runtime = "nodejs";
 
@@ -38,8 +40,20 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Choose a paid plan and a billing period." }, { status: 400 });
   }
   if (!onSale(plan)) return NextResponse.json({ error: `The ${PLANS[plan].name} plan is not on sale yet.` }, { status: 503 });
-  const price = await resolvePriceId(stripe, plan, interval).catch(() => null);
-  if (!price) return NextResponse.json({ error: `The ${PLANS[plan].name} price is not configured yet.` }, { status: 503 });
+  // Yearly plans are closed to new members (lib/yearly.ts YEARLY_ON_SALE); members on one change it in the Portal.
+  if (interval === "year" && !YEARLY_ON_SALE) return NextResponse.json({ error: "Yearly plans aren't available right now. Choose monthly billing." }, { status: 400 });
+  // What the pricing page shows this moment (the launch price until the offer ends, lib/launch.ts), and nothing else.
+  const want = interval === "month" ? priceNowCents(plan) : yearlyTotalCents(plan);
+  const price = await resolvePriceId(stripe, plan, interval, interval === "month" ? want : null).catch(() => null);
+  if (!price) {
+    console.error("[billing] no active Stripe price at the advertised amount:", plan, interval, want);
+    return NextResponse.json({ error: `The ${PLANS[plan].name} price is being updated. Nothing was charged; try again soon.` }, { status: 503 });
+  }
+  const charged = await stripe.prices.retrieve(price).catch(() => null);
+  if (!isAdvertisedPrice(charged, want, interval)) {
+    console.error("[billing] Stripe price doesn't match the advertised amount:", plan, interval, want, charged?.id ?? null, charged?.unit_amount ?? null);
+    return NextResponse.json({ error: `The ${PLANS[plan].name} price is being updated. Nothing was charged; try again soon.` }, { status: 503 });
+  }
 
   const origin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || new URL(req.url).origin;
   const billing = await readBillingInfo(supabase, user.id);
@@ -72,9 +86,13 @@ export async function POST(req: Request) {
     const portal = await stripe.billingPortal.sessions.create({ customer, return_url: `${origin}/settings#plan` });
     return NextResponse.json({ url: portal.url, portal: true });
   }
+  // During the 50% launch offer no other discount is added on top (Noah, 2026-12-20): no code box,
+  // and the waitlist's 25% (worth less than the launch price) waits until the offer ends.
+  const offer = launchOn();
+  const closesAt = checkoutExpiresAt();
   // One of the waitlist's first 100, after launch: their personal discount, applied for them
   // (Stripe takes either a set discount or a code box, not both).
-  const supporterCode = await supporterPromotionCode(stripe, svc, user, customer);
+  const supporterCode = offer ? null : await supporterPromotionCode(stripe, svc, user, customer);
   let session: Awaited<ReturnType<typeof stripe.checkout.sessions.create>>;
   try {
     session = await stripe.checkout.sessions.create({
@@ -82,17 +100,19 @@ export async function POST(req: Request) {
       customer,
       client_reference_id: user.id,
       line_items: [{ price, quantity: 1 }],
-      // No free trial (Noah, 2026-11-03): the full price, unless the person
-      // enters a promotion code from SOCIA's videos at checkout. Codes, their
-      // discount and their end date are set in the Stripe Dashboard.
+      // No free trial (Noah, 2026-11-03): the price on the pricing page. After the
+      // launch offer a person may enter a promotion code from SOCIA's videos at
+      // checkout; codes, their discount and their end date are set in Stripe.
       payment_method_collection: "always",
+      // A page opened during the launch offer stops taking payment when the offer ends (lib/launch.ts).
+      ...(closesAt ? { expires_at: closesAt } : {}),
       subscription_data: {
-        metadata: { user_id: user.id, plan, interval },
+        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}) },
       },
       // Promotion codes work on monthly and yearly plans (Umar, 2026-11-21; monthly only
       // before, Noah 2026-11-17). A percent-off code comes off the whole first payment, so
       // on a yearly plan that is the year: limit a code in the Stripe Dashboard if it shouldn't.
-      ...(supporterCode ? { discounts: [{ promotion_code: supporterCode }] } : { allow_promotion_codes: true }),
+      ...(supporterCode ? { discounts: [{ promotion_code: supporterCode }] } : offer ? {} : { allow_promotion_codes: true }),
       managed_payments: { enabled: true },
       success_url: fromOnboarding
         ? `${origin}/onboarding?billing=success&session_id={CHECKOUT_SESSION_ID}`
