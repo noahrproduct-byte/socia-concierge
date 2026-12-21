@@ -267,4 +267,24 @@ describe("creative versions of one post", () => {
   it("reads more ways of naming a length, and not 'a second' as one", () => {
     expect(["Half a minute", "1m30s cut", "1 min 30 sec", "A second look", "Wait a second", "Under half a minute"].map((label) => meantLength({ label }))).toEqual([{ secs: 30 }, { secs: 90 }, { secs: 90 }, null, null, { secs: 22.5 }]);
   });
+  // Sixth attempt (2026-12-20): the fifth review's findings.
+  it("ends a day 12 real hours after it starts, as the Planner does, on the days the clocks change", () => {
+    const at = (d: string) => ({ ...post, id: `p-${d}`, day: d }) as PlanItem, plan = [at("Monday"), at("Wednesday"), at("Saturday")];
+    // Chicago, clocks go back on Sunday 7 November 2027: Sunday started at 05:00 UTC, so it is over at 17:00 UTC (11:00 CST).
+    expect(usableDays(plan, [], "2027-11-01T18:00:00Z", Date.parse("2027-11-07T16:59:00Z"), "America/Chicago")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-11-01T18:00:00Z", Date.parse("2027-11-07T17:30:00Z"), "America/Chicago")).not.toContain("Sunday");
+    // Clocks go forward on Sunday 14 March 2027: Sunday started at 06:00 UTC, so it is open until 18:00 UTC (13:00 CDT).
+    expect(usableDays(plan, [], "2027-03-08T18:00:00Z", Date.parse("2027-03-14T17:30:00Z"), "America/Chicago")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-03-08T18:00:00Z", Date.parse("2027-03-14T18:01:00Z"), "America/Chicago")).not.toContain("Sunday");
+    // London, 28 March 2027 and Sydney, 3 October 2027 (clocks forward), Sydney 4 April 2027 (back).
+    expect(usableDays(plan, [], "2027-03-22T12:00:00Z", Date.parse("2027-03-28T11:30:00Z"), "Europe/London")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-09-27T02:00:00Z", Date.parse("2027-10-03T01:30:00Z"), "Australia/Sydney")).toContain("Sunday");
+    expect(usableDays(plan, [], "2027-03-29T02:00:00Z", Date.parse("2027-04-04T01:30:00Z"), "Australia/Sydney")).not.toContain("Sunday");
+    // At the exact moment, the day is still open, as on the Planner.
+    expect(usableDays(plan, [], "2027-03-04T00:00:00Z", Date.parse("2027-03-09T12:00:00.000Z"), "UTC")).toContain("Tuesday");
+    expect(usableDays(plan, [], "2027-03-04T00:00:00Z", Date.parse("2027-03-09T12:00:00.001Z"), "UTC")).not.toContain("Tuesday");
+  });
+  it("reads a minute and a half, and m:ss", () => {
+    expect(["A minute and a half", "1 and a half minutes", "Over a minute and a half", "1:30 cut", "Under 0:45", "Ten second hook"].map((label) => meantLength({ label }))).toEqual([{ secs: 90 }, { secs: 90 }, { secs: 112.5 }, { secs: 90 }, { secs: 33.75 }, null]);
+  });
 });

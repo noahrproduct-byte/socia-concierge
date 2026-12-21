@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, onRead: null as null | ((n: number) => void), reads: 0, audit: "kept", made: null as string | null, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
 const beats = ["You sip an espresso and wince", "Coarse grounds next to fine ones", "The grinder dial turned", "A slow shot running"].map((show, i) => ({ label: `S${i}`, from: i * 5, to: i * 5 + 5, show }));
@@ -109,6 +109,33 @@ describe("POST /api/plan/versions, days", () => {
     m.made = "2020-01-06T09:00:00Z";
     const r = await ask(), j = await r.json();
     expect([r.status, j.days, m.usage.mock.calls.length, m.create.mock.calls.length]).toEqual([409, [], 0, 0]);
+  });
+});
+
+describe("POST and PUT read the days on the person's clock", () => {
+  // The fourth review's case: a plan made Wednesday evening in Chicago (Thursday in UTC), opened Friday morning there.
+  const chicago = { zone: "America/Chicago" };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-18T16:00:00Z"));
+    m.made = "2026-12-17T02:00:00Z";
+    m.plan = ["Monday", "Wednesday", "Saturday"].map((d, i) => ({ ...m.post, id: `post-000${i + 1}`, day: d }));
+    m.calendar = [{ id: "s1", plan_day: "Sunday", status: "scheduled", created_at: "2026-12-17" }];
+  });
+  afterEach(() => vi.useRealTimers());
+  it("offers only the days left in the person's own week, and refuses a day over as over", async () => {
+    m.create.mockResolvedValueOnce(GOOD);
+    const r = await ask(chicago), j = await r.json();
+    expect([r.status, j.days]).toEqual([200, ["Friday"]]);
+    const put = (days: string[], o: object = chicago) => PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ planId: PLAN, itemId: "post-0001", experimentId: "e1abc", version: "a", versions: j.versions, days, ...o }) }));
+    const over = await put(["Tuesday"]);
+    expect([over.status, (await over.json()).error, m.saved.length]).toEqual([409, "Tuesday is already over. Choose another day.", 0]);
+    expect((await (await put(["Friday"])).json()).added).toBe(1);
+  });
+  it("without the zone, reads the days on the server's own clock", async () => {
+    m.create.mockResolvedValueOnce(GOOD);
+    const zoneless = await (await ask({ zone: "Not/AZone" })).json();
+    // The test machine's clock decides here; the point is that a zone the server doesn't know is ignored, not an error.
+    expect(Array.isArray(zoneless.days)).toBe(true);
   });
 });
 

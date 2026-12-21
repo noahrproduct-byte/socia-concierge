@@ -154,9 +154,10 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
 - [x] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
       each other at the same age. Tested on made-up data and on past posts before any new post. Merged and the SQL run
       2026-12-20.
-- [x] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
-      writer and editor. A check refuses near-identical versions. Costs AI credits. Built for filmed posts (section 7a);
-      no real AI run yet, which needs Noah's word.
+- [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
+      writer and editor. A check refuses near-identical versions. Costs AI credits. Built for filmed posts (section 7a)
+      on branch growth-engine-stage-3, not merged: it has not passed independent review yet. No real AI run yet, which
+      needs Noah's word.
 - [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
@@ -215,7 +216,8 @@ Each stage ships on its own and is tested before the next one starts.
   server works the dates out in it, as the Planner and Calendar show them (a plan made Wednesday evening in Chicago is
   that week's, even though it is Thursday in UTC). Without a usable zone the server falls back to its own clock. The
   server checks all of this before anything is charged and again when adding, and the dialog offers only the days the
-  server found. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
+  server found. A day ends 12 real hours after its midnight, as the Planner's "Already posted" does, so on the days
+  the clocks change the two agree to the minute. A chosen day that has since gone by is refused as over, not as taken. So a plan with a filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing

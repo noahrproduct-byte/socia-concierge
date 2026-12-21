@@ -174,7 +174,8 @@ export function refuseVersions(source: VersionSource, label: string, versions: P
 
 const SHORT_WORDS = /\b(short|shorter|shortest|quick|quicker|brief|briefer|snappy)\b/i, LONG_WORDS = /\b(long|longer|longest|extended|in-depth|detailed)\b/i;
 const SPAN = /(\d+(?:\.\d+)?|\bhalf an?|\ban?|\bone)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?[\s-]*(s|secs?|seconds?|m|mins?|minutes?)\b/i;
-const MIN_SEC = /(\d+)\s*(?:m|mins?|minutes?)\s*(?:and\s*)?(\d+)\s*(?:s|secs?|seconds?)\b/i;
+const MIN_SEC = /(\d+)\s*(?:m|mins?|minutes?)\s*(?:and\s*)?(\d+)\s*(?:s|secs?|seconds?)\b|\b(\d{1,2}):([0-5]\d)\b/i;
+const AND_HALF = /(\d+|\ban?|\bone)\s+(?:(minutes?|mins?|seconds?|secs?)\s+)?and a half(?:\s+(minutes?|mins?|seconds?|secs?))?\b/i;
 const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b(over|above|more than|at least|beyond)\s*$/i;
 /**
  * How long a version of a length test says it is, from its name only (what it "does" may describe one shot): seconds
@@ -184,8 +185,11 @@ const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b
  */
 export function meantLength(v: Pick<ExperimentVersion, "label">): { secs: number } | { way: -1 | 1 } | null {
   // "A minute" and "half a minute" are lengths; "a second" ("A second look") is not.
+  const near = (secs: number, at: number) => { const before = v.label.slice(0, at); return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs }; };
+  const half = AND_HALF.exec(v.label), unitOf = half ? half[2] ?? half[3] : undefined;
+  if (half && unitOf) return near((/^\d/.test(half[1]) ? Number(half[1]) : 1) * 1.5 * (/^m/i.test(unitOf) ? 60 : 1), half.index);
   const ms = MIN_SEC.exec(v.label), found = ms ? null : SPAN.exec(v.label), m = found && /^\D/.test(found[1]) && !/^m/i.test(found[3]) ? null : found;
-  if (ms) { const secs = Number(ms[1]) * 60 + Number(ms[2]), before = v.label.slice(0, ms.index); return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs }; }
+  if (ms) return near((Number(ms[1] ?? ms[3]) * 60) + Number(ms[2] ?? ms[4]), ms.index);
   if (m) {
     const n = (x: string) => (/^half/i.test(x) ? 0.5 : /^(an?|one)$/i.test(x) ? 1 : Number(x)), a = n(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1, before = v.label.slice(0, m.index);
     const secs = ((a + b) / 2) * unit;
@@ -249,26 +253,35 @@ function wall(ms: number, zone: string | null): number {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second));
 }
+/** The real moment a reading on the clock of `zone` happens (the reverse of `wall`; null: this computer's own clock, as `new Date(y, m, d)`). Pure. */
+function realOf(reading: number, zone: string | null): number {
+  if (!zone) { const d = new Date(reading); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()).getTime(); }
+  // The zone's offset at a first guess, then at the answer, so a clock change between the two is taken into account.
+  let at = reading - (wall(reading, zone) - reading);
+  at = reading - (wall(at, zone) - at);
+  return at;
+}
 /**
- * When a plan's day starts on the person's own clock: the week the plan is for (made Monday to Wednesday, that week;
- * Thursday to Sunday, the next one, as lib/planPosted.ts plannedDateOf puts it on the Planner and Calendar), at that
- * weekday, read in `zone`. Null for a day that isn't a weekday. Pure.
+ * The real moment a plan's day starts on the person's own clock: midnight of that weekday in the week the plan is for
+ * (made Monday to Wednesday, that week; Thursday to Sunday, the next one), read in `zone`. The same moment
+ * lib/planPosted.ts plannedDateOf gives in the person's browser for the Planner and Calendar. Null for a day that isn't
+ * a weekday. Pure.
  */
 function dayStarts(madeFor: string | null, day: string, zone: string | null): number | null {
   const wd = weekdayIndex(day), t = madeFor ? Date.parse(madeFor) : NaN;
   if (wd == null || Number.isNaN(t)) return null;
   const w = new Date(wall(t, zone)), dow = w.getUTCDay();
   const monday = Date.UTC(w.getUTCFullYear(), w.getUTCMonth(), w.getUTCDate() - ((dow + 6) % 7));
-  return monday + ((dow === 0 || dow >= 4 ? 7 : 0) + ((wd + 6) % 7)) * 86_400_000;
+  return realOf(monday + ((dow === 0 || dow >= 4 ? 7 : 0) + ((wd + 6) % 7)) * 86_400_000, zone);
 }
 /**
- * The days a version can still go on: open (openDays) and not over. A day is offered until half a day after it starts
- * on the person's own clock (`zone`, the browser's time zone; null: this computer's), in the week the plan is for
+ * The days a version can still go on: open (openDays) and not over. A day is offered until 12 hours after it starts
+ * (real hours, so on a day the clocks change it ends when the Planner's "Already posted" appears) on the person's own clock (`zone`, the browser's time zone; null: this computer's), in the week the plan is for
  * (`madeFor`, lib/planWeek.ts weekMade), as the Planner shows it. The server decides this with the zone the browser
  * sent, before charging and when adding, and the dialog offers what it says. Pure.
  */
 export const usableDays = (plan: PlanItem[], calendar: (string | null | undefined)[] = [], madeFor: string | null = null, now: number = Date.now(), zone: string | null = null): string[] =>
-  openDays(plan, calendar).filter((d) => { const at = dayStarts(madeFor, d, zone); return at == null || at > wall(now, zone) - 43_200_000; });
+  openDays(plan, calendar).filter((d) => { const at = dayStarts(madeFor, d, zone); return at == null || at >= now - 43_200_000; });
 /** How many versions the plan can still take, given the days free for them. Pure. */
 export const roomFor = (plan: PlanItem[], days: string[]): number => Math.max(0, Math.min(days.length, PLAN_MAX - plan.length));
 
