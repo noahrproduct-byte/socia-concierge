@@ -8,7 +8,9 @@ import { safeZone } from "./postingStreak";
 import { askedWeek } from "./planWeek";
 import { sameShot } from "./teamWork";
 import { teamWorkFor } from "./teamWorkServer";
-import { PLAN_COPY, mayChangePlan, planForWeek, targetWeek, weekLabel, type Assignment } from "./planPermissions";
+import { PLAN_COPY, mayChangePlan, planForWeek, targetWeek, weekLabel, type Assignment, type FootageAccess } from "./planPermissions";
+import { createServiceClient } from "./supabase/service";
+import { isMissingTable } from "./aiStudio/auth";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -143,16 +145,38 @@ export async function refuseItem(ctx: Ctx, planId: string, itemId: string | null
 }
 
 /**
- * Whether anything on this plan has been handed to someone (Noah, 2026-12-21: "Combine both"). Nothing handed out: a
- * Member does the making on every post (lib/planEditRole.ts, decision D5). Something handed out: on the owner's or an
- * admin's plan a Member adds footage only to what was handed to them (mergeMemberFootage). Team work off or no
- * workspace: false. null when the tasks can't be read, and the caller saves nothing.
+ * The plans, of these, that have anything handed to someone (Noah, 2026-12-21: "Combine both"). Nothing handed out: a
+ * Member does the making on every post (lib/planEditRole.ts, D5). Something handed out: on the owner's or an admin's
+ * plan a Member does it only on what was handed to them (mergeMemberFootage). Read from the task rows themselves, not
+ * through teamWorkFor, so a failed plan or entitlement read never reads as "nothing handed out". No plan_tasks table
+ * yet: none. null when the rows can't be read, and the caller saves nothing.
  */
-export async function planHandedOut(ctx: Ctx, planId: string): Promise<boolean | null> {
-  const svc = await teamWorkFor(ctx).catch(() => null);
-  if (!svc || !ctx.workspace) return false;
-  const { data, error } = await svc.from("plan_tasks").select("id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("plan_id", planId).limit(1);
-  if (error) return null;
-  return (data ?? []).length > 0;
+export async function plansHandedOut(ctx: Ctx, planIds: string[]): Promise<Set<string> | null> {
+  if (!ctx.workspace || !planIds.length) return new Set();
+  const svc = createServiceClient() as Supa | null;
+  if (!svc) return null;
+  const { data, error } = await svc.from("plan_tasks").select("plan_id").eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).in("plan_id", planIds);
+  if (error) return isMissingTable(error) ? new Set() : null;
+  return new Set(((data ?? []) as { plan_id: string }[]).map((r) => r.plan_id));
 }
-
+/** One plan: whether anything on it is handed out; null when that can't be read. */
+export async function planHandedOut(ctx: Ctx, planId: string): Promise<boolean | null> {
+  const set = await plansHandedOut(ctx, [planId]);
+  return set ? set.has(planId) : null;
+}
+/** What the viewer may film on each plan (lib/planPermissions.ts FootageAccess); null for the owner and admins. */
+export async function footageAccessFor(ctx: Ctx, planIds: string[]): Promise<Record<string, FootageAccess> | null> {
+  if (can(ctx, "edit_plan")) return null;
+  const ids = [...new Set(planIds)];
+  const handed = await plansHandedOut(ctx, ids).catch(() => null);
+  const out: Record<string, FootageAccess> = {};
+  for (const id of ids) {
+    if (!(await refuseChange(ctx, id))) { out[id] = { open: true }; continue; }
+    // Unreadable: nothing offered (the save would be refused too).
+    if (!handed) { out[id] = { open: false, mine: [], others: [] }; continue; }
+    if (!handed.has(id)) { out[id] = { open: true }; continue; }
+    const others = await othersShots(ctx, id);
+    out[id] = { open: false, mine: others ? await myAssignments(ctx, id) : [], others: others ?? [] };
+  }
+  return out;
+}

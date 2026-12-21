@@ -50,6 +50,15 @@ export function weekLabel(week: number): string {
 
 /** Fields of a plan post a member adds footage through. Everything else on a protected plan stays as stored. */
 const FOOTAGE_FIELDS = new Set(["footage", "built"]);
+/** The rest of a Member's making (lib/planEditRole.ts, D5), allowed on a post handed to them (Noah, 2026-12-21): the
+ *  filmed and edited marks, hiding an "already posted" suggestion, and putting it on the Calendar as a draft. */
+const MAKING_FIELDS = new Set(["made", "postedDismissed", "decision"]);
+const statusOf = (d: unknown) => (d && typeof d === "object" ? (d as { status?: unknown }).status : undefined);
+/** A Member may put a post on the Calendar (no decision, or approved), never skip it or undo someone's skip. */
+const decisionOk = (incoming: unknown, stored: unknown) => {
+  const a = statusOf(incoming), b = statusOf(stored);
+  return (a === undefined || a === "approved") && (b === undefined || b === "approved");
+};
 /** Fields SOCIA itself keeps on a plan post (drawings, Autopilot's link, the Studio guide): never a member's to send. */
 const SERVER_FIELDS = new Set(["autopilot", "guide"]);
 const BEAT_FOOTAGE = new Set(["takes", "filmed"]);
@@ -69,7 +78,7 @@ function canon(v: unknown): string {
 function fixedPart(it: Item): unknown {
   const o: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(it as Record<string, unknown>)) {
-    if (k === "id" || FOOTAGE_FIELDS.has(k) || SERVER_FIELDS.has(k)) continue;
+    if (k === "id" || FOOTAGE_FIELDS.has(k) || SERVER_FIELDS.has(k) || MAKING_FIELDS.has(k)) continue;
     if (k === "beats" && Array.isArray(v)) {
       o.beats = v.map((b) => Object.fromEntries(Object.entries((b ?? {}) as Record<string, unknown>).filter(([bk]) => !BEAT_FOOTAGE.has(bk) && !BEAT_SERVER.has(bk))));
       continue;
@@ -112,6 +121,16 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
     // The post's footage project: set once, by whoever first adds footage; a member never swaps or clears it.
     if (canon(s.footage) !== canon(n.footage) && (whole || shots.size) && !s.footage && n.footage) next = { ...next, footage: n.footage };
     if (canon(s.built) !== canon(n.built) && whole) next = { ...next, built: n.built };
+    // The rest of the making, on a post handed to them; on any other post a change to it is refused, as before.
+    const handed = whole || shots.size > 0;
+    for (const f of MAKING_FIELDS) {
+      const was = (s as Record<string, unknown>)[f], now = (n as Record<string, unknown>)[f];
+      if (canon(was) === canon(now)) continue;
+      if (!handed || (f === "decision" && !decisionOk(now, was))) return { ok: false, error: PLAN_COPY.footageOnly };
+      const { [f]: _old, ...rest } = next as Record<string, unknown>;
+      void _old;
+      next = (now === undefined ? rest : { ...rest, [f]: now }) as Item;
+    }
     const sb = s.beats ?? [];
     const nb = n.beats ?? [];
     const bb = b0.beats ?? [];
@@ -150,3 +169,18 @@ export function footageChanges(before: Item[], after: Item[]): Assignment[] {
   }
   return out;
 }
+
+/**
+ * What a Member may film on one plan, for the screens that offer it (Home's Today card, the Planner): everything on
+ * their own plan or while nothing on it is handed out, otherwise only what was handed to them. The server rule is
+ * app/api/plans PATCH; null (the owner and admins) means everything.
+ */
+export type FootageAccess = { open: true } | { open: false; mine: Assignment[]; others: Assignment[] };
+export const offersFootage = (a: FootageAccess | null | undefined, itemId: string | undefined): boolean => !a || a.open || (!!itemId && a.mine.some((t) => t.itemId === itemId));
+export const mayBuildVideo = (a: FootageAccess | null | undefined, itemId: string | undefined): boolean => !a || a.open || (!!itemId && a.mine.some((t) => t.itemId === itemId && t.shot < 0));
+export function mayFilmShot(a: FootageAccess | null | undefined, itemId: string | undefined, k: number): boolean {
+  if (!a || a.open) return true;
+  if (!itemId) return false;
+  return a.mine.some((t) => t.itemId === itemId && t.shot === k) || (mayBuildVideo(a, itemId) && !a.others.some((t) => t.itemId === itemId && t.shot === k));
+}
+

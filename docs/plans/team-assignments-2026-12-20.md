@@ -22,7 +22,7 @@ Kept apart from the growth engine stage 3 work (`growth-engine` worktree, `growt
 
 1. **Plans have a maker.** `plans.created_by` is stamped by the server when a plan is saved. Plans made before this
    (empty `created_by`) count as made by the owner.
-2. **Owners and admins** create, replace and change any plan (new action `manage_plans`).
+2. **Owners and admins** create, replace and change any plan (new action `edit_plan`).
 3. **A member** may start a plan only when the workspace has no plan for that week (any maker), and may change only
    a plan they made themselves.
 4. **On a plan made by the owner or an admin a member may only add footage** to the videos and shots handed to them:

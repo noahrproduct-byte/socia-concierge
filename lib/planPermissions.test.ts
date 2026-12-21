@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayChangePlan, mergeMemberFootage, planForWeek, PLAN_COPY, targetWeek, weekLabel } from "./planPermissions";
+import { mayBuildVideo, mayChangePlan, mayFilmShot, mergeMemberFootage, offersFootage, planForWeek, PLAN_COPY, targetWeek, weekLabel, type FootageAccess } from "./planPermissions";
 import type { Deliverable } from "./schema";
 
 type Item = Deliverable["weeklyPlan"][number];
@@ -107,7 +107,7 @@ describe("a member's save of a plan made by someone else", () => {
       [item("A", { beats: [{ ...stored[0].beats![0], show: "Something else" }, stored[0].beats![1]] }), item("B")],
       [item("A")],
       [item("B"), item("A")],
-      [item("A", { decision: { status: "approved", at: "2026-12-20T10:00:00Z" } }), item("B")],
+      // A Calendar draft on their own video is allowed since 2026-12-21 (the "rest of the making" tests below).
     ]) {
       expect(mergeMemberFootage(stored, incoming as Item[], mineWhole)).toEqual({ ok: false, error: PLAN_COPY.footageOnly });
     }
@@ -157,3 +157,35 @@ describe("a member's save of a plan made by someone else", () => {
     expect(r.ok && (r.weeklyPlan[0] as unknown as { legacy: string }).legacy).toBe("kept");
   });
 });
+
+describe("the rest of the making, on a post handed to the member (Noah, 2026-12-21)", () => {
+  const stored = [item("A"), item("B")];
+  const mine = [{ itemId: "A", shot: -1 }];
+  it("puts a handed post on the Calendar and keeps its edited mark, never another post's", () => {
+    const r = mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "approved" }, made: "edited" } as Item, item("B")], mine);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.weeklyPlan[0]).toMatchObject({ decision: { status: "approved" }, made: "edited" });
+    const other = mergeMemberFootage(stored, [item("A"), { ...item("B"), decision: { status: "approved" } } as Item], mine);
+    expect(other).toEqual({ ok: false, error: PLAN_COPY.footageOnly });
+  });
+  it("never lets a member skip a handed post or undo a skip", () => {
+    expect(mergeMemberFootage(stored, [{ ...item("A"), decision: { status: "rejected" } } as Item, item("B")], mine).ok).toBe(false);
+    const skipped = [{ ...item("A"), decision: { status: "rejected" } } as Item, item("B")];
+    expect(mergeMemberFootage(skipped, [item("A"), item("B")], mine).ok).toBe(false);
+  });
+});
+
+describe("what a screen offers a member to film", () => {
+  const handed: FootageAccess = { open: false, mine: [{ itemId: "A", shot: -1 }, { itemId: "B", shot: 1 }], others: [{ itemId: "A", shot: 2 }] };
+  it("offers everything when the plan is open, or to the owner and admins", () => {
+    for (const a of [null, { open: true } as FootageAccess]) expect([offersFootage(a, "Z"), mayBuildVideo(a, "Z"), mayFilmShot(a, "Z", 0)]).toEqual([true, true, true]);
+  });
+  it("offers only what was handed out otherwise", () => {
+    expect([offersFootage(handed, "A"), offersFootage(handed, "B"), offersFootage(handed, "C"), offersFootage(handed, undefined)]).toEqual([true, true, false, false]);
+    expect([mayBuildVideo(handed, "A"), mayBuildVideo(handed, "B")]).toEqual([true, false]);
+    // A whole video covers every shot but one handed to someone else; a shot task covers that shot only.
+    expect([mayFilmShot(handed, "A", 0), mayFilmShot(handed, "A", 2), mayFilmShot(handed, "B", 1), mayFilmShot(handed, "B", 0)]).toEqual([true, false, true, false]);
+  });
+});
+

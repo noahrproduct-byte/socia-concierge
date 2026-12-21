@@ -207,7 +207,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
   const [history, setHistory] = useState<SavedPlan[]>([]);
   // What the viewer may do with the plans (GET /api/plans `access`, lib/planPermissions.ts): a member changes only a
   // plan they made and starts one only for a week with none. The server checks again on every change.
-  const [access, setAccess] = useState<{ canChange: Record<string, boolean>; startRefused: string | null } | null>(null);
+  const [access, setAccess] = useState<{ canChange: Record<string, boolean>; startRefused: string | null; handedOut?: Record<string, boolean> } | null>(null);
   // Whether the plan list (and with it who may change each plan) has come back, whatever it said.
   const [accessKnown, setAccessKnown] = useState(false);
   const [outcomes, setOutcomes] = useState<PlanOutcomeSummary[]>([]);
@@ -323,6 +323,8 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
 
   // A member looking at a plan the owner or an admin made: they read it and add footage to the videos given to them.
   const locked = Boolean(result?.id && access && access.canChange[result.id] === false);
+  // On someone else's plan a Member films only what was handed to them once anything is (GET /api/plans handedOut).
+  const footageLocked = Boolean(locked && result?.id && (access?.handedOut?.[result.id] ?? true));
   const onFile = context.evidence;
   const competitorsUsed = competitors.filter((c) => !skip.has(c.handle)).length;
   const total = mix.onCamera + mix.animated;
@@ -579,7 +581,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
           ) : result ? (
-            <Report data={result.data} planId={result.id} createdAt={((h) => (h ? weekMade(h) : null))(history.find((h) => h.id === result.id))} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={wsPost} onOpenWorkspace={(id) => openVideoWs(id)} locked={locked} />
+            <Report data={result.data} planId={result.id} createdAt={((h) => (h ? weekMade(h) : null))(history.find((h) => h.id === result.id))} posts={context.posts} canSchedule={canSchedule} strategy={context.strategy} goal={context.profile.goal} animatedOn={Boolean(context.animatedOn) || result.data.weeklyPlan.some((p) => p.animated)} onUpdate={(data) => setResult((r) => (r ? { ...r, data } : r))} workspacePost={wsPost} onOpenWorkspace={(id) => openVideoWs(id)} locked={locked} footageLocked={footageLocked} />
           ) : (
             <div className="cpl-empty">
               <div className="cpl-empty-ico">
@@ -731,7 +733,7 @@ function OutcomeTags({ o }: { o: ItemOutcome | null }) {
   );
 }
 
-function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate, workspacePost = null, onOpenWorkspace, locked = false }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void; /** the post the video workspace in this browser is filmed on */ workspacePost?: string | null; onOpenWorkspace?: (postId: string) => void; /** a member on a plan the owner or an admin made: read it, add footage to their own videos and shots */ locked?: boolean }) {
+function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, goal, animatedOn = false, onUpdate, workspacePost = null, onOpenWorkspace, locked = false, footageLocked = locked }: { data: Deliverable; planId: string | null; createdAt?: string | null; posts: CalPost[]; canSchedule: boolean; strategy: GrowthStrategy | null; goal: string | null; animatedOn?: boolean; onUpdate: (d: Deliverable) => void; /** the post the video workspace in this browser is filmed on */ workspacePost?: string | null; onOpenWorkspace?: (postId: string) => void; /** a member on a plan the owner or an admin made: read it, add footage to their own videos and shots */ locked?: boolean; /** and something on it is handed out: footage only on what was handed to them */ footageLocked?: boolean }) {
   // The read behind the plan, without the codes plans saved before 2026-12-20 still hold.
   const shown = useMemo(() => plainRead(data, postNames((data.weeklyPlan ?? []).flatMap((p) => p.ownPosts ?? []))), [data]);
   const [section, setSection] = useState<PlanSectionId>("week");
@@ -746,10 +748,6 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
   // A shot handed to someone else stays theirs, even for the person filming the whole video.
   const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
-  // Footage on the owner's or an admin's plan (Noah, 2026-12-21, "Combine both"): while nothing on it is handed out a
-  // Member films every post (lib/planEditRole.ts); once something is, only what was handed to them. Unknown until the
-  // tasks load, so nothing is offered before then; the server checks again (app/api/plans PATCH).
-  const footageLocked = locked && (team.state ? (team.state.tasks ?? []).length > 0 : true);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
   const aud = useMemo(() => buildAudience(posts), [posts]);
@@ -1120,7 +1118,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
           <Lock size={14} aria-hidden />
-          <span>The owner or an admin made this plan, so only they can change it.{team.state ? ((team.state.tasks ?? []).some((t) => t.assigneeId === me) ? " Add your footage to the videos and shots given to you." : " Nothing on it is given to you yet.") : ""}</span>
+          <span>The owner or an admin made this plan, so only they can change it.{!footageLocked ? " You can still film and add footage to its videos." : (team.state?.tasks ?? []).some((t) => t.assigneeId === me) ? " Add your footage to the videos and shots given to you." : " Nothing on it is given to you yet."}</span>
         </p>
       )}
       {data.weeklyPlan?.length > 0 && team.state && <PlanTeamSummary state={team.state} items={data.weeklyPlan} onOpen={pickFocus} />}
@@ -1252,7 +1250,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
                       {locked ? (
                         // Studio writes a missing guide with AI and keeps it only on a post given to the viewer, so a locked plan links only to those or to a guide already written.
-                        !post.animated && planId && mineOn(post.id).length > 0 && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
+                        // A post handed to the viewer can also go on the Calendar as a draft once it is edited (Noah, 2026-12-21).
+                        !post.animated && planId && mineOn(post.id).length > 0 && (
+                          <>
+                            <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
+                            {stage === 3 && !onCalendar(i) && <ButtonLink variant="primary" href={createHref(post)} title="Open the post builder with this hook, add the video and save it as a draft"><CalendarDays size={15} aria-hidden /> Build the post</ButtonLink>}
+                          </>
+                        )
                       ) : post.animated ? (
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>

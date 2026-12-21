@@ -21,7 +21,8 @@ let teamOn = false;
 const payloads: unknown[] = [];
 
 function dbClient() {
-  return { from: (table: string) => tableQuery(table === "plans" ? plans : []), rpc: () => tableQuery([]), storage: { from: () => tableQuery([]) }, auth: { getUser: async () => ({ data: { user: { id: "viewer-1", email: "v@example.com" } } }) } };
+  // plan_tasks: the hand-outs (lib/planPermissionsServer.ts plansHandedOut reads them through the service client).
+  return { from: (table: string) => tableQuery(table === "plans" ? plans : table === "plan_tasks" ? tasks.map((t) => ({ ...t, plan_id: PLAN_ID })) : []), rpc: () => tableQuery([]), storage: { from: () => tableQuery([]) }, auth: { getUser: async () => ({ data: { user: { id: "viewer-1", email: "v@example.com" } } }) } };
 }
 function tableQuery(rows: unknown[]) {
   const one = () => rows[0] ?? null;

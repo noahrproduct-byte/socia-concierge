@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { planStage, planStatus, type PlanRow } from "@/lib/planStage";
 import { getViewer } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace, can } from "@/lib/context";
+import { footageAccessFor } from "@/lib/planPermissionsServer";
 import { todayContent } from "@/lib/todayContent";
 import { myTasks } from "@/lib/teamWorkServer";
 import { trialReelsByMedia } from "@/lib/publishing/db";
@@ -378,6 +379,7 @@ export default async function DashboardPage({
   });
   const learning = recentLearning({ planOutcome: focus?.outcomeLine ?? null, planAt: latestPlan?.created_at ?? null, active: activeIntel.insights, ended: endedIntel.insights, now });
 
+  const todayPlan = await todayP;
   const d: DashboardData = {
     rangeLabel, maxDays, updatedAt,
     live,
@@ -399,7 +401,10 @@ export default async function DashboardPage({
     planWeek,
     tasks: mine.tasks,
     tasksStaged: "stages" in mine ? Boolean(mine.stages) : false,
-    todayPlan: await todayP,
+    todayPlan,
+    // What a Member may film on today's posts (lib/planPermissions.ts FootageAccess), so the card offers only what a
+    // save keeps; null for the owner and admins.
+    todayAccess: todayPlan ? await footageAccessFor(ctx, todayPlan.todayItems.map((i) => i.planId)).catch(() => ({})) : null,
     canApprove: can(ctx, "publish"),
     plan: latestPlan && planRows.length ? { id: latestPlan.id, items: latestPlan.data.weeklyPlan, rows: planRows } : null,
     // Growth opportunities: the saved profile against the account's own posts, in code (no platform call, no model).

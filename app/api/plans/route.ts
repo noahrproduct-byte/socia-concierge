@@ -15,7 +15,7 @@ import { can, resolveContext } from "@/lib/context";
 import { memberMerge } from "@/lib/planEditRole";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import { dbErrorResponse } from "@/lib/dbError";
-import { refuseChange, refuseStart, myAssignments, othersShots, planHandedOut } from "@/lib/planPermissionsServer";
+import { refuseChange, refuseStart, myAssignments, othersShots, planHandedOut, plansHandedOut } from "@/lib/planPermissionsServer";
 import { footageAdded } from "@/lib/teamWorkServer";
 import { footageChanges, mergeMemberFootage, PLAN_COPY } from "@/lib/planPermissions";
 
@@ -57,11 +57,13 @@ export async function GET() {
     // What the viewer may do with these plans (lib/planPermissions.ts), so the Planner offers only what the server
     // allows: the owner and admins everything; a member changes only plans they made, and starts one only for a week
     // with none. The server checks again on every change.
-    let access: { canChange: Record<string, boolean>; startRefused: string | null } = { canChange: Object.fromEntries(plans.map((p) => [p.id, true])), startRefused: null };
+    let access: { canChange: Record<string, boolean>; startRefused: string | null; handedOut?: Record<string, boolean> } = { canChange: Object.fromEntries(plans.map((p) => [p.id, true])), startRefused: null };
     if (!can(ctx, "edit_plan")) {
       const makers = await scopeToWorkspace(ctx.client.from("plans").select("id, created_by").eq("user_id", ctx.ownerId).in("id", plans.map((p) => p.id)), ctx.workspace?.id);
       const mine = new Set(((makers.error ? [] : makers.data ?? []) as { id: string; created_by: string | null }[]).filter((r) => r.created_by === ctx.viewerId).map((r) => r.id));
-      access = { canChange: Object.fromEntries(plans.map((p) => [p.id, mine.has(p.id)])), startRefused: (await refuseStart(ctx, null).catch(() => null))?.error ?? null };
+      // Unreadable hand-outs count as handed out: the Planner offers only what was given to them, as a save would allow.
+      const handed = await plansHandedOut(ctx, plans.map((p) => p.id)).catch(() => null);
+      access = { canChange: Object.fromEntries(plans.map((p) => [p.id, mine.has(p.id)])), startRefused: (await refuseStart(ctx, null).catch(() => null))?.error ?? null, handedOut: Object.fromEntries(plans.map((p) => [p.id, handed ? handed.has(p.id) : true])) };
     }
     return NextResponse.json({ plans, outcomes, access });
   } catch {
