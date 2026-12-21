@@ -7,6 +7,8 @@ import { resolveContext, brandWorkspace, can, forbiddenCopy } from "@/lib/contex
 import { updateWorkspace, type WorkspacePatch } from "@/lib/workspaces";
 import { mergeGrowth, normalizeGrowth } from "@/lib/growth";
 import { syncPostingTarget } from "@/lib/postingStreakLoad";
+import { pinOf } from "@/lib/workspacePin";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 
 export const runtime = "nodejs";
 
@@ -22,7 +24,8 @@ export async function GET() {
     // keeps a guest's own theme correct while showing the workspace's brand.
     const ctx = await resolveContext(supabase, user.id);
     const profile = await getProfile(supabase, user.id, brandWorkspace(ctx));
-    return NextResponse.json({ profile });
+    // `workspace` is the pin a brand form sends back with its save (lib/workspacePin.ts).
+    return NextResponse.json({ profile, workspace: pinOf(ctx) });
   } catch {
     return NextResponse.json({ profile: null });
   }
@@ -57,6 +60,12 @@ export async function POST(req: Request) {
   // pre-migration accounts keep their brand on the per-user profile.
   const ctx = await resolveContext(supabase, user.id);
   const brandWs = brandWorkspace(ctx);
+  // A brand save from a page that was showing another workspace is refused, never written to this one
+  // (lib/workspacePin.ts). The person's own settings (theme) are theirs in every workspace and carry no pin.
+  if (["niche", "brand_name", "goals", "brand_detail"].some((k) => k in body)) {
+    const moved = refuseOtherWorkspace(req, ctx);
+    if (moved) return moved;
+  }
 
   // Per-user fields (theme, legacy platforms, account flag) always go to the
   // profile, whichever workspace is active.

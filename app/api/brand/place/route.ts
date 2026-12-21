@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { pinOf } from "@/lib/workspacePin";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 import { resolveContext, brandWorkspace, can, forbiddenCopy, type Ctx } from "@/lib/context";
 import { anthropic, modelFor, effortFor, aiFailureKind, AI_UNAVAILABLE_COPY } from "@/lib/anthropic";
 import { TASKS } from "@/lib/ai/tasks";
@@ -53,13 +55,15 @@ export async function GET() {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const d = await currentDetail(ctx).catch(() => ({}) as BrandDetail);
-  return NextResponse.json({ place: sanitizePlace(d.place), canEdit: can(ctx, "manage_workspace") });
+  return NextResponse.json({ place: sanitizePlace(d.place), canEdit: can(ctx, "manage_workspace"), workspace: pinOf(ctx) });
 }
 
 export async function POST(req: Request) {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
 
   const body = (await req.json().catch(() => null)) as { photos?: unknown } | null;
@@ -97,10 +101,12 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(req: Request) {
   const ctx = await signedIn();
   if (!ctx) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   if (!(await savePlace(ctx, null))) return NextResponse.json({ error: "Couldn't remove it. Try again." }, { status: 500 });
   return NextResponse.json({ place: null });
 }

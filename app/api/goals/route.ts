@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { refuseOtherWorkspace } from "@/lib/workspacePinGuard";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { deleteGoal, listGoals, saveGoal, syncGoalsText } from "@/lib/growthStore";
@@ -23,6 +24,9 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const ctx = await resolveContext(supabase, user.id);
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  // A save from a page that was showing another workspace is refused (lib/workspacePin.ts).
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   let body: unknown;
   try {
     body = await req.json();
@@ -45,6 +49,9 @@ export async function DELETE(req: Request) {
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const ctx = await resolveContext(supabase, user.id);
   if (!can(ctx, "manage_workspace")) return NextResponse.json({ error: forbiddenCopy("manage_workspace") }, { status: 403 });
+  // A save from a page that was showing another workspace is refused (lib/workspacePin.ts).
+  const moved = refuseOtherWorkspace(req, ctx);
+  if (moved) return moved;
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Invalid goal." }, { status: 400 });
   if (!(await deleteGoal(ctx, id))) return NextResponse.json({ error: "Couldn't remove that goal." }, { status: 500 });

@@ -8,6 +8,7 @@
 // unless changed. The first goal picked is the main goal. Nothing here says a
 // target will be met.
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { pinHeaders } from "@/lib/workspacePin";
 import { CUSTOMER_GOALS, GOAL_PLATFORM_NAME, farGoalNote, formatGoalValue, goalMetric, mainGoalsFor, type CustomerGoalId, type Goal, type GoalMetricId, type GoalPlatform, type MainGoalId } from "@/lib/growth";
 import { TIMEFRAMES, daysUntil, dueFor, dueIn, goalStepError, goalStepSummary, targetNumber, type Timeframe } from "@/lib/goalStep";
 import { Field, Input } from "@/components/system";
@@ -31,7 +32,8 @@ type Props = {
 };
 
 const MINE = "socia.onb.goal-ids";
-const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// Inside the app (Settings) a save names the workspace its page was loaded for (lib/workspacePin.ts).
+const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...pinHeaders() }, body: JSON.stringify(body) });
 const show = (metric: GoalMetricId, n: number) => (goalMetric(metric)?.unit === "count" ? Math.round(n).toLocaleString("en-US") : String(n));
 
 /** Ids of the goals this browser saved from this step, so a goal unpicked here can be removed without touching any other. */
@@ -154,7 +156,7 @@ const GoalStep = forwardRef<GoalStepHandle, Props>(function GoalStep({ tableRead
       // Every number this step can set, under any wording of the customer goal.
       const pickable = new Set<string>([...GOALS.map((m) => m.metric), ...CUSTOMER_GOALS.map((c) => c.metric)]);
       for (const g of saved) {
-        if (g.id && ids.includes(g.id) && pickable.has(g.metric) && !keep.has(g.metric)) await fetch(`/api/goals?id=${encodeURIComponent(g.id)}`, { method: "DELETE" }).catch(() => null);
+        if (g.id && ids.includes(g.id) && pickable.has(g.metric) && !keep.has(g.metric)) await fetch(`/api/goals?id=${encodeURIComponent(g.id)}`, { method: "DELETE", headers: pinHeaders() }).catch(() => null);
       }
       const fresh = await fetch("/api/goals").then((x) => (x.ok ? x.json() : null)).catch(() => null);
       if (Array.isArray(fresh?.goals)) setSaved(fresh.goals as Goal[]);

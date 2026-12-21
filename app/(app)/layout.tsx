@@ -3,6 +3,7 @@ import AppShell from "@/components/AppShell";
 import TimezoneSync from "@/components/TimezoneSync";
 import { getViewer } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace } from "@/lib/context";
+import { PIN_ATTR, pinOf } from "@/lib/workspacePin";
 import { getProfile } from "@/lib/profile";
 import { readOnboarding } from "@/lib/growthStore";
 import { needsOnboarding } from "@/lib/onboarding";
@@ -33,8 +34,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (user && (await closedOut(user))) redirect(CLOSED_OUT_PATH);
   // A first subscription, paid: the welcome film plays once over the page it opens onto (lib/welcome.ts).
   const welcomeP = welcomeDue(supabase, user);
+  // The workspace this page is drawn for. Brand saves send it back, so a tab left open after the account was
+  // switched elsewhere is refused instead of writing to the other brand (lib/workspacePin.ts).
+  let pin: string | null = null;
   if (user) {
     const ctx = await resolveContext(supabase, user.id);
+    pin = pinOf(ctx);
     // This brand is in use, so SOCIA's scheduled AI keeps working for it (lib/backgroundAi). At most once a day, after the response.
     scheduleBackground("brand opened", () => noteBrandOpened(ctx));
     if (ctx.isOwner) {
@@ -49,6 +54,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <>
     <AppShell>
+      {pin && <span hidden {...{ [PIN_ATTR]: pin }} />}
       <TimezoneSync />
       {/* a new account that came through an invite link says so, once */}
       {user && <RefCapture claim />}

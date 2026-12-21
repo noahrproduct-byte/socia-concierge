@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Button, SegmentedControl, Switch } from "@/components/system";
+import { pinHeaders } from "@/lib/workspacePin";
 import { VERDICT_LABEL, type AnimatedFit } from "@/lib/animated/fitCore";
 
 async function call<T>(url: string, init?: RequestInit): Promise<T> {
@@ -28,7 +29,7 @@ export default function AnimatedChoice({ autoScan = false, canEdit = true }: { a
   const scan = useCallback(async () => {
     setScanning(true); setErr(null);
     try {
-      const r = await call<{ on: boolean; fit: AnimatedFit }>("/api/animated/fit", { method: "POST" });
+      const r = await call<{ on: boolean; fit: AnimatedFit }>("/api/animated/fit", { method: "POST", headers: pinHeaders() });
       setFit(r.fit); setOn(r.on);
     } catch (e) { setErr((e as Error).message); } finally { setScanning(false); }
   }, []);
@@ -46,7 +47,7 @@ export default function AnimatedChoice({ autoScan = false, canEdit = true }: { a
   async function save(patch: { on?: boolean; perDay?: 1 | 2 }) {
     setSaving(true); setErr(null);
     try {
-      await call("/api/profile", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brand_detail: { animated: patch } }) });
+      await call("/api/profile", { method: "POST", headers: { "content-type": "application/json", ...pinHeaders() }, body: JSON.stringify({ brand_detail: { animated: patch } }) });
       if (patch.on != null) setOn(patch.on);
       if (patch.perDay) setPerDay(patch.perDay);
     } catch (e) { setErr((e as Error).message); } finally { setSaving(false); }

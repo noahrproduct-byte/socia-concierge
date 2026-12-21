@@ -6,7 +6,7 @@
 // Everything writes with the service role after the caller was checked. Server only.
 import { createServiceClient } from "@/lib/supabase/service";
 import { rateHit } from "@/lib/oauth/runtime";
-import { getProfile } from "@/lib/profile";
+import { jobProfile } from "./brand";
 import type { Ctx } from "@/lib/context";
 import { clipCredits, clipCreditsKept, clipWorkDone } from "@/lib/credits/config";
 import { spendCredits, refundCredits, CreditsError } from "@/lib/credits/ledger";
@@ -333,7 +333,7 @@ async function pollSociaJob(svc: Supa, job: ClipJobRow): Promise<ClipJobRow> {
 
 /** Copy the clips in, caption them, save them, close the job. */
 export async function finishClipJob(svc: Supa, job: ClipJobRow, clips: ProviderClip[]): Promise<ClipJobRow> {
-  const profile = await getProfile(svc, job.user_id, job.workspace_id ? ({ id: job.workspace_id } as never) : null).catch(() => null);
+  const profile = await jobProfile(svc, job);
   const captions = await writeClipCaptions(job.user_id, brandLine(profile), clips.map((c) => ({ title: c.title, transcript: c.transcript })));
   const rows = [];
   for (let i = 0; i < clips.length; i++) {
