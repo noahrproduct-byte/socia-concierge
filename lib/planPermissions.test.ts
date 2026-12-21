@@ -78,10 +78,26 @@ describe("a member's save of a plan made by someone else", () => {
     expect(r.ok && r.touched).toEqual([{ itemId: "B", shot: 1 }]);
   });
 
-  it("refuses footage on a shot or video that isn't theirs", () => {
+  it("keeps footage on a shot or video that isn't theirs as stored", () => {
     const other = [item("A"), item("B", { beats: [{ ...stored[1].beats![0], takes }, stored[1].beats![1]] })];
-    expect(mergeMemberFootage(stored, other, mineShot)).toEqual({ ok: false, error: PLAN_COPY.notYours });
-    expect(mergeMemberFootage(stored, [item("A", { footage: "p1" }), item("B")], mineShot)).toEqual({ ok: false, error: PLAN_COPY.notYours });
+    const r = mergeMemberFootage(stored, other, mineShot);
+    expect(r.ok && r.weeklyPlan).toEqual(stored);
+    expect(r.ok && r.touched).toEqual([]);
+  });
+
+  it("never undoes a teammate's newer upload to another shot of the same video", () => {
+    // Umar has shot 1 of A and uploaded; Sara (shot 2) saves from a page that doesn't have his take yet.
+    const umarTake = { clips: ["umar"], chosen: "umar", skipped: false };
+    const saraTake = { clips: ["sara"], chosen: "sara", skipped: false };
+    const now = [item("A", { beats: [{ ...stored[0].beats![0], takes: umarTake }, stored[0].beats![1]] }), item("B")];
+    const sara = [item("A", { beats: [stored[0].beats![0], { ...stored[0].beats![1], takes: saraTake }] }), item("B")];
+    const r = mergeMemberFootage(now, sara, [{ itemId: "A", shot: 1 }]);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.weeklyPlan[0].beats![0].takes).toEqual(umarTake);
+      expect(r.weeklyPlan[0].beats![1].takes).toEqual(saraTake);
+      expect(r.touched).toEqual([{ itemId: "A", shot: 1 }]);
+    }
   });
 
   it("refuses any other change, even on their own video", () => {
@@ -99,13 +115,15 @@ describe("a member's save of a plan made by someone else", () => {
 
   it("never swaps a footage project the post already has", () => {
     const has = [item("A", { footage: "p1" }), item("B")];
-    expect(mergeMemberFootage(has, [item("A", { footage: "p9" }), item("B")], mineWhole).ok).toBe(false);
+    const r = mergeMemberFootage(has, [item("A", { footage: "p9" }), item("B")], mineWhole);
+    expect(r.ok && r.weeklyPlan[0].footage).toBe("p1");
   });
 
   it("lets only the whole video's person build it", () => {
     const built = { project: "p3", clips: ["c"] };
     expect(mergeMemberFootage(stored, [item("A", { built }), item("B")], mineWhole).ok).toBe(true);
-    expect(mergeMemberFootage(stored, [item("A"), item("B", { built })], mineShot)).toEqual({ ok: false, error: PLAN_COPY.notYours });
+    const r = mergeMemberFootage(stored, [item("A"), item("B", { built })], mineShot);
+    expect(r.ok && r.weeklyPlan[1].built).toBeUndefined();
   });
 
   it("ignores what SOCIA keeps on a post (drawings, Autopilot, the guide) and keeps the stored copy", () => {

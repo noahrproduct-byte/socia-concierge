@@ -263,3 +263,25 @@ export type MyTask = PlanTask & {
   /** Create post with the plan post's hook and concept, linked to the plan and day */
   createHref: string;
 };
+
+/** A shot's name as a task stores it (`shot_label`): its label, else what it shows, first 60 characters. */
+export function beatName(b: { label?: unknown; show?: unknown } | null | undefined): string | null {
+  for (const v of [b?.label, b?.show]) {
+    if (typeof v !== "string") continue;
+    const t = v.trim().replace(/—/g, ",").slice(0, 60);
+    if (t) return t;
+  }
+  return null;
+}
+
+/**
+ * Whether a shot task still points at the shot it was handed out for. Shots are kept by their place in the storyboard,
+ * so after the owner rewrites or reorders the shots a task whose saved name no longer matches is treated as handed
+ * out for a shot that is gone: no footage rights and no "what to film" until it is handed out again.
+ */
+export function sameShot(beats: { label?: unknown; show?: unknown }[] | null | undefined, shot: number, label: string | null | undefined): boolean {
+  if (shot < 0) return true;
+  const b = beats?.[shot];
+  if (!b) return false;
+  return !label || beatName(b) === label;
+}

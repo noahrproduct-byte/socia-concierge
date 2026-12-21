@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, UserRound } from "lucide-react";
 import { Button, Field, Select, Input, Textarea } from "@/components/system";
 import {
-  dueLabel, footageWhen, nextDateFor, stageGroup, stageLabel, taskWork, TASK_NOTE_MAX, TASK_REVIEW_MAX, WHOLE_VIDEO,
+  dueLabel, footageWhen, nextDateFor, sameShot, stageGroup, stageLabel, taskWork, TASK_NOTE_MAX, TASK_REVIEW_MAX, WHOLE_VIDEO,
   type Person, type PlanTask, type TaskStage,
 } from "@/lib/teamWork";
 import "../teamwork.css";
@@ -75,7 +75,7 @@ export function PlanTaskRow({ planId, item, state, reload }: {
 
   return (
     <div className="tw-block">
-      {tasks.map((t) => <TaskLine key={t.id} t={t} state={state} busy={busy} onEdit={() => open(t, t.shot)} run={run} />)}
+      {tasks.map((t) => <TaskLine key={t.id} t={t} state={state} busy={busy} moved={!sameShot(item.beats, t.shot, t.shotLabel)} onEdit={() => open(t, t.shot)} run={run} />)}
       {form ? (
         <form className="tw-assign" onSubmit={(e) => { e.preventDefault(); void run(() => send("/api/tasks", "POST", { planId, itemId: item.id, shot: form.shot, assigneeId: form.who, dueOn: form.due || null, note: form.note })); }}>
           <div className="tw-assign-row">
@@ -117,10 +117,12 @@ export function PlanTaskRow({ planId, item, state, reload }: {
   );
 }
 
-function TaskLine({ t, state, busy, onEdit, run }: {
+function TaskLine({ t, state, busy, moved = false, onEdit, run }: {
   t: PlanTask;
   state: PlanTasksState;
   busy: boolean;
+  /** the shot was rewritten or moved since it was handed out (lib/teamWork.ts sameShot) */
+  moved?: boolean;
   onEdit: () => void;
   run: (fn: () => Promise<string | null>) => Promise<void>;
 }) {
@@ -144,6 +146,7 @@ function TaskLine({ t, state, busy, onEdit, run }: {
         {dueAt && !done ? <span className={dueAt.late ? "tw-late" : undefined}> {dueAt.text}.</span> : null}
         {footage ? <span className="tw-note"> {footage}.</span> : null}
         {t.postId ? <span className="tw-note"> Footage added to a draft.</span> : null}
+        {moved && !done ? <span className="tw-late"> This shot changed after it was handed out, so footage can&apos;t be added to it.{state.canAssign ? " Use Change to hand it out again." : " Ask the owner or an admin to hand it out again."}</span> : null}
         {t.stage === "needs_changes" && t.reviewNote ? <span className="tw-note"> Asked for: “{t.reviewNote}”</span> : t.note && !done ? <span className="tw-note"> “{t.note}”</span> : null}
       </p>
       <span className="tw-actions">
@@ -172,5 +175,51 @@ function TaskLine({ t, state, busy, onEdit, run }: {
         </form>
       )}
     </div>
+  );
+}
+
+/**
+ * The owner's and Admins' view of everyone's filming on this plan, above the posts: what waits for their review, what
+ * is still to film, and how much is done. Each line opens its post. Only with task stages and at least one task.
+ */
+export function PlanTeamSummary({ state, items, onOpen }: {
+  state: PlanTasksState;
+  items: { id?: string; title?: string; hook?: string }[];
+  onOpen: (index: number) => void;
+}) {
+  if (!state.canAssign || !state.stages || !state.tasks.length) return null;
+  const at = new Map(items.map((p, i) => [p.id, i]));
+  const tasks = state.tasks.filter((t) => at.has(t.itemId));
+  if (!tasks.length) return null;
+  const review = tasks.filter((t) => stageGroup(t.stage) === "review");
+  const todo = tasks.filter((t) => stageGroup(t.stage) === "unfinished");
+  const done = tasks.filter((t) => stageGroup(t.stage) === "done");
+  const line = (t: PlanTask) => {
+    const i = at.get(t.itemId)!;
+    const post = items[i];
+    const person = state.people.find((p) => p.userId === t.assigneeId);
+    const who = person?.isYou ? "You" : person?.label ?? "Someone who left";
+    return (
+      <li key={t.id}>
+        <button type="button" className="tw-sum-open" onClick={() => onOpen(i)}>
+          <b>{post.title?.trim() || post.hook?.trim() || `Video ${i + 1}`}</b>
+        </button>{" "}
+        <span>{who}, {taskWork(t).replace(/^Film /, "")}. <span className={`tw-stage is-${t.stage}`}>{stageLabel(t.stage)}</span>.</span>
+      </li>
+    );
+  };
+  return (
+    <section className="tw-summary" aria-label="Filming on this plan">
+      <h3 className="tw-sum-title">Filming on this plan</h3>
+      <p className="tw-sub-line">{review.length} waiting for your review, {todo.length} still to film, {done.length} approved or completed.</p>
+      {review.length > 0 && <ul className="tw-sum-list">{review.map(line)}</ul>}
+      {todo.length > 0 && <ul className="tw-sum-list">{todo.map(line)}</ul>}
+      {done.length > 0 && (
+        <details className="tw-sum-done">
+          <summary>Approved or completed ({done.length})</summary>
+          <ul className="tw-sum-list">{done.map(line)}</ul>
+        </details>
+      )}
+    </section>
   );
 }

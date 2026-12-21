@@ -20,6 +20,8 @@ export const PLAN_COPY = {
   change: "The owner or an admin made this plan, so only they can change it. You can still add footage to the videos given to you.",
   footageOnly: "On this plan you can only add footage to the videos and shots given to you. Nothing else was saved. Reload the plan to see it as it is.",
   notYours: "That video isn't given to you, so you can't add footage to it. Ask the owner or an admin to hand it to you.",
+  guide: "The owner or an admin made this plan, so only they can write a guide for this video. You can write guides for the videos given to you.",
+  startLater: "Only the owner or an admin can start a plan in this workspace for now. Ask them to make this week's plan.",
   weekTaken: (week: string) => `This workspace already has a plan for the week of ${week}. Only the owner or an admin can replace it. Open that plan from the plan list, or ask them.`,
 } as const;
 
@@ -81,9 +83,11 @@ export type FootageMerge =
   | { ok: false; error: string };
 
 /**
- * A member's save of a plan made by the owner or an admin. Allowed only when every change is footage on a post or shot
- * handed to them: the result is the STORED plan with just that footage copied over, so nothing else can be changed
- * however the request is written. Both copies must have gone through the same clean-up (lib/planItems.ts).
+ * A member's save of a plan made by the owner or an admin. Refused when anything but footage differs; otherwise the
+ * result is the STORED plan with only the footage on posts and shots handed to them copied over, so nothing else can
+ * be changed however the request is written, and footage elsewhere stays as stored (a teammate's newer upload to
+ * another shot is never undone by an older page). Both copies must have gone through the same clean-up
+ * (lib/planItems.ts).
  */
 export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assignment[], base: Item[] = stored): FootageMerge {
   // `stored` and `incoming` are compared after the same clean-up; the result is built on `base`, the plan exactly as
@@ -99,23 +103,18 @@ export function mergeMemberFootage(stored: Item[], incoming: Item[], mine: Assig
     const whole = Boolean(s.id) && mine.some((a) => a.itemId === s.id && a.shot < 0);
     const shots = new Set(s.id ? mine.filter((a) => a.itemId === s.id && a.shot >= 0).map((a) => a.shot) : []);
     let next: Item = b0;
-    // The post's footage project: set once, by whoever first adds footage; a member never swaps it.
-    if (canon(s.footage) !== canon(n.footage)) {
-      if (!(whole || shots.size) || s.footage) return { ok: false, error: s.footage ? PLAN_COPY.footageOnly : PLAN_COPY.notYours };
-      next = { ...next, footage: n.footage };
-    }
-    if (canon(s.built) !== canon(n.built)) {
-      if (!whole) return { ok: false, error: PLAN_COPY.notYours };
-      next = { ...next, built: n.built };
-    }
+    // Footage outside what was handed to the viewer is never theirs to change: the stored copy is kept as it is. Their
+    // page may simply be older than a teammate's upload to another shot, so this is not refused, only left alone.
+    // The post's footage project: set once, by whoever first adds footage; a member never swaps or clears it.
+    if (canon(s.footage) !== canon(n.footage) && (whole || shots.size) && !s.footage && n.footage) next = { ...next, footage: n.footage };
+    if (canon(s.built) !== canon(n.built) && whole) next = { ...next, built: n.built };
     const sb = s.beats ?? [];
     const nb = n.beats ?? [];
     const bb = b0.beats ?? [];
     let beats = bb;
     for (let k = 0; k < sb.length; k++) {
       const changed = canon(sb[k].takes) !== canon(nb[k]?.takes) || canon(sb[k].filmed) !== canon(nb[k]?.filmed);
-      if (!changed) continue;
-      if (!whole && !shots.has(k)) return { ok: false, error: PLAN_COPY.notYours };
+      if (!changed || (!whole && !shots.has(k))) continue;
       if (bb.length !== sb.length) return { ok: false, error: PLAN_COPY.footageOnly };
       if (beats === bb) beats = [...bb];
       const { takes: _t, filmed: _f, ...rest } = bb[k];

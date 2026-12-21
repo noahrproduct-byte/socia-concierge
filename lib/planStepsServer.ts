@@ -5,6 +5,7 @@
 // Every call logs its token use and cache reads under [plan-steps], so the savings can be checked.
 // Server only.
 import { askedWeek } from "./planWeek";
+import { refuseStart } from "./planPermissionsServer";
 import { anthropic, modelFor, effortFor } from "@/lib/anthropic";
 import { TASKS, type TaskId } from "@/lib/ai/tasks";
 import { recordAiUsage } from "@/lib/aiUsage";
@@ -168,6 +169,9 @@ export async function startStepPlan(ctx: Ctx, form: GenerateInput, now = new Dat
       build, ...(askedWeek(form.weekOf, now) ? { weekOf: askedWeek(form.weekOf, now)! } : {}), ...(left.length ? { ideasLeft: left } : {}),
       ...(bundle.evidence ? { evidenceUsed: { ...bundle.evidence.used, references: 0 } } : {}),
     };
+    // Asked again right before the save: a plan saved for this week while the first idea was written wins.
+    const refused = await refuseStart(ctx, form.weekOf, new Date());
+    if (refused) throw Object.assign(new StepError(refused.error, refused.status), { body: { error: refused.error, code: refused.code } });
     const saved = await savePlan(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, input, data, ctx.viewerId);
     if (!saved) throw new StepError("The plan couldn't be saved. Try again.", 500);
     return { plan: saved, usage: u.usage };

@@ -84,7 +84,8 @@ import { animatedHour, weekdayOf } from "@/lib/animated/day";
 // Loaded on demand: the video preview and renderer are large and only needed once someone presses Make it with AI.
 const MakeWithAi = dynamic(() => import("@/components/animated/MakeWithAi"), { ssr: false });
 const WeekAnimator = dynamic(() => import("@/components/animated/WeekAnimator"), { ssr: false });
-import { PlanTaskRow, usePlanTasks } from "@/components/plan/PlanTasks";
+import { PlanTaskRow, PlanTeamSummary, usePlanTasks } from "@/components/plan/PlanTasks";
+import { sameShot } from "@/lib/teamWork";
 import { reasonLabel, wholeSentences } from "@/lib/planItems";
 import { Tabs, TabList, Tab, TabPanel } from "@/components/system";
 import type { GrowthStrategy } from "@/lib/strategy";
@@ -558,7 +559,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
           {videoWs ? null : loading ? (
             <div className="sp-start" role="status"><span className="cpl-btn-spin" aria-hidden /> Writing the first day&apos;s idea</div>
           ) : result?.id && stillBuilding(result.data) ? (
-            <StepPlan planId={result.id} data={result.data} onChange={(data) => {
+            <StepPlan planId={result.id} data={result.data} readOnly={locked} onChange={(data) => {
               setResult((r) => (r && r.id === result.id ? { ...r, data } : r));
               setHistory((h) => h.map((p) => (p.id === result.id ? { ...p, data } : p)));
             }} />
@@ -720,7 +721,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   const team = usePlanTasks(planId);
   // The viewer's own videos and shots on this plan (lib/teamWork.ts): on a locked plan, the only ones they add footage to.
   const me = team.state?.people.find((p) => p.isYou)?.userId ?? null;
-  const mineOn = (itemId: string | undefined) => (itemId && me ? (team.state?.tasks ?? []).filter((t) => t.itemId === itemId && t.assigneeId === me) : []);
+  // The viewer's tasks on a post; a shot task whose shot was rewritten or moved since no longer counts (lib/teamWork.ts sameShot).
+  const mineOn = (itemId: string | undefined) => {
+    const post = itemId ? data.weeklyPlan.find((p) => p.id === itemId) : undefined;
+    return itemId && me ? (team.state?.tasks ?? []).filter((t) => t.itemId === itemId && t.assigneeId === me && sameShot(post?.beats, t.shot, t.shotLabel)) : [];
+  };
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
@@ -1056,6 +1061,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           <span>The owner or an admin made this plan, so only they can change it.{team.state ? ((team.state.tasks ?? []).some((t) => t.assigneeId === me) ? " Add your footage to the videos and shots given to you." : " Nothing on it is given to you yet.") : ""}</span>
         </p>
       )}
+      {data.weeklyPlan?.length > 0 && team.state && <PlanTeamSummary state={team.state} items={data.weeklyPlan} onOpen={pickFocus} />}
       {data.weeklyPlan?.length > 0 && (
         <section className="cpl-rsec">
           <div className="cpl-rsec-head">
@@ -1184,7 +1190,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
                     {post.decision?.status !== "rejected" && !post.posted && <div className="pf-head-acts">
                       {locked ? (
-                        !post.animated && planId && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
+                        // Studio writes a missing guide with AI and keeps it only on a post given to the viewer, so a locked plan links only to those or to a guide already written.
+                        !post.animated && planId && (post.guide || mineOn(post.id).length > 0) && <ButtonLink href={`/studio?mode=guide&plan=${planId}&i=${i}`} title="Hooks, script and shot list for this video">Filming guide</ButtonLink>
                       ) : post.animated ? (
                         planId && !onCalendar(i) && (
                           <Button variant="primary" onClick={() => setMaking(i)} title="SOCIA writes this post as an animated video you can edit, then saves it as a draft"><Film size={15} aria-hidden /> Make the video</Button>
@@ -1310,7 +1317,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                           {post.production ? (<><dt>To make it</dt><dd>{post.production}</dd></>) : formatLabel(post.format) !== post.format.trim() && (<><dt>Production</dt><dd>{post.format}</dd></>)}
                           {post.editing && (<><dt>Editing</dt><dd>{post.editing}</dd></>)}
                         </dl>
-                        {planId && post.decision?.status !== "rejected" && (
+                        {planId && post.decision?.status !== "rejected" && (!locked || post.guide || mineOn(post.id).length > 0) && (
                           <Link href={`/studio?mode=guide&plan=${planId}&i=${i}`} className="ov-link" title="Hooks, script and shot list for this post">
                             <Clapperboard size={11} /> {post.guide ? "Open its full production guide" : "Write the full guide in Studio"}
                           </Link>

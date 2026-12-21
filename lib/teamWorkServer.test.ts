@@ -179,4 +179,37 @@ describe("Home", () => {
     expect(tasks[0]).toMatchObject({ shot: 1, shotShow: "The product in hand", shotSay: "This is it" });
     expect(tasks[0].planHref).toBe(`/plan?plan=${PLAN}&post=${ITEM}&shot=1`);
   });
+
+  it("keeps approved footage on the list until it is completed, and gives no directions for a shot rewritten since", async () => {
+    await give(OWNER, { shot: 1 });
+    Object.assign(tables.plan_tasks[0], { stage: "approved", status: "done" });
+    expect((await myTasks(UMAR)).tasks[0]).toMatchObject({ stage: "approved", shotShow: "The product in hand" });
+    const post = (tables.plans[0].data as { weeklyPlan: { beats: unknown[] }[] }).weeklyPlan[0];
+    post.beats[1] = { label: "Price", show: "The price tag" };
+    expect((await myTasks(UMAR)).tasks[0]).toMatchObject({ shotShow: null, shotSay: null });
+  });
+});
+
+describe("footage after a review", () => {
+  it("never moves a task back that was sent for review in the meantime", async () => {
+    await give(OWNER, { shot: 1 });
+    const row = tables.plan_tasks[0];
+    // footageAdded read the task as assigned; by the time it writes, it was sent for review.
+    const realFrom = svc.from;
+    let sent = false;
+    svc.from = (t: string) => {
+      const q = realFrom(t) as Record<string, unknown>;
+      if (t === "plan_tasks" && !sent) {
+        const update = q.update as (p: unknown) => unknown;
+        q.update = (p: unknown) => { sent = true; Object.assign(row, { stage: "footage_uploaded" }); return update(p); };
+      }
+      return q as never;
+    };
+    try {
+      await footageAdded(UMAR, PLAN, [{ itemId: ITEM, shot: 1 }]);
+    } finally {
+      svc.from = realFrom;
+    }
+    expect(row.stage).toBe("footage_uploaded");
+  });
 });

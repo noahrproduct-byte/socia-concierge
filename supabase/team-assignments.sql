@@ -61,7 +61,7 @@ end $blk$;
 -- status and stage stay in step whichever one a write sets: done = approved or completed. A write that sets only
 -- status (code from before this file) moves the stage to match; a write that sets the stage sets status.
 create or replace function public.plan_tasks_keep_status() returns trigger
-language plpgsql set search_path = public as $fn$
+language plpgsql set search_path = public, pg_temp as $fn$
 begin
   -- Anything but open or done is left for the status check to refuse.
   if new.status not in ('open', 'done') then return new; end if;

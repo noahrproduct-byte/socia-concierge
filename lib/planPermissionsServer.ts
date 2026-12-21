@@ -5,13 +5,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { can, type Ctx } from "./context";
 import { scopeToWorkspace, isMissingColumnError } from "./workspaces";
 import { safeZone } from "./postingStreak";
-import { createServiceClient } from "./supabase/service";
+import { askedWeek } from "./planWeek";
+import { sameShot } from "./teamWork";
+import { teamWorkFor } from "./teamWorkServer";
 import { PLAN_COPY, mayChangePlan, planForWeek, targetWeek, weekLabel, type Assignment } from "./planPermissions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
-export type PlanRefusal = { status: 403; error: string; code: "plan_protected" | "week_taken" | "not_assigned" };
+export type PlanRefusal = { status: 403; error: string; code: "plan_protected" | "week_taken" | "start_later" | "not_assigned" };
 
 const DAY = 86_400_000;
 
@@ -47,18 +49,29 @@ export async function stampPlanMaker(client: Supa, ownerId: string, planId: stri
   }
 }
 
+/** Whether plans record their maker yet (supabase/team-assignments.sql). */
+async function makerColumnThere(ctx: Ctx): Promise<boolean> {
+  const { error } = await ctx.client.from("plans").select("created_by").eq("user_id", ctx.ownerId).limit(1);
+  return !error || !isMissingColumnError(error);
+}
+
 /**
- * Refuses a member starting a plan for a week the workspace already has one for. The week is the one asked for
- * (`weekOf`, a Monday) or the Planner's rule from now, in the owner's own time zone, never one the browser sends.
+ * Refuses a member starting a plan for a week the workspace already has one for. The week is the one the plan will
+ * really be saved for: the week asked for (`weekOf`, a Monday) only when the save keeps it (lib/planWeek.ts askedWeek),
+ * else the Planner's rule from now, in the owner's own time zone, never one the browser sends. Called again right
+ * before a plan is saved, so a plan built while another was saved for the same week is refused too.
  */
 export async function refuseStart(ctx: Ctx, weekOf: string | null | undefined, now = new Date()): Promise<PlanRefusal | null> {
   if (can(ctx, "manage_plans")) return null;
+  // Before plans record their maker a member's plan would count as the owner's, and they couldn't finish it: until
+  // supabase/team-assignments.sql has run only the owner and admins start plans.
+  if (!(await makerColumnThere(ctx))) return { status: 403, error: PLAN_COPY.startLater, code: "start_later" };
   const tz = await ownerZone(ctx);
-  const week = targetWeek(now, weekOf, tz);
+  const week = targetWeek(now, askedWeek(weekOf, now), tz);
   const { data, error } = await scopeToWorkspace(
     ctx.client.from("plans").select("id, created_at, data").eq("user_id", ctx.ownerId).gte("created_at", new Date(now.getTime() - 60 * DAY).toISOString()),
     ctx.workspace?.id ?? null,
-  ).order("created_at", { ascending: false }).limit(40);
+  ).order("created_at", { ascending: false }).limit(300);
   // When the plans can't be read the member is refused: an owner's plan must never be hidden by a new one.
   if (error) return { status: 403, error: PLAN_COPY.weekTaken(weekLabel(week)), code: "week_taken" };
   const there = planForWeek((data ?? []) as { created_at: string; data: { weekOf?: unknown } | null }[], week, tz);
@@ -72,16 +85,35 @@ export async function refuseChange(ctx: Ctx, planId: string): Promise<PlanRefusa
   return mayChangePlan(ctx.role, ctx.viewerId, maker) ? null : { status: 403, error: PLAN_COPY.change, code: "plan_protected" };
 }
 
-/** The plan posts and shots of one plan handed to the viewer (supabase/team-work.sql, team-assignments.sql). */
-export async function myAssignments(ctx: Ctx, planId: string): Promise<Assignment[]> {
-  const svc = createServiceClient() as Supa | null;
+type Beats = { id?: string; beats?: { label?: unknown; show?: unknown }[] }[];
+
+/**
+ * The plan posts and shots of one plan handed to the viewer (supabase/team-work.sql, team-assignments.sql). None when
+ * team work is off for this workspace (lib/teamWorkServer.ts teamWorkFor), and none for a shot the owner has since
+ * rewritten or moved (lib/teamWork.ts sameShot). `items` is the plan as stored, when the caller has already read it.
+ */
+export async function myAssignments(ctx: Ctx, planId: string, items?: Beats): Promise<Assignment[]> {
+  const svc = await teamWorkFor(ctx).catch(() => null);
   if (!svc || !ctx.workspace) return [];
   const q = (cols: string) => svc.from("plan_tasks").select(cols).eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace!.id).eq("plan_id", planId).eq("assignee_id", ctx.viewerId);
-  const { data, error } = await q("plan_item_id, shot");
-  if (!error) return ((data ?? []) as unknown as { plan_item_id: string; shot: number | null }[]).map((r) => ({ itemId: r.plan_item_id, shot: typeof r.shot === "number" ? r.shot : -1 }));
-  if (!isMissingColumnError(error)) return [];
-  const plain = await q("plan_item_id");
-  return ((plain.data ?? []) as unknown as { plan_item_id: string }[]).map((r) => ({ itemId: r.plan_item_id, shot: -1 }));
+  const { data, error } = await q("plan_item_id, shot, shot_label");
+  if (error) {
+    if (!isMissingColumnError(error)) return [];
+    const plain = await q("plan_item_id");
+    return ((plain.data ?? []) as unknown as { plan_item_id: string }[]).map((r) => ({ itemId: r.plan_item_id, shot: -1 }));
+  }
+  const rows = (data ?? []) as unknown as { plan_item_id: string; shot: number | null; shot_label: string | null }[];
+  if (!rows.some((r) => typeof r.shot === "number" && r.shot >= 0)) return rows.map((r) => ({ itemId: r.plan_item_id, shot: -1 }));
+  let plan = items;
+  if (!plan) {
+    const read = await svc.from("plans").select("data").eq("user_id", ctx.ownerId).eq("id", planId).maybeSingle();
+    plan = ((read.data as { data?: { weeklyPlan?: Beats } } | null)?.data?.weeklyPlan ?? []) as Beats;
+  }
+  const byId = new Map(plan.filter((p) => p.id).map((p) => [p.id!, p]));
+  return rows
+    .map((r) => ({ itemId: r.plan_item_id, shot: typeof r.shot === "number" ? r.shot : -1, label: r.shot_label }))
+    .filter((a) => sameShot(byId.get(a.itemId)?.beats, a.shot, a.label))
+    .map(({ itemId, shot }) => ({ itemId, shot }));
 }
 
 /**

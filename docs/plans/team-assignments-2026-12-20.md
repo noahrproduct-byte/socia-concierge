@@ -109,3 +109,34 @@ probe, and plans have no maker so members cannot change a plan made by someone e
 - [x] 4. Planner: hand out videos and shots, review, member read-only note.
 - [x] 5. Home: Your assigned tasks.
 - [ ] 6. Browser checks, tsc, eslint, full vitest, sentinel + qa, PR (not merged).
+
+## Review round 1 (sentinel FAIL, fixed)
+
+Noah's overnight rule: when a decision is unclear, take the safest reasonable option and write down why. These are
+those decisions.
+
+- **Week check followed the week the browser named, not the week the plan is saved for (blocker).** `refuseStart`
+  now passes `weekOf` through the same `askedWeek` rule the save uses, so a far-off Monday is checked as this week.
+  Route test added.
+- **Two people on shots of one video.** A member's save no longer refuses footage that differs on shots that aren't
+  theirs; it keeps the stored copy there. A teammate's newer take is never undone by an older page.
+- **Member save racing an owner edit.** The member path re-reads the plan right before writing and starts again when
+  it changed (up to three times, then a 409 asking to reload). What's left is the time of one database round trip.
+  The owner's own path has always written without a version check and was left as it was: adding one would change
+  how every Planner edit saves, which this task said not to touch. Follow-up: a plan version column for every writer.
+- **Start check far from the save.** Every plan build (`/api/generate`, the step start, the first plan) asks again
+  right before saving. A build refused at that point gives its plan allowance back.
+- **Before `team-assignments.sql` runs, members can't start plans.** Without `created_by` a member's plan would count
+  as the owner's and they couldn't finish it. Safest option: until the SQL runs, only the owner and admins start
+  plans, with a message saying so. Run the SQL right after deploying.
+- **Guide links on a locked plan.** Shown only for the member's own videos or a guide already written; the Studio
+  guide route refuses a planned post the member can't change before any AI call, so nothing is charged.
+- **Step plan still building.** A member sees its progress read-only, with no Accept, Retry, Edit or Rewrite.
+- **Owner overview.** "Filming on this plan" above the posts: waiting for review, still to film, approved or
+  completed, each opening its post.
+- **Footage arriving during a review.** The stage change it makes now only happens from the stage it read.
+- **Team work off.** Footage rights on a plan come only through `teamWorkFor` (flag on and the owner's plan has team).
+- **Shots kept by position.** A shot task whose saved name no longer matches the shot at that place gives no footage
+  rights and no directions on Home, and the owner sees "This shot changed after it was handed out". Change hands it
+  out again and saves the new name.
+- **Home** keeps approved tasks until they are marked completed.

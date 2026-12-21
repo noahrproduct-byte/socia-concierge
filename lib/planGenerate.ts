@@ -27,6 +27,14 @@ type Supa = SupabaseClient<any, any, any>;
 
 export type PlanFailure = "refusal" | "empty" | "parse";
 
+/** A plan the person may no longer start, found right before it would have been saved (lib/planPermissionsServer.ts). */
+export class PlanStartRefused extends Error {
+  constructor(message: string, public code: string) {
+    super(message);
+    this.name = "PlanStartRefused";
+  }
+}
+
 export class PlanGenerationError extends Error {
   constructor(public kind: PlanFailure, message: string) {
     super(message);
@@ -222,11 +230,15 @@ export async function generatePlan(opts: {
   onProgress?: (e: PlanEvent) => void;
   /** the person who asked for it, recorded as the plan's maker; none for a plan SOCIA writes for the owner */
   createdBy?: string | null;
+  /** asked right before the save: a refusal stops it (PlanStartRefused), e.g. a plan saved for the week meanwhile */
+  beforeSave?: () => Promise<{ error: string; code: string } | null>;
 }): Promise<{ data: Deliverable; saved: SavedPlan | null }> {
   const t0 = Date.now();
   const data = await generatePlanData(opts.input, opts.brand, opts.evidence, opts.ownerId, opts.onProgress);
   // How long this plan took, so the page can tell the next one how long to expect.
   data.buildSeconds = Math.round((Date.now() - t0) / 1000);
+  const refused = opts.beforeSave ? await opts.beforeSave() : null;
+  if (refused) throw new PlanStartRefused(refused.error, refused.code);
   opts.onProgress?.({ type: "step", step: "saving", state: "active" });
   const saved = await savePlan(opts.client, opts.ownerId, opts.workspaceId, opts.input, data, opts.createdBy);
   opts.onProgress?.({ type: "step", step: "saving", state: "done" });

@@ -21,7 +21,7 @@ import { approveOnSchedule, postTitle } from "./approvals";
 import { isItemId } from "./planItems";
 import type { AlertCandidate } from "./alertDetectors";
 import {
-  READY_NOTE_MAX, TASK_NOTE_MAX, TASK_REVIEW_MAX, WHOLE_VIDEO, isTaskStage, isYmd, mayMoveTask, personLabel, sortTasks, stageFromStatus, statusForStage, taskForPost,
+  READY_NOTE_MAX, TASK_NOTE_MAX, TASK_REVIEW_MAX, WHOLE_VIDEO, beatName, isTaskStage, sameShot, isYmd, mayMoveTask, personLabel, sortTasks, stageFromStatus, statusForStage, taskForPost,
   type ActivityEvent, type MyTask, type Person, type PlanTask, type TaskStage,
 } from "./teamWork";
 
@@ -185,7 +185,7 @@ async function planPost(svc: Supa, ctx: Ctx, planId: string, itemId: string): Pr
 }
 
 const titleForPost = (p: PlanPost) => clip(p.title, 80) ?? clip(p.hook, 80) ?? clip(p.concept, 80) ?? "A video from the plan";
-const shotName = (b: PlanBeatLite | undefined) => clip(b?.label, 60) ?? clip(b?.show, 60);
+const shotName = (b: PlanBeatLite | undefined) => beatName(b);
 /** "Thursday's video", "shot 2 (Demo) of Thursday's video" for a bell. */
 const workWords = (t: Pick<PlanTask, "day" | "shot" | "shotLabel">) => {
   const video = t.day ? `${t.day}'s video` : "a video";
@@ -390,8 +390,9 @@ export async function footageAdded(ctx: Ctx, planId: string, added: { itemId: st
     const now = new Date().toISOString();
     for (const t of hit.values()) {
       const start = t.stage === "assigned" || t.stage === "needs_changes";
+      // Only from the stage it was read at: a review or a send-back made in between is never undone here.
       await svc.from("plan_tasks").update({ footage_at: now, updated_at: now, ...(start ? { stage: "in_progress", stage_at: now, status: "open" } : {}) })
-        .eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("id", t.id);
+        .eq("user_id", ctx.ownerId).eq("workspace_id", ctx.workspace.id).eq("id", t.id).eq("stage", t.stage);
     }
   } catch (e) {
     console.error("[team-work] footage added", (e as Error)?.message ?? e);
@@ -575,8 +576,12 @@ export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boo
   if (!svc) return { tasks: [], enabled: false };
   const stages = await taskStagesEnabled(svc);
   // Sent back first, then the ones to film, then the ones waiting for review; the soonest due first within each.
-  const order = (t: PlanTask) => (t.stage === "needs_changes" ? 0 : t.stage === "footage_uploaded" ? 2 : 1);
-  const tasks = (await listTasks(svc, ctx, { assigneeId: ctx.viewerId, status: "open", limit: 30 })).sort((a, b) => order(a) - order(b)).slice(0, 12);
+  // Approved footage stays on the list until it is marked completed, last.
+  const order = (t: PlanTask) => (t.stage === "needs_changes" ? 0 : t.stage === "footage_uploaded" ? 2 : t.stage === "approved" ? 3 : 1);
+  const listed = stages
+    ? (await listTasks(svc, ctx, { assigneeId: ctx.viewerId, limit: 60 })).filter((t) => t.status === "open" || t.stage === "approved")
+    : await listTasks(svc, ctx, { assigneeId: ctx.viewerId, status: "open", limit: 30 });
+  const tasks = listed.sort((a, b) => order(a) - order(b)).slice(0, 12);
   const planIds = Array.from(new Set(tasks.map((t) => t.planId)));
   const plans = new Map<string, PlanPost[]>();
   if (planIds.length) {
@@ -599,8 +604,9 @@ export async function myTasks(ctx: Ctx): Promise<{ tasks: MyTask[]; enabled: boo
         ...t,
         hook: clip(post?.hook, 300),
         direction: clip(post?.direction, 400),
-        shotShow: t.shot >= 0 ? clip(post?.beats?.[t.shot]?.show, 400) : null,
-        shotSay: t.shot >= 0 ? clip(post?.beats?.[t.shot]?.say, 300) : null,
+        // A shot rewritten or moved since it was handed out shows no directions (lib/teamWork.ts sameShot).
+        shotShow: t.shot >= 0 && sameShot(post?.beats, t.shot, t.shotLabel) ? clip(post?.beats?.[t.shot]?.show, 400) : null,
+        shotSay: t.shot >= 0 && sameShot(post?.beats, t.shot, t.shotLabel) ? clip(post?.beats?.[t.shot]?.say, 300) : null,
         planHref: `/plan?plan=${encodeURIComponent(t.planId)}&post=${encodeURIComponent(t.itemId)}${t.shot >= 0 ? `&shot=${t.shot}` : ""}`,
         studioHref: i >= 0 ? `/studio?mode=guide&plan=${encodeURIComponent(t.planId)}&i=${i}` : null,
         createHref: `/create?${q.toString()}`,

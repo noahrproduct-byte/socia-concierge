@@ -70,6 +70,26 @@ describe("starting a plan", () => {
     expect(writes).toEqual([]);
   });
 
+  it("checks the week the plan will really be saved for, not a week the browser names that the save would drop", async () => {
+    role = "member"; plans = ownersPlan();
+    // A Monday well outside the weeks a plan may be asked for: the plan would be saved for this week.
+    const monday = (days: number) => {
+      const d = new Date(Date.now() + days * 86_400_000);
+      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+      return d.toISOString().slice(0, 10);
+    };
+    const steps = await import("./plan/steps/route");
+    for (const weekOf of [monday(-35), monday(70)]) {
+      const r = await steps.POST(post({ action: "start", clientHandle: "@brand", niche: "pizza", weekOf }));
+      expect(r.status).toBe(403);
+    }
+    const manager = await import("./manager/plan/route");
+    const r2 = await manager.POST(post({ week: "next", today: monday(90), force: true }));
+    expect(r2.status).toBe(403);
+    expect(startStepPlan).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
   it("is allowed for a Member when the week has none", async () => {
     role = "member"; plans = [];
     const steps = await import("./plan/steps/route");

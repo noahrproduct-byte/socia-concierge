@@ -87,14 +87,15 @@ function TaskItem({ t, staged }: { t: MyTask; staged: boolean }) {
         </form>
       ) : (
         <div className="tw-actions">
-          {t.stage !== "footage_uploaded" && <ButtonLink href={t.planHref} size="sm" variant={hasNewFootage && staged ? "secondary" : "primary"}><Upload aria-hidden /> Add footage</ButtonLink>}
+          {t.stage !== "footage_uploaded" && t.stage !== "approved" && <ButtonLink href={t.planHref} size="sm" variant={hasNewFootage && staged ? "secondary" : "primary"}><Upload aria-hidden /> Add footage</ButtonLink>}
           {staged && canSend.includes(t.stage) && hasNewFootage && (
             <Button size="sm" variant="primary" busy={busy === "review"} disabled={busy != null} onClick={() => void save("review", { stage: "footage_uploaded" })}>Send for review</Button>
           )}
           {!shot && t.stage !== "footage_uploaded" && <ButtonLink href={t.createHref} size="sm"><PenSquare aria-hidden /> Make the post</ButtonLink>}
           {!shot && t.studioHref && <ButtonLink href={t.studioHref} size="sm" variant="ghost"><Clapperboard aria-hidden /> Shot list</ButtonLink>}
           {t.stage === "footage_uploaded" && <p className="tw-task-meta">Sent for review. You&apos;ll get a bell when they approve it or ask for changes.</p>}
-          {t.stage !== "needs_changes" && <Button size="sm" variant="ghost" disabled={busy != null} onClick={() => setMarking(true)}>{staged ? "Mark completed" : "Filmed it somewhere else"}</Button>}
+          {t.stage === "approved" && <p className="tw-task-meta">Your footage was approved. Mark it completed when your part is done.</p>}
+          {t.stage !== "needs_changes" && <Button size="sm" variant={t.stage === "approved" ? "primary" : "ghost"} disabled={busy != null} onClick={() => setMarking(true)}>{staged ? "Mark completed" : "Filmed it somewhere else"}</Button>}
         </div>
       )}
       {error && <p className="tw-err" role="alert">{error}</p>}
