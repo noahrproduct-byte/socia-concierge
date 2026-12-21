@@ -67,7 +67,7 @@ import { pricingHref, PLANS, minPlanWithFeature } from "@/lib/plans";
 import PlanNotice, { UsageLine } from "@/components/PlanNotice";
 import { Button, ButtonLink, IconButton, ReelRefNote } from "@/components/system";
 import VersionsDialog, { type VersionTest } from "@/components/plan/VersionsDialog";
-import { canMakeVersions, cannotVersion, freeDays, isOut, mergeVersions, type PostVersion } from "@/lib/planVersions";
+import { canMakeVersions, cannotVersion, isOut, mergeVersions, usableDays, type PostVersion } from "@/lib/planVersions";
 import { DecisionTag, ItemDialog, RejectDialog, RejectedNote } from "@/components/plan/PlanItemControls";
 import DrawStoryboard from "@/components/plan/DrawStoryboard";
 import StepPlan, { stillBuilding } from "@/components/plan/StepPlan";
@@ -1383,7 +1383,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 plan={data.weeklyPlan}
                 post={it}
                 tests={tests}
-                days={freeDays(data.weeklyPlan).filter((d) => { const at = plannedDateOf(createdAt, d); return !at || at.getTime() > Date.now() - DAY_MS / 2; })}
+                days={usableDays(data.weeklyPlan, [], createdAt)}
                 onClose={() => setVersioning(null)}
                 onAccept={(test, own, versions, days) => saveVersions(versioning, test, own, versions, days)}
               />

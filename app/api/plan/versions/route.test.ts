@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, onRead: null as null | ((n: number) => void), reads: 0, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
+const m = vi.hoisted(() => ({ create: vi.fn(), release: vi.fn(async () => undefined), usage: vi.fn(), credits: vi.fn(async () => true), user: { id: "u1" } as { id: string } | null, eqs: [] as [string, unknown][], post: {} as Record<string, unknown>, status: "running", calendar: [] as object[], plan: null as object[] | null, onRead: null as null | ((n: number) => void), reads: 0, audit: "kept", made: null as string | null, saved: [] as { data: { weeklyPlan: { day: string }[]; audit?: string } }[] }));
 const beats = ["You sip an espresso and wince", "Coarse grounds next to fine ones", "The grinder dial turned", "A slow shot running"].map((show, i) => ({ label: `S${i}`, from: i * 5, to: i * 5 + 5, show }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: m.user } }) } }) }));
 vi.mock("@/lib/context", () => {
@@ -8,7 +8,8 @@ vi.mock("@/lib/context", () => {
     const q = {
       select: () => q, neq: () => q, eq: (k: string, v: unknown) => { m.eqs.push([k, v]); return q; },
       update: (o: (typeof m.saved)[number]) => { m.saved.push(o); m.plan = o.data.weeklyPlan; return q; },
-      maybeSingle: async () => { m.onRead?.(++m.reads); return { data: { id: "p", data: { audit: "kept", weeklyPlan: m.plan ?? [m.post] } }, error: null }; },
+      // The answer is the plan as it is now; onRead then lets a test change it, as if another save landed right after.
+      maybeSingle: async () => { const got = { data: { id: "p", created_at: m.made, data: { audit: m.audit, weeklyPlan: m.plan ?? [m.post] } }, error: null }; m.onRead?.(++m.reads); return got; },
       then: (done: (r: unknown) => void) => done({ data: name === "scheduled_posts" ? m.calendar : [{ id: "p" }], error: null }),
     };
     return q;
@@ -32,7 +33,7 @@ const says = (show: string, hook = "I throw away one coffee in three.") => ({ st
 const GOOD = says("A full cup emptied into the sink"), SAME = says("You sip an espresso and wince");
 
 beforeEach(() => {
-  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running"; m.calendar = []; m.saved.length = 0; m.plan = null; m.onRead = null; m.reads = 0;
+  vi.clearAllMocks(); m.eqs.length = 0; m.user = { id: "u1" }; m.status = "running"; m.calendar = []; m.saved.length = 0; m.plan = null; m.onRead = null; m.reads = 0; m.audit = "kept"; m.made = null;
   m.post = { id: "post-0001", day: "Monday", hook: "Is your espresso sour?", concept: "The grind", beats };
   m.usage.mockResolvedValue({ denied: null, usage: { credits: { balance: 92, cost: 8 } }, release: m.release });
 });
@@ -103,6 +104,12 @@ describe("POST /api/plan/versions, days", () => {
     m.create.mockResolvedValueOnce(GOOD);
     expect((await (await ask()).json()).days).toEqual(["Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]);
   });
+  it("counts the days already over before charging (the third review's case)", async () => {
+    // A plan made for a week long gone: every free day is over, so nothing is written or charged.
+    m.made = "2020-01-06T09:00:00Z";
+    const r = await ask(), j = await r.json();
+    expect([r.status, j.days, m.usage.mock.calls.length, m.create.mock.calls.length]).toEqual([409, [], 0, 0]);
+  });
 });
 
 describe("PUT /api/plan/versions", () => {
@@ -124,10 +131,11 @@ describe("PUT /api/plan/versions", () => {
   it("a save that lands between reading and writing is kept, with the versions added on top", async () => {
     const put = await accept();
     m.reads = 0;
-    // The first read sees the plan; before the second, an upload saves footage on the post.
-    m.onRead = (n) => { if (n === 1) m.plan = [{ ...m.post, footage: "11111111-1111-1111-1111-111111111111" }]; };
+    // Right after PUT first reads the plan, an upload saves footage on the post and something else changes the plan's notes.
+    m.onRead = (n) => { if (n === 1) { m.plan = [{ ...m.post, footage: "11111111-1111-1111-1111-111111111111" }]; m.audit = "changed meanwhile"; } };
     const j = await (await put()).json();
-    expect([j.added, m.saved.length, m.saved[0].data.weeklyPlan.map((p) => [p.day, (p as { footage?: string }).footage ?? null])]).toEqual([1, 1, [["Monday", "11111111-1111-1111-1111-111111111111"], ["Friday", null]]]);
+    // Three reads: the first, the one that saw the change, and the one that matched before writing.
+    expect([j.added, m.reads, m.saved.length, m.saved[0].data.audit, m.saved[0].data.weeklyPlan.map((p) => [p.day, (p as { footage?: string }).footage ?? null])]).toEqual([1, 3, 1, "changed meanwhile", [["Monday", "11111111-1111-1111-1111-111111111111"], ["Friday", null]]]);
   });
   it("refuses a day taken meanwhile and sends the free days back, and saves nothing for someone signed out", async () => {
     const put = await accept();

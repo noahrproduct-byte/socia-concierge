@@ -176,9 +176,10 @@ Each stage ships on its own and is tested before the next one starts.
   kept is the original's word for word, as long as it was, with the footage already chosen for it.
   - *Hook:* only the new opening is the AI's. Every later shot is the original's.
   - *Length:* one new opening shot with the original's first words, then the original's shots in their order: fewer of
-    them and nothing new, or all of them and more. Leaving shots out and adding others is refused as two changes. When
-    the versions' names say how long they are ("Under 20 seconds", "Long"), a version that comes out the other way
-    round is refused too.
+    them and nothing new, or all of them, in order, and more. Leaving shots out and adding others, or changing their
+    order, is refused as two changes. When the versions' names say how long they are ("Under 20 seconds", "Over a
+    minute", "Long"), a version that comes out the other way round is refused too. Only the name is read for this:
+    what a version does may describe one shot. A name that says neither ("Full walkthrough") isn't checked.
   - *Story:* one new opening shot that stands for one of the original's, then all the others in another order.
   - *Format:* shot for shot the original's words and times, with new pictures.
   - *Topic:* a new hook, idea and shots, about as long.
@@ -199,7 +200,7 @@ Each stage ships on its own and is tested before the next one starts.
   being asked each time.
 - **Saving.** The server adds accepted versions to the plan as it is stored at that moment, so a change made elsewhere
   while the dialog was open stays. It reads the plan again just before writing, and if another save landed in between
-  it adds the versions to that one instead. Accepting twice adds them once. The Planner then adds only the post's test
+  it adds the versions to that one instead, holding it to the same checks. Accepting twice adds them once. The Planner then adds only the post's test
   mark and its versions to what it shows, so a change not saved yet stays on screen. A whole-plan save from a page with
   an older copy (another tab, a teammate, an upload finishing) keeps the versions and the post's test mark. The Planner
   can't remove a post, so a version missing from such a save was never taken out on purpose. What remains is the moment
@@ -209,8 +210,9 @@ Each stage ships on its own and is tested before the next one starts.
 - **Where it can't start.** A post that is already out, whoever published it, checked both when writing and when
   adding. A plan without a free weekday for each version: the Calendar matches posts to the plan by day, and a skipped
   post still holds its day, as does a filmed post already on the Calendar for that plan (an animated one is matched by
-  its own name and leaves the day free). This is checked before anything is charged, and the dialog offers only the
-  days SOCIA found free. So a plan with a filmed post every day has no room.
+  its own name and leaves the day free). A day already over doesn't count either: it is offered until half a day after
+  it starts, in the week the plan is for. The server checks all of this before anything is charged and again when
+  adding, and the dialog offers only the days the server found. So a plan with a filmed post every day has no room.
 - **Nothing happens by itself.** The versions are a proposal until the person adds them, each on a free day of its own
   (the Calendar matches posts to the plan by day). They are then filmed, edited and posted like any other post.
 - **Not covered yet.** Animated videos: SOCIA redraws each one from scratch, so it can't hold the rest still. Editing

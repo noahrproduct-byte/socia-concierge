@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, keepVersions, meantLength, mergeVersions, openDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
+import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, keepVersions, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
 import type { ExperimentDimension } from "./strategy";
 
@@ -189,7 +189,12 @@ describe("creative versions of one post", () => {
     expect(readVersions({ versions: [short] }, source, "length", { ...A, label: "Short, 20 seconds" }, [long40])).toEqual({ refused: expect.stringContaining(`"Long, 40 seconds" should be longer`) });
     const longer = { ...mixed, beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4), shot("A new shot of the bar", 10), shot("Another new shot of the milk", 12)] };
     expect("versions" in readVersions({ versions: [longer] }, source, "length", { ...A, label: "Short, 20 seconds" }, [long40])).toBe(true);
-    expect([meantLength({ label: "Under 15 seconds", does: "" }), meantLength({ label: "30 to 45s", does: "" }), meantLength({ label: "1 minute", does: "" }), meantLength({ label: "Quick", does: "" }), meantLength({ label: "Two takes", does: "" })]).toEqual([{ secs: 15 }, { secs: 37.5 }, { secs: 60 }, { way: -1 }, null]);
+    expect(["Under 20 seconds", "30 to 45s", "30–45 seconds", "1 minute", "15-second cut", "Under a minute", "Over a minute", "Quick", "Two takes"].map((label) => meantLength({ label }))).toEqual([{ secs: 15 }, { secs: 37.5 }, { secs: 37.5 }, { secs: 60 }, { secs: 15 }, { secs: 45 }, { secs: 75 }, { way: -1 }, null]);
+    // What a version "does" may describe one shot: only its name says how long it is (the third review's case).
+    const over = { key: "b" as const, label: "Over a minute", does: "Adds two 10 second shots on the beans" }, all4 = { ...mixed, beats: [opening, shot("", 5, 2), shot("", 6, 3), shot("", 4, 4), shot("New shot of the beans", 10), shot("Another new shot of the grinder", 11)] };
+    expect("versions" in readVersions({ versions: [all4] }, source, "length", { ...A, label: "Under 30 seconds" }, [over])).toBe(true);
+    const reordered = { ...mixed, beats: [opening, shot("", 6, 3), shot("", 5, 2), shot("", 4, 4), shot("New shot of the beans", 10)] };
+    expect(readVersions({ versions: [reordered] }, source, "length", A, [long40])).toEqual({ refused: expect.stringContaining("changes their order") });
     expect(wrongWay(source, { label: "Long", does: "" }, [{ spec: { label: "Short", does: "" }, beats: [{ ...source.beats[0], to: 30 }] }])).toContain("should be shorter");
     void L;
   });
@@ -221,5 +226,25 @@ describe("creative versions of one post", () => {
     expect(kept.map((p) => [p.id, p.experiment, p.version])).toEqual([["post-0001", "e1abc", "a"], ["post-0002", undefined, undefined], [first.items[0].id, "e1abc", "b"]]);
     expect(kept[0].beats![3].takes?.chosen).toBe(CLIP);
     expect(keepVersions(first.plan, first.plan)).toEqual(first.plan);
+  });
+  // Fourth attempt (2026-12-20): the third review's findings.
+  it("days already over are not offered, by the same rule the server charges by", () => {
+    // Made on a Monday for that week; Thursday 09:00 that week: Tuesday and Wednesday are over, Thursday is still on.
+    const made = "2026-12-14T10:00:00", now = new Date(2026, 11, 17, 9).getTime();
+    expect(usableDays([post, other], [], made, now)).toEqual(["Thursday", "Friday", "Saturday", "Sunday"]);
+    expect(usableDays([post, other], ["Saturday"], made, now)).toEqual(["Thursday", "Friday", "Sunday"]);
+    const sent = [make("hook", { beats: [opening] })];
+    expect(acceptVersions([post, other], "post-0001", E, A, sent, ["Tuesday"], { madeFor: made, now })).toEqual({ error: expect.stringContaining("Tuesday already has a post"), days: ["Thursday", "Friday", "Saturday", "Sunday"] });
+  });
+  it("a plan read again is held to the same checks as the first read", () => {
+    const sent = [make("hook", { beats: [opening] })];
+    expect(acceptVersions([{ ...post, experiment: "other1", version: "a" }, other], "post-0001", E, A, sent, ["Friday"])).toEqual({ error: "This post already belongs to another test." });
+    expect(acceptVersions([{ ...post, experiment: "e1abc", version: "b" }, other], "post-0001", E, A, sent, ["Friday"])).toEqual({ error: expect.stringContaining("already another version") });
+  });
+  it("versions brought back into an older save go before posts that save adds, so the plan's limit never cuts them", () => {
+    const first = acceptVersions([post, other], "post-0001", E, A, [make("hook", { beats: [opening] })], ["Friday"]);
+    if ("error" in first) throw new Error(first.error);
+    const fresh = { ...other, id: "post-0099", day: "Thursday" } as PlanItem;
+    expect(keepVersions([post, other, fresh], first.plan).map((p) => p.id)).toEqual(["post-0001", "post-0002", first.items[0].id, "post-0099"]);
   });
 });

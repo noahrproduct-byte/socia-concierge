@@ -5,6 +5,7 @@
 // app/api/plan/versions/route.ts. Pure and browser-safe.
 import { isAnimatedDay, WEEK } from "./animated/day";
 import { BEATS_MAX, type PlanItem } from "./planItems";
+import { plannedDateOf } from "./planPosted";
 import { weekdayIndex } from "./scheduling";
 import type { PlanBeat } from "./schema";
 import type { ExperimentDimension, ExperimentVersion, StrategyExperiment, VersionKey } from "./strategy";
@@ -102,6 +103,7 @@ function shotsFor(dimension: ExperimentDimension, shots: Shot[], source: Version
   // Another length: the original's later shots in their order, fewer of them; or all of them and more.
   const later = kept.filter((s) => s.keep > 1), inOrder = later.every((s, i) => !i || s.keep > later[i - 1].keep);
   if (!later.length) return `"${name}" keeps none of the original's shots after the first.`;
+  if (later.length === n - 1 && !inOrder) return `"${name}" keeps every shot but changes their order. A longer version keeps them in the original order and adds new ones; a shorter one leaves some out.`;
   if (later.length === n - 1 && inOrder) return [withOpeningWords(fresh[0], source, rest.filter((s) => s.keep !== 1)), ...rest.filter((s) => s.keep !== 1)];
   // Shorter: shots left out and nothing new but the opening. Leaving shots out and adding others is two changes.
   if (rest.some((s) => !s.keep)) return `"${name}" both leaves out shots and adds new ones. A shorter version only leaves shots out; a longer one keeps every shot from 2 on and adds new ones.`;
@@ -172,21 +174,26 @@ export function refuseVersions(source: VersionSource, label: string, versions: P
 }
 
 const SHORT_WORDS = /\b(short|shorter|shortest|quick|quicker|brief|briefer|snappy)\b/i, LONG_WORDS = /\b(long|longer|longest|extended|in-depth|detailed)\b/i;
-const SPAN = /(\d+(?:\.\d+)?)\s*(?:(?:-|to)\s*(\d+(?:\.\d+)?)\s*)?(s|secs?|seconds?|m|mins?|minutes?)\b/i;
+const SPAN = /(\d+(?:\.\d+)?|an?|one)\s*(?:(?:-|–|to)\s*(\d+(?:\.\d+)?)\s*)?[\s-]*(s|secs?|seconds?|m|mins?|minutes?)\b/i;
+const BELOW = /\b(under|below|less than|up to|at most|within)\s*$/i, ABOVE = /\b(over|above|more than|at least|beyond)\s*$/i;
 /**
- * How long a version of a length test says it is, from its label and what it does: seconds when it names them
- * ("Under 20 seconds", "30 to 45s", "1 minute"), else -1 for a short one and 1 for a long one, else null. Pure.
+ * How long a version of a length test says it is, from its name only (what it "does" may describe one shot): seconds
+ * when the name gives them ("Under 20 seconds", "30 to 45s", "Over a minute"), else -1 for a short one and 1 for a long
+ * one, else null. "Under" and "over" move the number a quarter down or up, so "Under a minute" is shorter than
+ * "Over a minute". Pure.
  */
-export function meantLength(v: Pick<ExperimentVersion, "label" | "does">): { secs: number } | { way: -1 | 1 } | null {
-  for (const text of [v.label, v.does ?? ""]) {
-    const m = SPAN.exec(text);
-    if (m) { const a = Number(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1; return { secs: ((a + b) / 2) * unit }; }
+export function meantLength(v: Pick<ExperimentVersion, "label">): { secs: number } | { way: -1 | 1 } | null {
+  const m = SPAN.exec(v.label);
+  if (m) {
+    const n = (x: string) => (/^(an?|one)$/i.test(x) ? 1 : Number(x)), a = n(m[1]), b = m[2] ? Number(m[2]) : a, unit = /^m/i.test(m[3]) ? 60 : 1, before = v.label.slice(0, m.index);
+    const secs = ((a + b) / 2) * unit;
+    return { secs: BELOW.test(before) ? secs * 0.75 : ABOVE.test(before) ? secs * 1.25 : secs };
   }
-  const text = `${v.label} ${v.does ?? ""}`, short = SHORT_WORDS.test(text), long = LONG_WORDS.test(text);
+  const short = SHORT_WORDS.test(v.label), long = LONG_WORDS.test(v.label);
   return short === long ? null : { way: short ? -1 : 1 };
 }
 /** -1 when `a` is meant to be shorter than `b`, 1 when longer, 0 when the labels don't say. Pure. */
-function meantOrder(a: Pick<ExperimentVersion, "label" | "does">, b: Pick<ExperimentVersion, "label" | "does">): -1 | 0 | 1 {
+function meantOrder(a: Pick<ExperimentVersion, "label">, b: Pick<ExperimentVersion, "label">): -1 | 0 | 1 {
   const x = meantLength(a), y = meantLength(b);
   if (!x || !y) return 0;
   if ("secs" in x && "secs" in y) return x.secs === y.secs ? 0 : x.secs < y.secs ? -1 : 1;
@@ -229,6 +236,13 @@ export const openDays = (plan: PlanItem[], calendar: (string | null | undefined)
   const taken = new Set(calendar.filter((d): d is string => Boolean(d) && !isAnimatedDay(d!)).map((d) => weekdayIndex(d)));
   return freeDays(plan).filter((d) => !taken.has(weekdayIndex(d)));
 };
+/**
+ * The days a version can still go on: open (openDays) and not over. A day is offered until half a day after it starts,
+ * in the week the plan is for (`madeFor`, lib/planWeek.ts weekMade). The server decides this, before charging and when
+ * adding, and the dialog offers what it says. Pure.
+ */
+export const usableDays = (plan: PlanItem[], calendar: (string | null | undefined)[] = [], madeFor: string | null = null, now: number = Date.now()): string[] =>
+  openDays(plan, calendar).filter((d) => { const at = plannedDateOf(madeFor, d); return !at || at.getTime() > now - 43_200_000; });
 /** How many versions the plan can still take, given the days free for them. Pure. */
 export const roomFor = (plan: PlanItem[], days: string[]): number => Math.max(0, Math.min(days.length, PLAN_MAX - plan.length));
 
@@ -324,12 +338,17 @@ type Accepted = { plan: PlanItem[]; added: number; post: PlanItem; items: PlanIt
  * already has are left alone, so accepting twice adds them once. `calendar` are the plan days of this plan's Calendar
  * posts. `items` are the post's versions in the plan afterwards; a refusal about days carries the days really free. Pure.
  */
-export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] }, own: ExperimentVersion, sent: unknown, days: unknown, calendar: (string | null)[] = [], newId?: () => string): Accepted {
+export type AcceptWhere = { calendar?: (string | null)[]; madeFor?: string | null; now?: number };
+export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExperiment & { id: string; dimension: ExperimentDimension; versions: ExperimentVersion[] }, own: ExperimentVersion, sent: unknown, days: unknown, where: AcceptWhere | (string | null)[] = {}, newId?: () => string): Accepted {
+  const { calendar = [], madeFor = null, now } = Array.isArray(where) ? { calendar: where } : where;
   const index = plan.findIndex((p) => p.id === itemId), post = plan[index];
   const list = (Array.isArray(sent) ? sent.slice(0, e.versions.length) : []) as Partial<PostVersion>[], on = Array.isArray(days) ? days : [];
   if (!post || !list.length) return { error: "There are no versions to add." };
   const cannot = cannotVersion(post);
   if (cannot) return { error: cannot };
+  // Checked here as well as when the plan is first read, so a plan read again before writing is held to them too.
+  if (post.experiment && post.experiment !== e.id) return { error: "This post already belongs to another test." };
+  if (post.experiment && post.version && post.version !== own.key) return { error: "This post is already another version of that test. Reload the page." };
   const ofSet = (p: PlanItem[], of: PlanItem) => p.filter((x) => x.versionOf && x.versionOf === setOf(of) && x.experiment === e.id);
   const missing = versionsToWrite(plan, post, e, own.key), wanted = missing.filter((v) => list.some((x) => x?.key === v.key));
   if (!wanted.length) return { plan, added: 0, post, items: ofSet(plan, post) };
@@ -337,7 +356,7 @@ export function acceptVersions(plan: PlanItem[], itemId: string, e: StrategyExpe
   const same = (v: Partial<PostVersion>) => JSON.stringify([v.hook, v.concept, ...(Array.isArray(v.beats) ? v.beats : []).map((b) => [b?.keep, b?.from, b?.to, b?.label, b?.show, b?.say ?? ""])]);
   const read = readVersions({ versions: list.map((v) => ({ ...v, beats: (Array.isArray(v?.beats) ? v.beats : []).map((b) => ({ ...b, seconds: Number(b?.to) - Number(b?.from) })) })) }, source, e.dimension, own, wanted);
   if ("refused" in read || read.versions.some((v) => same(v) !== same(list.find((x) => x?.key === v.key)!))) return { error: "This post was changed after these versions were written, so they no longer match it. Close this and write them again." };
-  const free = openDays(plan, calendar);
+  const free = usableDays(plan, calendar, madeFor, now);
   const chosen = wanted.map((v) => String(on[list.findIndex((x) => x?.key === v.key)] ?? ""));
   if (roomFor(plan, free) < wanted.length) return { error: "This plan no longer has a free day for each version.", days: free };
   const clashing = chosen.find((d) => !free.includes(d));
@@ -367,6 +386,7 @@ export function keepVersions(incoming: PlanItem[], stored: PlanItem[]): PlanItem
     const was = p.id ? byId.get(p.id) : undefined;
     return was?.experiment && was.version && !p.experiment ? { ...p, experiment: was.experiment, version: was.version, ...(was.versionOf ? { versionOf: was.versionOf } : {}) } : p;
   });
-  const have = new Set(marked.map((p) => p.id).filter(Boolean));
-  return [...marked, ...stored.filter((p) => p.versionOf && p.id && !have.has(p.id))].slice(0, PLAN_MAX);
+  const have = new Set(marked.map((p) => p.id).filter(Boolean)), known = (p: PlanItem) => Boolean(p.id && byId.has(p.id));
+  // The restored versions go before posts this save adds, so the most a plan keeps never cuts them.
+  return [...marked.filter(known), ...stored.filter((p) => p.versionOf && p.id && !have.has(p.id)), ...marked.filter((p) => !known(p))];
 }

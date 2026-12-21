@@ -12,12 +12,13 @@ import { scopeToWorkspace } from "@/lib/workspaces";
 import { addExperimentCredits } from "@/lib/growthEngine/store";
 import { isItemId, sanitizePlanItems } from "@/lib/planItems";
 import { isExperimentId, isVersionKey } from "@/lib/strategy";
-import { ALREADY_OUT, VERSIONS_SCHEMA, acceptVersions, canMakeVersions, cannotVersion, isOut, openDays, readVersions, roomFor, versionsTask, versionsToWrite, type VersionSource } from "@/lib/planVersions";
+import { ALREADY_OUT, VERSIONS_SCHEMA, acceptVersions, canMakeVersions, cannotVersion, isOut, readVersions, usableDays, roomFor, versionsTask, versionsToWrite, type VersionSource } from "@/lib/planVersions";
 import { DeadlineError, TOOK_TOO_LONG, deadlineFor, withDeadline } from "@/lib/deadline";
 import { loadDestinationsLite } from "@/lib/planOutcomesLoad";
 import { postForItem, stateOf } from "@/lib/planOutcomes";
 import type { ScheduledPost } from "@/lib/scheduling";
 import type { Deliverable } from "@/lib/schema";
+import { weekMade } from "@/lib/planWeek";
 
 export const runtime = "nodejs";
 export const maxDuration = 180;
@@ -36,7 +37,7 @@ async function load(req: Request) {
   if (typeof b?.planId !== "string" || !/^[0-9a-f-]{36}$/i.test(b.planId) || !isItemId(b.itemId) || !isExperimentId(b.experimentId) || !isVersionKey(b.version)) return { no: fail("Choose a test and which version this post is.", 400) };
   const ctx = await resolveContext(supabase, user.id);
   const [{ data: row, error }, profile, calendar] = await Promise.all([
-    scopeToWorkspace(ctx.client.from("plans").select("id, data").eq("id", b.planId).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle(),
+    scopeToWorkspace(ctx.client.from("plans").select("id, data, created_at").eq("id", b.planId).eq("user_id", ctx.ownerId), ctx.workspace?.id).maybeSingle(),
     getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null),
     scopeToWorkspace(ctx.client.from("scheduled_posts").select("*").eq("user_id", ctx.ownerId).eq("plan_id", b.planId).neq("status", "cancelled"), ctx.workspace?.id),
   ]);
@@ -52,7 +53,7 @@ async function load(req: Request) {
   // A post that is out, or going out, from the Calendar never starts a test, whether writing or adding.
   const scheduled = (calendar.data ?? []) as ScheduledPost[], onCalendar = postForItem(post, scheduled);
   if (onCalendar && isOut(stateOf(onCalendar, await loadDestinationsLite(ctx.client, [onCalendar.id])))) return { no: fail(ALREADY_OUT, 409) };
-  return { b, planId: b.planId, ctx, data, plan, post, profile, experiment, own, scheduled, calendarDays: scheduled.map((p) => p.plan_day) };
+  return { b, planId: b.planId, ctx, data, plan, post, profile, experiment, own, scheduled, calendarDays: scheduled.map((p) => p.plan_day), madeFor: row?.created_at ? weekMade({ created_at: row.created_at, data }) : null };
 }
 
 // POST { planId, itemId, experimentId, version } -> { versions, days, usage }: the other versions of one saved plan post, as a
@@ -62,11 +63,11 @@ async function load(req: Request) {
 export async function POST(req: Request) {
   const got = await load(req);
   if (got.no) return got.no;
-  const { ctx, plan, post, profile, experiment, own, calendarDays } = got;
+  const { ctx, plan, post, profile, experiment, own, calendarDays, madeFor } = got;
   const wanted = versionsToWrite(plan, post, experiment, own.key);
   if (!wanted.length) return fail("Every version of this post is already in the plan.", 409);
   // The days are checked against the Calendar too, before anything is charged, and sent with the versions so the page offers only those.
-  const days = openDays(plan, calendarDays);
+  const days = usableDays(plan, calendarDays, madeFor);
   if (roomFor(plan, days) < wanted.length) return fail("This plan has no free day for each version, counting the posts already on your Calendar. Make them from a newer plan.", 409, { days });
 
   const limited = await perUserLimit(ctx.ownerId, "plan_versions", 20, "sets of versions");
@@ -122,10 +123,10 @@ export async function POST(req: Request) {
 export async function PUT(req: Request) {
   const got = await load(req);
   if (got.no) return got.no;
-  const { b, planId, ctx, experiment, own, calendarDays } = got;
+  const { b, planId, ctx, experiment, own, calendarDays, madeFor } = got;
   let data = got.data, plan = got.plan;
   for (let tries = 0; tries < 3; tries++) {
-    const read = acceptVersions(plan, String(b.itemId), experiment, own, b.versions, b.days, calendarDays);
+    const read = acceptVersions(plan, String(b.itemId), experiment, own, b.versions, b.days, { calendar: calendarDays, madeFor });
     if ("error" in read) return fail(read.error, 409, read.days ? { days: read.days } : {});
     if (!read.added) return NextResponse.json({ post: read.post, items: read.items, added: 0 });
     // Read again just before writing: a save that landed since the first read is kept and the versions go on top of it.
@@ -133,6 +134,8 @@ export async function PUT(req: Request) {
     if (again || !now) return fail("The versions couldn't be saved. Try again.", 503);
     const stored = (now.data ?? null) as Deliverable | null;
     if (JSON.stringify(stored?.weeklyPlan ?? []) !== JSON.stringify(plan)) { data = stored ?? data; plan = stored?.weeklyPlan ?? []; continue; }
+    // The rest of the plan (its build, its notes) as it is now too, not as first read.
+    data = stored ?? data;
     const weeklyPlan = sanitizePlanItems(read.plan);
     const { data: rows, error } = await scopeToWorkspace(
       ctx.client.from("plans").update({ data: { ...data, weeklyPlan } }).eq("id", planId).eq("user_id", ctx.ownerId),

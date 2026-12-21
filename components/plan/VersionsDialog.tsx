@@ -36,9 +36,10 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
   const [error, setError] = useState<string | null>(null);
   const [versions, setVersions] = useState<PostVersion[] | null>(null);
   const [on, setOn] = useState<string[]>([]);
-  // The days SOCIA found free, counting the Calendar's posts as well as the plan's, once it has said.
+  // The days SOCIA found free, counting the Calendar's posts and the days already over, once it has said. Before that,
+  // the page's own reading of the plan.
   const [free, setFree] = useState<string[] | null>(null);
-  const days = free ? shown.filter((d) => free.includes(d)) : shown;
+  const days = free ?? shown;
 
   const wanted = own ? versionsToWrite(plan, post, test, own) : [];
   const room = roomFor(plan, days), short = own != null && wanted.length > room;
@@ -52,7 +53,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
     try {
       const r = await fetch("/api/plan/versions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ planId, itemId: post.id, experimentId: test.id, version: own }) });
       const j = await r.json().catch(() => null);
-      const open = Array.isArray(j?.days) ? shown.filter((d) => (j.days as unknown[]).includes(d)) : days;
+      const open = Array.isArray(j?.days) ? (j.days as unknown[]).filter((d): d is string => typeof d === "string") : days;
       if (Array.isArray(j?.days)) setFree(j.days as string[]);
       if (!r.ok || !Array.isArray(j?.versions)) setError(j?.error ?? "SOCIA couldn't write the versions. Try again.");
       else { setVersions(j.versions as PostVersion[]); setOn(open.slice(0, j.versions.length)); }
