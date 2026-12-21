@@ -53,8 +53,8 @@ Useful and kept: the per-shot what, how and script (AI filming instructions); Gu
 
 ## Phases
 
-1. **Week overview and list** (no backend change): counts, one action, post rows with the shared statuses, the chip strip gone, and a row opening the existing post card. Status: to do.
-2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: to do.
-3. **Mobile pass**: bottom action bar and checks at four widths. Status: to do.
+1. **Week overview and list** (no backend change): counts, one action, post rows with the shared statuses, the chip strip gone, and a row opening the existing post card. Status: built (commit 0c9dc0fe).
+2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: built (09915a2e): Guided Creation is the one filming view, the storyboard, timeline and shot list fold under All shots, Mark as filmed is on each shot. Not yet: a sticky bottom action bar.
+3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is still to do.
 4. **Teams**: Your tasks and the assign controls, on #646's data. Waits for #646. Status: blocked on #646.
 5. **Checks**: tests, types, lint, browser on desktop and phone, screenshots, regressions in upload, editor, Calendar and approval. Status: to do.
