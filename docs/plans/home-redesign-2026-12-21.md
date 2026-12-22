@@ -75,9 +75,25 @@ Fixes in 692539d4 (local, not pushed). tsc 0, eslint clean, 96 related tests pas
 
 ## Review round 4 (2026-12-22): qa passed, sentinel failed
 
-- [ ] Plan post marked "Already posted" (no Calendar row, `item.posted.mediaId`) shows twice.
-- [ ] "Nothing is set to publish in the next 3 days" can be false: `d.upcoming` is cut to 4 rows (drafts included) before the status filter; use `d.calendar` instead.
-- [ ] Key misses "Skipped" (`off`).
-- [ ] A skipped plan post whose Calendar entry still went out is hidden.
-- [ ] Non-Instagram published Calendar posts can vanish (the by-day fallback).
-- [ ] Lows: Home.tsx:193 and features.ts:277 copy; second Calendar post from a plan day hidden; editor's saved draft can still chip; quiet line hidden with the week; Member team split; "Nothing left for you to make" for in-editor posts.
+All addressed in 45a97135 (This week rebuilt server-side in lib/homeWeek.ts) and 04ef2b21.
+
+- [x] Plan post marked "Already posted" (no Calendar row, `item.posted.mediaId`) shows twice.
+- [x] "Nothing is set to publish in the next 3 days" can be false: `d.upcoming` is cut to 4 rows (drafts included) before the status filter; use `d.calendar` instead.
+- [x] Key misses "Skipped" (`off`).
+- [x] A skipped plan post whose Calendar entry still went out is hidden.
+- [x] Non-Instagram published Calendar posts can vanish (the by-day fallback).
+- [x] Lows: Home.tsx:193 and features.ts:277 copy; second Calendar post from a plan day hidden; editor's saved draft can still chip; quiet line hidden with the week; Member team split; "Nothing left for you to make" for in-editor posts.
+
+## Review round 5 (2026-12-22): failed, fixed, waiting on Noah
+
+Noah: "yes, rebuild it that way and open the PR if it passes". Rebuilt in 45a97135 (lib/homeWeek.ts, run in lib/dashboardLoad.ts). qa found a sideways scroll at 375px (fixed, 45953e88). Sentinel round 5 failed:
+
+- [x] A post out on Instagram but failed elsewhere (status failed, carries published_media_id) showed twice: any Calendar post with an Instagram id counts as out on Instagram.
+- [x] A hand "Already posted" mark was matched to the day it was marked: only publishedAt is used, else the plan day; only on an Instagram plan post.
+- [x] Next best move's "Schedule your next post" read the 4-row list: now goingOutSoon over a separate near-term Calendar read.
+- [x] A post publishing now was not counted.
+- [x] The near-term Calendar could be crowded out by the 200-row read: separate read, nine days back on.
+- [x] "This week's next videos are below" with none this week; "one still needs making".
+- [ ] Review round 6 (sentinel + qa), then PR: waits on Noah.
+
+Fixes in 04ef2b21 (local, not pushed). tsc 0, eslint clean, 258 related tests (19 in homeWeek), lab checked.
