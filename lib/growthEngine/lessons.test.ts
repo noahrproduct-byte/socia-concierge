@@ -55,7 +55,7 @@ describe("what finished experiments taught (stage 6)", () => {
   });
 
   it("advises by verdict: never use what wasn't supported, and a retest goes through the strategy, not test posts", () => {
-    expect(lessonAction({ verdict: "not_supported", recheck: false })).toBe("Leave it out of your plans, or test it again with one thing changed.");
+    expect(lessonAction({ verdict: "not_supported", recheck: false })).toBe("Leave it out of your plans, or start it again as a new experiment in your strategy with one thing changed.");
     expect(lessonAction({ verdict: "mixed", recheck: false })).not.toMatch(/^Use/);
     expect(lessonAction({ verdict: "level", recheck: false })).toBe("Use whichever version is easier to make.");
     expect(lessonAction({ verdict: "supported", recheck: true })).toContain("new experiment in your strategy");

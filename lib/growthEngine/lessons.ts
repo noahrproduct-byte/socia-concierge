@@ -48,8 +48,8 @@ function said(r: LessonRow): string | null {
 }
 
 /**
- * Lessons from experiments the strategy no longer holds (the ones it still holds are read live, lib/experimentsLoad.ts),
- * that ended with a verdict. Newest first. A lesson older than RECHECK_AFTER_DAYS says so and is offered for testing again.
+ * Lessons from experiments that ended with a verdict: ones the strategy dropped, and ones it still lists as done or
+ * stopped (`liveIds` are the running ones, read live by lib/experimentsLoad.ts). Newest first. A lesson older than RECHECK_AFTER_DAYS says so and is offered for testing again.
  */
 export function lessonsFrom(rows: LessonRow[], liveIds: ReadonlySet<string>, now: Date, keep = LESSONS_KEPT): Lesson[] {
   const out: Lesson[] = [];
@@ -76,8 +76,8 @@ export function lessonAction(l: Pick<Lesson, "verdict" | "recheck">): string {
   switch (l.verdict) {
     case "supported": return "Use it in some of your regular posts, and watch whether it keeps working.";
     case "ahead": return "Use the version that was ahead in some of your regular posts.";
-    case "not_supported": return "Leave it out of your plans, or test it again with one thing changed.";
-    case "mixed": return "Test it again with one thing changed before relying on it.";
+    case "not_supported": return "Leave it out of your plans, or start it again as a new experiment in your strategy with one thing changed.";
+    case "mixed": return "Start it again as a new experiment in your strategy, with one thing changed, before relying on it.";
     case "level": return "Use whichever version is easier to make.";
     default: return "Keep it in mind.";
   }

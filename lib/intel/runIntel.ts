@@ -78,7 +78,7 @@ export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "
     if (read) await recordExperiments(ctx, strategy, read.rows, read.posts, src.now).catch((e) => console.error("[growth] record", (e as Error)?.message ?? e));
     const expStored = await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 }));
     // What ended experiments taught, kept as findings while the record lasts. Only when the strategy was read: without
-    // it every experiment would look ended, and a lesson the strategy still holds is the experiments producer's.
+    // it a running experiment would look ended (running ones are the experiments producer's).
     // A failed read (null) stores nothing, so the lessons already kept aren't marked as no longer showing.
     const learned = strategy ? await loadLessons(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now, undefined, 50) : null;
     const lessons = learned ? lessonInsights(learned, src.now) : null;
