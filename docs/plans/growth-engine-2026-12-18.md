@@ -254,7 +254,7 @@ Decision taken without Noah (overnight rules, safest option): Trial Reel is the 
 the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
 (Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
 
-### 7c. Stage 5: collection and comparison (planned 2026-12-21, built 2026-12-22 on `growth-engine-stage-5`)
+### 7c. Stage 5: collection and comparison (planned 2026-12-21, built 2026-12-21 on `growth-engine-stage-5`)
 
 Built: steps 1, 3, 4 and 5 below. `reelOnlyMetrics` (lib/instagramSync.ts) asks Reels only for watch time and skip
 rate; skip rate is asked by default because the real-account check passed, and `IG_SKIP_RATE=0` turns it off (decision
@@ -276,10 +276,12 @@ Checked on main 2026-12-21, already true, nothing to build:
 
 To build:
 1. **Request watch time for Reels only.** In `lib/instagramSync.ts`, for media with `media_product_type` REELS, add
-   `ig_reels_avg_watch_time` (documented) to the per-post insights call. `fetchInsights` already drops a metric
+   `ig_reels_avg_watch_time` (documented) to the per-post insights call; the post list now asks for
+   `media_product_type`, without which no post reads as a Reel (review 1 found it missing). `fetchInsights` already drops a metric
    Instagram rejects and keeps the rest, so a refusal costs one retry and nothing else. Skip rate
-   (`reels_skip_rate`) is marked in development in Meta's docs: request it behind its own switch, off by default,
-   until a real account returns it. Absent means unknown, never zero.
+   (`reels_skip_rate`) is marked in development in Meta's docs: it has its own switch, on by default since a real
+   account returned it (step 2), `IG_SKIP_RATE=0` turns it off. A refusal naming no metric drops the last asked, one
+   per try, so the Reel-only numbers go first and the usual five are kept as before. Absent means unknown, never zero.
 2. **Check on a real account before relying on it.** One read-only sync of Noah's own test account
    (@salvoshermitage) with the new metric, logging only which metric names came back and whether values are numbers.
    Needs Noah's word: it uses a stored token on production data, even though it reads only.

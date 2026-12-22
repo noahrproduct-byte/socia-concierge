@@ -114,10 +114,10 @@ export function evaluateVersions(rows: Row[], versions: ExperimentVersion[], end
 /** Watch time and skip rate beside the main number, only when every version has them; never part of the call. */
 export function alsoRead(results: VersionResult[], number: string): string {
   const all = (f: "watchMs" | "skipRate") => results.length > 1 && results.every((r) => r[f] != null);
-  const sec = (ms: number) => `${(Math.round(ms / 100) / 10).toFixed(1)} s`, pct = (p: number) => `${Math.round(p)}%`;
+  const sec = (ms: number) => `${(Math.round(ms / 100) / 10).toFixed(1)} seconds`, pct = (p: number) => `${Math.round(p)}%`;
   const parts = [
-    all("watchMs") ? `typical watch time ${and(results.map((r) => `${sec(r.watchMs!)} for "${r.label}"`))}` : null,
-    all("skipRate") ? `typical share skipped in the first 3 seconds ${and(results.map((r) => `${pct(r.skipRate!)} for "${r.label}"`))}` : null,
+    all("watchMs") ? `a typical view lasted ${and(results.map((r) => `${sec(r.watchMs!)} on "${r.label}"`))}` : null,
+    all("skipRate") ? `typically ${and(results.map((r) => `${pct(r.skipRate!)} of viewers of "${r.label}"`))} scrolled away within 3 seconds` : null,
   ].filter(Boolean);
   return parts.length ? ` Also, ${parts.join("; ")}. The call is on ${number} only.` : "";
 }

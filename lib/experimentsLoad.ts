@@ -87,7 +87,7 @@ type ReelWeek = { value: number; watchMs: number | null; skipRate: number | null
 const REELS_AT_ONCE = 30;
 
 /** Each Reel's interactions a week after posting, from SOCIA's daily readings. Counted only when Instagram reported every part of it that day. */
-async function reelWeeks(supabase: Supa, ownerId: string, ids: string[]): Promise<Map<string, ReelWeek>> {
+export async function reelWeeks(supabase: Supa, ownerId: string, ids: string[]): Promise<Map<string, ReelWeek>> {
   const rows: ReelRow[] = [];
   const base = "media_id, posted_at, retrieved_at, likes, comments, saved, shares";
   let cols = `${base}, ${WATCH_COLUMNS.join(", ")}`;

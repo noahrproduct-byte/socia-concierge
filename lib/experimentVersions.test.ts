@@ -117,7 +117,7 @@ describe("watch time and skip rate beside the versions (stage 5)", () => {
     expect(r.verdict).toBe(plain.verdict);
     expect(r.versions!.ahead).toBe("a");
     expect(r.versions!.results.map((x) => [x.watchMs, x.skipRate])).toEqual([[6050, 40.5], [9050, 30.5]]);
-    expect(r.interpretation).toContain('a hint, not proof. Also, typical watch time 6.1 s for "Question hook" and 9.1 s for "Bold claim"; typical share skipped in the first 3 seconds 41% for "Question hook" and 31% for "Bold claim". The call is on interactions only.');
+    expect(r.interpretation).toContain('a hint, not proof. Also, a typical view lasted 6.1 seconds on "Question hook" and 9.1 seconds on "Bold claim"; typically 41% of viewers of "Question hook" and 31% of viewers of "Bold claim" scrolled away within 3 seconds. The call is on interactions only.');
   });
 
   it("leaves a number out when one post of any version lacks it, and says nothing of it before the call is possible", () => {
@@ -125,11 +125,11 @@ describe("watch time and skip rate beside the versions (stage 5)", () => {
     const b = [40, 42, 51, 38].map((v, i) => watched(v, i === 0 ? null : 9000, 30));
     const r = evaluateVersions(rows(a, b), V);
     expect(r.versions!.results[1].watchMs).toBeNull();
-    expect(r.interpretation).not.toContain("watch time");
-    expect(r.interpretation).toContain("typical share skipped in the first 3 seconds 40%");
+    expect(r.interpretation).not.toContain("a typical view lasted");
+    expect(r.interpretation).toContain("typically 40% of viewers");
     const early = evaluateVersions(rows(a.slice(0, 3), b), V);
     expect(early.verdict).toBe("too_early");
-    expect(early.interpretation).not.toContain("watch time");
+    expect(early.interpretation).not.toContain("view lasted");
     expect(evaluateVersions(set([90, 80, 95, 87], [40, 42, 51, 38]), V).interpretation).not.toContain("Also,");
   });
 });

@@ -122,7 +122,15 @@ const IG_V = "v23.0"; // keep on a currently supported Graph version
  *  metric for this account/media type, drop the offending metric and retry.
  *  Returns only the values Meta actually provided (empty data ≠ zero), plus
  *  the last permission-style error, if any. */
-async function fetchInsights(
+/** The post list's fields. media_product_type tells a Reel from a feed video, which the Reel-only numbers need. */
+export const MEDIA_FIELDS = "id,caption,media_type,media_product_type,like_count,comments_count,timestamp,permalink,media_url,thumbnail_url";
+
+/** What a post's insights request asks for: the usual five, and the Reel-only numbers last, for a Reel. */
+export function mediaInsightMetrics(m: Pick<IgMediaItem, "media_product_type">, env?: Record<string, string | undefined>): string[] {
+  return ["views", "reach", "saved", "shares", "total_interactions", ...(m.media_product_type === "REELS" ? reelOnlyMetrics(env) : [])];
+}
+
+export async function fetchInsights(
   path: string,
   metrics: string[],
   extra: Record<string, string>,
@@ -130,7 +138,9 @@ async function fetchInsights(
 ): Promise<{ values: Record<string, number>; permissionError: string | null }> {
   let remaining = [...metrics];
   let permissionError: string | null = null;
-  for (let attempt = 0; attempt < 4 && remaining.length; attempt++) {
+  // One try per metric at most: a refusal that names no metric drops the last one, so the Reel-only numbers (asked
+  // last) go first and the usual ones are kept as they were before those were added.
+  for (let attempt = 0; attempt < metrics.length && remaining.length; attempt++) {
     const u = new URL(`https://graph.instagram.com/${IG_V}${path}`);
     u.searchParams.set("metric", remaining.join(","));
     for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v);
@@ -238,7 +248,7 @@ async function fetchFromInstagram(token: string): Promise<{
     const mediaUrl = new URL(`https://graph.instagram.com/${IG_V}/me/media`);
     mediaUrl.searchParams.set(
       "fields",
-      "id,caption,media_type,like_count,comments_count,timestamp,permalink,media_url,thumbnail_url",
+      MEDIA_FIELDS,
     );
     mediaUrl.searchParams.set("limit", "50");
     mediaUrl.searchParams.set("access_token", token);
@@ -446,7 +456,7 @@ async function syncInstagramImpl(supabase: Supa, userId: string, workspaceId?: s
       if (!m.id) return;
       const r = await fetchInsights(
         `/${m.id}/insights`,
-        ["views", "reach", "saved", "shares", "total_interactions", ...(m.media_product_type === "REELS" ? reelOnlyMetrics() : [])],
+        mediaInsightMetrics(m),
         {},
         token,
       );
