@@ -54,7 +54,7 @@ import { postsUsingFinding } from "@/lib/intel/findingUse";
 import { listGoals } from "@/lib/growthStore";
 import { currentFor } from "@/lib/briefing";
 import { engagementRateOf } from "@/lib/engagement";
-import { homeWeek } from "@/lib/homeWeek";
+import { goingOutSoon, homeWeek } from "@/lib/homeWeek";
 import { goalPostsPerWeek } from "@/lib/metrics";
 import { GOAL_PLATFORM_NAME, formatGoalValue, goalMetric, goalProgress, type GoalPlatform } from "@/lib/growth";
 
@@ -82,6 +82,14 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     ctx.client.from("tiktok_connections").select("username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos").eq("user_id", ctx.ownerId),
     wsId,
   ).limit(1).then((r) => (r.data ?? [])[0] ?? null, () => null);
+  // This week and what goes out next (lib/homeWeek.ts): every Calendar post from nine days back on, read on its own so
+  // a month of older drafts can't crowd tomorrow's post out of the list above's 200 rows.
+  type NearRow = { id: string; scheduled_at: string; status: string; caption: string | null; published_media_id: string | null };
+  const nearP: Promise<NearRow[]> = Promise.resolve(scopeToWorkspace(
+    ctx.client.from("scheduled_posts").select("id, scheduled_at, status, caption, published_media_id").eq("user_id", ctx.ownerId).neq("status", "cancelled")
+      .gte("scheduled_at", new Date(Date.now() - 9 * DAY_MS).toISOString()),
+    wsId,
+  ).order("scheduled_at", { ascending: true }).limit(1000)).then((r) => (r.data ?? []) as NearRow[], () => []);
   // Scheduled posts and the latest plan.
   const schedPlansP = Promise.all([
     scopeToWorkspace(
@@ -373,7 +381,8 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     connectedCount: connectedPlatforms.length,
     goalPlatformMissing,
     planThisWeek: Boolean(latestPlan && now.getTime() - Date.parse(latestPlan.created_at) < 7 * DAY_MS),
-    scheduledSoon: upcoming.filter((u) => Date.parse(u.at) - now.getTime() < 3 * DAY_MS && Date.parse(u.at) >= now.getTime()).length,
+    // The same rule and the same Calendar read as Home's "next post" line (lib/homeWeek.ts), never the few rows Next up keeps.
+    scheduledSoon: goingOutSoon((await nearP).map((r) => ({ at: r.scheduled_at, status: r.status })), now).length,
     trackedCompetitors: comp?.tracked ?? 0,
   });
   const learning = recentLearning({ planOutcome: focus?.outcomeLine ?? null, planAt: latestPlan?.created_at ?? null, active: activeIntel.insights, ended: endedIntel.insights, now });
@@ -401,7 +410,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     timeZone: todayPlan?.timeZone ?? "UTC",
     now,
     chips: todayPlan?.week ?? [],
-    calendar: scheduled.map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption), mediaId: p.published_media_id })),
+    calendar: (await nearP).map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption ?? "") === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption ?? ""), mediaId: p.published_media_id })),
     timed,
   });
   const d: DashboardData = {

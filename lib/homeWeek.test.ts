@@ -6,7 +6,7 @@ const base = { weekStart: "2026-12-21", timeZone: "America/New_York", now: new D
 const at = (day: string, hour = 17) => `${day}T${String(hour).padStart(2, "0")}:00:00Z`;
 const cal = (id: string, day: string, status: string, extra: Partial<WeekCalRow> = {}): WeekCalRow => ({ id, at: at(day), status, title: `Post ${id}`, mediaId: null, ...extra });
 const ig = (id: string, day: string, hour = 17): WeekTimed => ({ id, t: at(day, hour), format: "Reel" });
-const chip = (date: string, status: WeekChip["status"], extra: Partial<WeekChip> = {}): WeekChip => ({ date, status, postIds: [], posted: null, ...extra });
+const chip = (date: string, status: WeekChip["status"], extra: Partial<WeekChip> = {}): WeekChip => ({ date, status, postIds: [], posted: null, platform: "Instagram", ...extra });
 const run = (chips: WeekChip[], calendar: WeekCalRow[] = [], timed: WeekTimed[] = []) => homeWeek({ ...base, chips, calendar, timed });
 const keys = (r: ReturnType<typeof homeWeek>) => r.extras.map((x) => `${x.key}:${x.status}:${x.date}`);
 
@@ -37,9 +37,21 @@ describe("homeWeek: each real post once", () => {
     expect(keys(r)).toEqual(["p:m6:posted:2026-12-24"]);
   });
 
-  it("lets an Already posted mark with no id stand for one Instagram post that day (link 4)", () => {
-    const r = run([chip("2026-12-22", "published", { posted: { mediaId: null, at: null, platform: null } })], [], [ig("m1", "2026-12-22", 15), ig("m2", "2026-12-22", 18)]);
+  it("lets an Already posted mark with no id stand for one Instagram post on its plan day (link 4)", () => {
+    // A hand mark stores when it was marked, never when it went out (lib/todayContent passes only publishedAt): marked
+    // on Tuesday, the Monday post is the one it stands for, and Tuesday's unplanned Reel stays.
+    const r = run([chip("2026-12-21", "published", { posted: { mediaId: null, at: null, platform: null } })], [], [ig("m1", "2026-12-21", 15), ig("m2", "2026-12-22", 18)]);
     expect(keys(r)).toEqual(["p:m2:posted:2026-12-22"]);
+  });
+
+  it("uses the day a mark says the post went out, when it says", () => {
+    const r = run([chip("2026-12-21", "published", { posted: { mediaId: null, at: at("2026-12-23"), platform: "instagram" } })], [], [ig("m1", "2026-12-21"), ig("m2", "2026-12-23")]);
+    expect(keys(r)).toEqual(["p:m1:posted:2026-12-21"]);
+  });
+
+  it("does not take an Instagram post for a mark with no platform on a plan post for another platform", () => {
+    const r = run([chip("2026-12-22", "published", { platform: "TikTok", posted: { mediaId: null, at: null, platform: null } })], [], [ig("m1", "2026-12-22")]);
+    expect(keys(r)).toEqual(["p:m1:posted:2026-12-22"]);
   });
 
   it("does not take an Instagram post for an Already posted mark on another platform", () => {
@@ -58,6 +70,14 @@ describe("homeWeek: each real post once", () => {
   it("shows a published Calendar post with no Instagram id, even on a day Instagram has a post", () => {
     const r = run([], [cal("yt", "2026-12-22", "published")], [ig("m1", "2026-12-22")]);
     expect(keys(r)).toEqual(["p:m1:posted:2026-12-22", "c:yt:posted:2026-12-22"]);
+  });
+
+  it("counts a post that went out on Instagram but failed elsewhere as out on Instagram, once", () => {
+    // lib/publishing/status.ts: any failed destination makes the whole post "failed", but it carries the Instagram id.
+    const planned = run([chip("2026-12-22", "published", { postIds: ["e"] })], [cal("e", "2026-12-22", "failed", { mediaId: "m1" })], [ig("m1", "2026-12-22")]);
+    expect(planned.extras).toEqual([]);
+    const unplanned = run([], [cal("c", "2026-12-22", "failed", { mediaId: "m1" })], [ig("m1", "2026-12-22")]);
+    expect(keys(unplanned)).toEqual(["p:m1:posted:2026-12-22"]);
   });
 
   it("shows a published Calendar post once when Instagram's list has it", () => {
@@ -92,7 +112,7 @@ describe("homeWeek: what goes out next", () => {
     expect(run([], [cal("d", "2026-12-23", "draft"), cal("p", "2026-12-21", "scheduled"), cal("f", "2026-12-26", "scheduled")]).soon).toBeNull();
   });
 
-  it("counts a post going out now", () => {
-    expect(run([], [{ id: "g", at: "2026-12-22T15:00:00Z", status: "publishing", title: "Now", mediaId: null }]).soon?.title).toBe("Now");
+  it("counts a post going out now, whose time has already come", () => {
+    expect(run([], [{ id: "g", at: "2026-12-22T13:58:00Z", status: "publishing", title: "Now", mediaId: null }]).soon?.title).toBe("Now");
   });
 });

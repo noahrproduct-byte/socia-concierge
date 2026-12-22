@@ -50,7 +50,7 @@ export type ContentItem = {
    *  (lib/homeWeek.ts keeps them off the week as separate posts). */
   postIds?: string[];
   /** The person's "Already posted" mark (lib/planPosted.ts), when there is one: the platform's post id when it was
-   *  picked from the account's posts, and when it went out. */
+   *  picked from the account's posts, and when it went out, when known (never when it was marked). */
   posted?: { mediaId: string | null; at: string | null; platform: string | null } | null;
   scheduledAt: string | null;
   /** Today's posts only: what the Today card shows and films (its shots, footage, and the post's own observed evidence). */
@@ -275,7 +275,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
       shots: r.shots,
       postId: r.post ? shown?.id ?? null : null,
       postIds: [cal?.id, saved?.id].filter((x): x is string => Boolean(x)),
-      posted: item.posted ? { mediaId: item.posted.mediaId ?? null, at: item.posted.publishedAt ?? item.posted.at ?? null, platform: item.posted.platform ?? null } : null,
+      posted: item.posted ? { mediaId: item.posted.mediaId ?? null, at: item.posted.publishedAt ?? null, platform: item.posted.platform ?? null } : null,
       scheduledAt: r.post?.scheduledAt ?? null,
       ...(date === today ? { detail: {
         beats: item.beats ?? [],

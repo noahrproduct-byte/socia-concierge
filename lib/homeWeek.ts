@@ -8,7 +8,10 @@
  *  2. a Calendar post published to Instagram carries the platform's post id (scheduled_posts.published_media_id);
  *  3. the person's "Already posted" mark carries the platform's post id when it was picked from the account
  *     (lib/planPosted.ts mediaId);
- *  4. an "Already posted" mark without an id (a pasted link, or none) stands for one Instagram post that day.
+ *  4. an "Already posted" mark without an id (a pasted link, or none) on an Instagram plan post stands for one
+ *     Instagram post on the day it went out (the mark's publishedAt), else its plan day.
+ * A Calendar post that carries an Instagram id went out on Instagram, whatever its own status says: a post that went
+ * out on Instagram and failed on another platform is "failed" as a whole (lib/publishing/status.ts).
  * A skipped plan post keeps only its drafts: a Calendar post of it that is scheduled or went out anyway is shown.
  */
 import type { ContentItem } from "./todayContent";
@@ -23,7 +26,7 @@ export type HomeWeek = {
   /** The Calendar's next scheduled post in the coming three days (drafts never go out), or null. */
   soon: { at: string; title: string } | null;
 };
-export type WeekChip = Pick<ContentItem, "status" | "date" | "postIds" | "posted">;
+export type WeekChip = Pick<ContentItem, "status" | "date" | "postIds" | "posted" | "platform">;
 
 const DAY = 86_400_000;
 const CAL_STATUS: Record<string, WeekExtraStatus | undefined> = { published: "posted", scheduled: "scheduled", publishing: "publishing", draft: "draft", failed: "failed" };
@@ -35,6 +38,13 @@ export function dayIn(at: string, timeZone: string): string {
   } catch {
     return at.slice(0, 10);
   }
+}
+/** Calendar posts going out in the coming three days, soonest first: scheduled ones, and any going out right now
+ *  (a post turns "publishing" once its time has come). Drafts never go out. */
+export function goingOutSoon<T extends { at: string; status: string }>(calendar: T[], now: Date): T[] {
+  return calendar
+    .filter((r) => r.status === "publishing" || (r.status === "scheduled" && Date.parse(r.at) >= now.getTime() && Date.parse(r.at) - now.getTime() < 3 * DAY))
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 
@@ -50,9 +60,7 @@ export function homeWeek(input: {
 }): HomeWeek {
   const { weekStart, timeZone, now, chips, calendar, timed } = input;
   const live = calendar.filter((r) => r.status !== "cancelled");
-  const soonRow = live
-    .filter((r) => (r.status === "scheduled" || r.status === "publishing") && Date.parse(r.at) >= now.getTime() && Date.parse(r.at) - now.getTime() < 3 * DAY)
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+  const soonRow = goingOutSoon(live, now)[0];
   const soon = soonRow ? { at: soonRow.at, title: soonRow.title } : null;
   if (!weekStart) return { extras: [], soon };
 
@@ -71,11 +79,11 @@ export function homeWeek(input: {
     }
     for (const r of rows) {
       covered.add(r.id);
-      if (r.status === "published" && r.mediaId) hiddenMedia.add(r.mediaId);
+      if (r.mediaId) hiddenMedia.add(r.mediaId);
     }
     if (chip.status !== "published" || !chip.posted) continue;
     if (chip.posted.mediaId) hiddenMedia.add(chip.posted.mediaId);
-    else if (!rows.some((r) => r.status === "published") && (!chip.posted.platform || chip.posted.platform === "instagram")) {
+    else if (!rows.some((r) => r.mediaId || r.status === "published") && (chip.posted.platform ?? chip.platform ?? "").toLowerCase().includes("instagram")) {
       unmatchedDays.push(chip.posted.at ? dayIn(chip.posted.at, timeZone) : chip.date);
     }
   }
@@ -96,8 +104,9 @@ export function homeWeek(input: {
     const status = CAL_STATUS[r.status];
     const date = dayIn(r.at, timeZone);
     if (!status || covered.has(r.id) || !inWeek(date)) continue;
-    // Instagram's own list already has it; a post that went out anywhere else (no Instagram id) shows from here.
-    if (r.status === "published" && r.mediaId && timedIds.has(r.mediaId)) continue;
+    // Instagram's own list already has it (even when another platform failed); a post that went out anywhere else
+    // (no Instagram id) shows from here.
+    if (r.mediaId && timedIds.has(r.mediaId)) continue;
     extras.push({ key: `c:${r.id}`, date, title: r.title, status, href: "/plan/calendar" });
   }
   return { extras, soon };

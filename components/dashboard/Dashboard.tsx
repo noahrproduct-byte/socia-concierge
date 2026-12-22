@@ -344,8 +344,12 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     if (lines.length) return lines.join(" ");
     if (live.length === 1) return STATUS_SENTENCE[live[0].status];
     // Several posts, none of them the person's to film or build now: say where each one is.
-    const where: [ContentStatus, string][] = [["needs_footage", "still need making"], ["ready_to_create", "still need making"], ["in_creation", "being made"], ["ready_for_approval", "ready for review"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
-    const parts = [...new Set(where.map(([, w]) => w))].map((w) => { const n = live.filter((it) => where.some(([st, ww]) => ww === w && st === it.status)).length; return n ? `${count(n).toLowerCase()} ${w}` : null; }).filter(Boolean);
+    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for review"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
+    const parts = [...new Set(where.map(([, w]) => w))].map((w) => {
+      const n = live.filter((it) => where.some(([st, ww]) => ww === w && st === it.status)).length;
+      if (!n) return null;
+      return `${count(n).toLowerCase()} ${w === "making" ? (n === 1 ? "still needs making" : "still need making") : w}`;
+    }).filter(Boolean);
     return `Today's posts: ${parts.join(", ")}.`;
   })();
   const mainBeats = main ? beatsOf(main) : [];
@@ -438,7 +442,9 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
           ) : !main ? (
             <div className="s-hm-empty">
               <h2 id="s-hm-today-h">{t.hasPlan ? "Nothing to make today" : "Plan your week"}</h2>
-              <p>{t.hasPlan ? "Today is clear. This week's next videos are below." : "SOCIA plans what to post each day from your account, then tells you what to film."}</p>
+              <p>{!t.hasPlan ? "SOCIA plans what to post each day from your account, then tells you what to film."
+                : t.upcoming.some((it) => it.date < addDays(t.weekStart, 7)) ? "Today is clear. This week's next videos are below."
+                : t.upcoming[0] ? `Today is clear. Your plan picks up on ${weekday(t.upcoming[0].date, "long")}.` : "Today is clear."}</p>
               {!t.hasPlan && <ButtonLink href="/plan" variant="primary">Make this week&apos;s plan</ButtonLink>}
             </div>
           ) : (
