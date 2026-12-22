@@ -269,6 +269,8 @@
 
 /* ---- this week ---- */
 .s-hm-week-scroll {
+  /* Positioned, so the chips' screen-reader text (absolutely placed) stays inside the scroller on a phone. */
+  position: relative;
   overflow-x: auto;
   margin-inline: calc(-1 * var(--sp-2));
   padding-inline: var(--sp-2);
