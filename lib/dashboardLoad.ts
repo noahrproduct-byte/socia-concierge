@@ -84,12 +84,13 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   ).limit(1).then((r) => (r.data ?? [])[0] ?? null, () => null);
   // This week and what goes out next (lib/homeWeek.ts): every Calendar post from nine days back on, read on its own so
   // a month of older drafts can't crowd tomorrow's post out of the list above's 200 rows.
+  // A read that fails is null, never an empty Calendar: Home then claims nothing about what is or isn't scheduled.
   type NearRow = { id: string; scheduled_at: string; status: string; caption: string | null; published_media_id: string | null };
-  const nearP: Promise<NearRow[]> = Promise.resolve(scopeToWorkspace(
+  const nearP: Promise<NearRow[] | null> = Promise.resolve(scopeToWorkspace(
     ctx.client.from("scheduled_posts").select("id, scheduled_at, status, caption, published_media_id").eq("user_id", ctx.ownerId).neq("status", "cancelled")
       .gte("scheduled_at", new Date(Date.now() - 9 * DAY_MS).toISOString()),
     wsId,
-  ).order("scheduled_at", { ascending: true }).limit(1000)).then((r) => (r.data ?? []) as NearRow[], () => []);
+  ).order("scheduled_at", { ascending: true }).limit(1000)).then((r) => (r.error ? null : ((r.data ?? []) as NearRow[])), () => null);
   // Scheduled posts and the latest plan.
   const schedPlansP = Promise.all([
     scopeToWorkspace(
@@ -382,7 +383,8 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     goalPlatformMissing,
     planThisWeek: Boolean(latestPlan && now.getTime() - Date.parse(latestPlan.created_at) < 7 * DAY_MS),
     // The same rule and the same Calendar read as Home's "next post" line (lib/homeWeek.ts), never the few rows Next up keeps.
-    scheduledSoon: goingOutSoon((await nearP).map((r) => ({ at: r.scheduled_at, status: r.status })), now).length,
+    // When that read failed nothing is known, so "Schedule your next post" is not offered (1 stands for "unknown").
+    scheduledSoon: await nearP.then((rows) => (rows ? goingOutSoon(rows.map((r) => ({ at: r.scheduled_at, status: r.status })), now).length : 1)),
     trackedCompetitors: comp?.tracked ?? 0,
   });
   const learning = recentLearning({ planOutcome: focus?.outcomeLine ?? null, planAt: latestPlan?.created_at ?? null, active: activeIntel.insights, ended: endedIntel.insights, now });
@@ -405,14 +407,18 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   const timed = media.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m), cover: coverOf(m.thumbnail_url ?? m.media_url, m.media_type === "VIDEO" && !m.thumbnail_url) }));
   // This week's Calendar and Instagram posts beside the plan's, each once, and what goes out next (lib/homeWeek.ts),
   // from every Calendar post read above rather than the few the Next up list keeps.
-  const week = homeWeek({
+  const near = await nearP;
+  // Names for captionless posts the 200-row read above didn't reach.
+  const nearLabels = near ? await captionlessLabels(ctx.client, ctx.ownerId, near.filter((r) => !scheduled.some((p) => p.id === r.id))).catch(() => new Map<string, string>()) : null;
+  const titleOf = (r: NearRow) => (displayTitle(r.caption ?? "") === "(no caption)" ? labels?.get(r.id) ?? nearLabels?.get(r.id) ?? "Untitled post" : displayTitle(r.caption ?? ""));
+  const week = near ? homeWeek({
     weekStart: todayPlan?.weekStart ?? null,
     timeZone: todayPlan?.timeZone ?? "UTC",
     now,
     chips: todayPlan?.week ?? [],
-    calendar: (await nearP).map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption ?? "") === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption ?? ""), mediaId: p.published_media_id })),
+    calendar: near.map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: titleOf(p), mediaId: p.published_media_id })),
     timed,
-  });
+  }) : null;
   const d: DashboardData = {
     rangeLabel, maxDays, updatedAt,
     live,

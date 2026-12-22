@@ -39,11 +39,18 @@ export function dayIn(at: string, timeZone: string): string {
     return at.slice(0, 10);
   }
 }
+/** How long a post can sit in "publishing" and still be going out now; older is stuck, not going out. */
+const PUBLISHING_FRESH = 6 * 3_600_000;
 /** Calendar posts going out in the coming three days, soonest first: scheduled ones, and any going out right now
  *  (a post turns "publishing" once its time has come). Drafts never go out. */
 export function goingOutSoon<T extends { at: string; status: string }>(calendar: T[], now: Date): T[] {
+  const t = now.getTime();
   return calendar
-    .filter((r) => r.status === "publishing" || (r.status === "scheduled" && Date.parse(r.at) >= now.getTime() && Date.parse(r.at) - now.getTime() < 3 * DAY))
+    .filter((r) => {
+      const at = Date.parse(r.at);
+      if (r.status === "publishing") return at >= t - PUBLISHING_FRESH && at - t < 3 * DAY;
+      return r.status === "scheduled" && at >= t && at - t < 3 * DAY;
+    })
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
@@ -74,7 +81,8 @@ export function homeWeek(input: {
   for (const chip of chips) {
     const rows = (chip.postIds ?? []).map((id) => byId.get(id)).filter((r): r is WeekCalRow => Boolean(r));
     if (chip.status === "skipped") {
-      for (const r of rows) if (r.status === "draft" || r.status === "failed") covered.add(r.id);
+      // A failed post with an Instagram id went out there, so it is not covered (it shows below as posted).
+      for (const r of rows) if (r.status === "draft" || (r.status === "failed" && !r.mediaId)) covered.add(r.id);
       continue;
     }
     for (const r of rows) {
@@ -101,7 +109,9 @@ export function homeWeek(input: {
 
   const timedIds = new Set(timed.map((p) => p.id));
   for (const r of live) {
-    const status = CAL_STATUS[r.status];
+    // A post with an Instagram id went out on Instagram even when another platform failed (lib/planOutcomes.ts reads
+    // a partly published post as out), so it is never shown as "Didn't go out".
+    const status = r.mediaId ? "posted" : CAL_STATUS[r.status];
     const date = dayIn(r.at, timeZone);
     if (!status || covered.has(r.id) || !inWeek(date)) continue;
     // Instagram's own list already has it (even when another platform failed); a post that went out anywhere else

@@ -76,7 +76,7 @@ const d = {
   // The old Home's plan line, and Calendar posts no plan post stands for (made up): they join the week's days.
   focus: { planId: "lab-plan", headline: "Show the kitchen more: your behind-the-scenes Reels beat everything else.", createdAt: iso(1), outcomeLine: "1 of 6 posted · best: Monday at 2.1x your median",
     tiles: [{ icon: "video", label: "Format", title: "More kitchen Reels.", detail: "They got 2.1x your usual views." }, { icon: "users", label: "People", title: "Put the team on camera.", detail: "Faces got more comments." }] },
-  upcoming: [{ id: "lab-c1", at: LAB_CAL[0].at, title: "Holiday hours", status: "scheduled", format: "Post", thumb: null, platform: "instagram" }],
+  upcoming: [...LAB_CAL].filter((c) => Date.parse(c.at) >= Date.now()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 4).map((c) => ({ id: c.id, at: c.at, title: c.title, status: c.status, format: c.status === "draft" ? "Reel" : "Post", thumb: null, platform: "instagram" })),
   goals: [], trackers: [], timed: [], today: { locked: { planName: "Growth", href: "/pricing" } }, repurpose: [],
   // Today (lib/todayContent.ts) on made-up posts: one to film today, then the coming days in each status. ?today=none
   // shows the no-plan state. The upload shots are the real GuidedShots; saving needs a signed-in plan, so it fails here.

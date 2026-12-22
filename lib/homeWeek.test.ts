@@ -78,6 +78,12 @@ describe("homeWeek: each real post once", () => {
     expect(planned.extras).toEqual([]);
     const unplanned = run([], [cal("c", "2026-12-22", "failed", { mediaId: "m1" })], [ig("m1", "2026-12-22")]);
     expect(keys(unplanned)).toEqual(["p:m1:posted:2026-12-22"]);
+    // Before Instagram's list has it (or with Instagram not live): still posted, never "Didn't go out".
+    expect(keys(run([], [cal("c", "2026-12-22", "failed", { mediaId: "m1" })], []))).toEqual(["c:c:posted:2026-12-22"]);
+    // A skipped plan post's Calendar post that went out on Instagram shows too.
+    expect(keys(run([chip("2026-12-22", "skipped", { postIds: ["c"] })], [cal("c", "2026-12-22", "failed", { mediaId: "m1" })], []))).toEqual(["c:c:posted:2026-12-22"]);
+    // A failed post with no Instagram id didn't go out anywhere SOCIA can see.
+    expect(keys(run([], [cal("f", "2026-12-22", "failed")], []))).toEqual(["c:f:failed:2026-12-22"]);
   });
 
   it("shows a published Calendar post once when Instagram's list has it", () => {
@@ -114,5 +120,9 @@ describe("homeWeek: what goes out next", () => {
 
   it("counts a post going out now, whose time has already come", () => {
     expect(run([], [{ id: "g", at: "2026-12-22T13:58:00Z", status: "publishing", title: "Now", mediaId: null }]).soon?.title).toBe("Now");
+  });
+
+  it("does not count a post stuck in publishing for days as going out", () => {
+    expect(run([], [{ id: "old", at: "2026-12-18T13:00:00Z", status: "publishing", title: "Old", mediaId: null }]).soon).toBeNull();
   });
 });

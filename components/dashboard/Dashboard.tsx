@@ -162,7 +162,7 @@ function agoDays(iso: string, clock: Date): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 const endSentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
-const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for review", sched: "Scheduled", draft: "Draft", done: "Posted", fail: "Didn't go out", off: "Skipped" };
+const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for approval", sched: "Scheduled", draft: "Draft", done: "Posted", fail: "Didn't go out", off: "Skipped" };
 /** Today's one post, when nothing about it is the person's to do now. */
 const STATUS_SENTENCE: Record<ContentStatus, string> = {
   needs_footage: "Today's post still needs making.",
@@ -313,7 +313,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const teamNoun = team.every((it) => isPhotoPost(it.format)) ? "post" : "video";
   const sociaN = toMake.filter((it) => it.kind === "animated").length;
   const claudeN = toMake.filter((it) => it.kind === "claude").length;
-  // The Calendar's next post in the coming three days, as the old Home said it (d.upcoming, lib/overview.ts).
+  // The Calendar's next post in the coming three days, from the whole near-term Calendar (lib/homeWeek.ts goingOutSoon).
   const nextOut = (() => {
     const soon = d.homeWeek?.soon;
     if (!clock || !soon) return null;
@@ -330,7 +330,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     }
     if (!live.length) {
       if (t.todayItems.length) return t.todayItems.length === 1 ? "You skipped today's post." : "You skipped today's posts.";
-      const soon = t.upcoming[0];
+      const soon = t.upcoming.find((it) => it.status !== "skipped");
       return soon ? `Nothing planned for today. Next up on ${weekday(soon.date, "long")}: ${endSentence(soon.title)}` : nextOut ? `Nothing planned for today. ${nextOut}` : "Nothing planned for today.";
     }
     const yours = filmN + buildN;
@@ -397,6 +397,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const weekDots = (Object.keys(LEGEND) as Dot[]).filter((k) => (t?.week ?? []).some((it) => DOT[it.status] === k) || extras.some((x) => x.dot === k));
   // Nothing scheduled to go out in the coming three days, read from the whole Calendar (lib/homeWeek.ts).
   const quiet = Boolean(d.homeWeek) && !d.homeWeek?.soon;
+  // The plan's coming posts the person hasn't skipped (the strip leaves skipped ones out too).
+  const ahead = (t?.upcoming ?? []).filter((it) => it.status !== "skipped");
   // The days themselves show when there is something on them to show; the plan line and what goes out next show anyway.
   const showGrid = Boolean(t && days.length > 0 && (t.hasPlan || week.length > 0 || extras.length > 0));
   const chipHref = (it: ContentItem) => (it.kind === "film" && !isPhotoPost(it.format) && (it.shots?.total ?? 0) > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") ? filmHref(it) : actionOf(it, itemOf(it)).href);
@@ -443,8 +445,8 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
             <div className="s-hm-empty">
               <h2 id="s-hm-today-h">{t.hasPlan ? "Nothing to make today" : "Plan your week"}</h2>
               <p>{!t.hasPlan ? "SOCIA plans what to post each day from your account, then tells you what to film."
-                : t.upcoming.some((it) => it.date < addDays(t.weekStart, 7)) ? "Today is clear. This week's next videos are below."
-                : t.upcoming[0] ? `Today is clear. Your plan picks up on ${weekday(t.upcoming[0].date, "long")}.` : "Today is clear."}</p>
+                : ahead.some((it) => it.date < addDays(t.weekStart, 7)) ? `Today is clear. This week's next ${ahead.every((it) => isPhotoPost(it.format)) ? "posts" : "videos"} are below.`
+                : ahead[0] ? `Today is clear. Your plan picks up on ${weekday(ahead[0].date, "long")}.` : "Today is clear."}</p>
               {!t.hasPlan && <ButtonLink href="/plan" variant="primary">Make this week&apos;s plan</ButtonLink>}
             </div>
           ) : (
