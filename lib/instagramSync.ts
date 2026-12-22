@@ -118,10 +118,6 @@ async function recordSnapshot(
 
 const IG_V = "v23.0"; // keep on a currently supported Graph version
 
-/** Insights, requested tolerantly: try the metric bundle; when Meta rejects a
- *  metric for this account/media type, drop the offending metric and retry.
- *  Returns only the values Meta actually provided (empty data ≠ zero), plus
- *  the last permission-style error, if any. */
 /** The post list's fields. media_product_type tells a Reel from a feed video, which the Reel-only numbers need. */
 export const MEDIA_FIELDS = "id,caption,media_type,media_product_type,like_count,comments_count,timestamp,permalink,media_url,thumbnail_url";
 
@@ -130,6 +126,10 @@ export function mediaInsightMetrics(m: Pick<IgMediaItem, "media_product_type">, 
   return ["views", "reach", "saved", "shares", "total_interactions", ...(m.media_product_type === "REELS" ? reelOnlyMetrics(env) : [])];
 }
 
+/** Insights, requested tolerantly: try the metric bundle; when Meta rejects a
+ *  metric for this account/media type, drop the offending metric and retry.
+ *  Returns only the values Meta actually provided (empty data ≠ zero), plus
+ *  the last permission-style error, if any. */
 export async function fetchInsights(
   path: string,
   metrics: string[],
