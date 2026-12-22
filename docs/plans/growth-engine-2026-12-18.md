@@ -328,6 +328,9 @@ Lessons are read for the brand's own workspace (brandWorkspaceId, or lessonsWork
 the competitor scope. Any failed read, a missing table or schema-cache error included, is null and stores nothing.
 Known overlap: a done experiment whose plans are still recent appears both live and as a lesson, with the same verdict.
 
+6. **Autopilot's discovery** (built 2026-12-22, `growth-engine-stage-6b`): the newest 4 lessons join its `learned`
+   input (`lessonsForAutopilot`), as leads from small tests, never a reason to propose a video as a test.
+
 Not yet: comparing a lesson with the account's regular posts since, to spot it stopping without a new test; showing
 lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
 
