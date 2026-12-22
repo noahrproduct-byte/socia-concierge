@@ -59,3 +59,16 @@ Round 1 fixes confirmed. New findings, not fixed (team rule: two failures go to 
 - Must fix: an "Also today" row offers a Member "Start filming" on a video not handed to them (`actionOf` skips the access check); the filming page's "All your footage at once" (upload all, match) is not gated on handed shots.
 - Medium: calendar-only and scheduled posts and `d.upcoming` no longer show on Home; last week's unposted plan videos (PlanRows), the plan focus line and "No longer showing" learnings render nowhere; a Claude-made post gets the same message three times and no review action when handed in; YourTasks buttons add more glowing primaries.
 - Low: greeting fallback grammar ("Today's post is didn't go out."); "SOCIA makes these" over posts the person still starts; focus lost after Move to shot; "Build your video at the top" shown when a Member can't build; onboarding links and Ask SOCIA's product facts still point to the old Home.
+
+## Review round 3 (2026-12-22): failed, fixed, waiting on Noah
+
+Noah asked to keep the new look and bring back the current Home's content ("New look, current content"), done in e3eef0e6. Sentinel round 3 confirmed the round-2 must-fix items fixed but failed the restored content:
+
+- [x] Greeting said "Today's post is with your team" for a solo owner's video with no shot list: counts now split the person's own videos from ones handed to someone else (`offersFootage`).
+- [x] A plan post published on another day showed twice: published plan posts are matched to the platform's list by `published_media_id`, not by day.
+- [x] A plan post's own Calendar draft (and a skipped post's entry) showed as a separate chip: Calendar posts with this week's `plan_id` stay on the plan chip.
+- [x] The old Home's Next up list and "Nothing is set to publish in the next 3 days" line were gone: back under This week's Details, and the plan line shows without a plan this week.
+- [x] Lows: focus after Move falls to the shot heading; glow on each page's one action and the anti-slop exception text matches; drafts never "go out"; "Your plan doesn't cover today" when the week has planned posts; public copy points the Today card to Goals; the key lists every mark; titles ending in ? or ! keep one mark.
+- [ ] Review round 4 (sentinel + qa): waits on Noah, this is the third failure.
+
+Fixes in 692539d4 (local, not pushed). tsc 0, eslint clean, 96 related tests pass, checked in /dev/dash-lab.
