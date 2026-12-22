@@ -5,6 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { monthKey } from "@/lib/aiSpend";
 import { planCredits } from "./config";
 import { bonusCredits } from "@/lib/referrals/core";
+import { TRIAL_CREDITS } from "@/lib/trial";
 import type { PlanId } from "@/lib/plans";
 
 /** What a spend paid for: a Clipper or AI Studio job, or one AI action (an Ask SOCIA answer, a rating...). */
@@ -28,13 +29,18 @@ const svcOrThrow = (): Svc => {
 const isMissing = (e: { message?: string; code?: string } | null | undefined) =>
   Boolean(e && (e.code === "42P01" || e.code === "PGRST202" || /does not exist|Could not find/i.test(e.message ?? "")));
 
-/** Who the credits are for: a plan, or an account's entitlements (its plan, invitations and the price it pays). */
-export type CreditPlan = PlanId | { plan: PlanId; invites?: number; priceCents?: number | null };
+/** Who the credits are for: a plan, or an account's entitlements (its plan, invitations, the price it pays and whether it is in a trial). */
+export type CreditPlan = PlanId | { plan: PlanId; invites?: number; priceCents?: number | null; trial?: boolean };
 
-/** This month's credits: the plan's for the price paid (lib/credits/config.ts), plus what counting invitations add (lib/referrals/core.ts). */
+/**
+ * This month's credits: the plan's for the price paid (lib/credits/config.ts), plus what counting invitations
+ * add (lib/referrals/core.ts). A free trial gets TRIAL_CREDITS until its first payment (lib/trial.ts); the
+ * grant then tops the month up to the plan's, since a bigger allowance adds the difference.
+ */
 export function monthlyCredits(who: CreditPlan, invites = 0): number {
-  const w = typeof who === "string" ? { plan: who, invites, priceCents: null } : who;
-  return planCredits(w.plan, w.priceCents) + bonusCredits(w.invites ?? invites);
+  const w = typeof who === "string" ? { plan: who, invites, priceCents: null, trial: false } : who;
+  const plan = planCredits(w.plan, w.priceCents);
+  return (w.trial ? Math.min(TRIAL_CREDITS, plan) : plan) + bonusCredits(w.invites ?? invites);
 }
 
 /**

@@ -15,9 +15,10 @@ import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving,
 import type { Recommendation } from "@/lib/planRecommend";
 import { LaunchKeep, LaunchWas } from "@/components/pricing/Launch";
 import SioSays from "@/components/sio/SioSays";
+import { TRIAL_CTA, trialOffered, trialTerms } from "@/lib/trial";
 
 type PlanCard = { id: PlanId; name: string; price: string; priceMonthly: number; tagline: string; credits: number; yearlyCredits: number | null; yearlyBuys: string | null; buys: string; competitors: number; workspaces: number };
-type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
+type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
 
 export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: React.RefObject<HTMLHeadingElement | null>; onFree: () => void; busy: boolean; notice?: string | null }) {
   const [d, setD] = useState<Data | null>(null);
@@ -87,6 +88,8 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
               const yearlyCard = interval === "year" && isPaidPlanId(p.id);
               const credits = yearlyCard && p.yearlyCredits != null ? p.yearlyCredits : p.credits;
               const buys = yearlyCard && p.yearlyBuys ? p.yearlyBuys : p.buys;
+              // The free trial (lib/trial.ts): the server adds it at checkout for a first subscription.
+              const trial = d.checkout && d.trial === p.id && trialOffered(p.id, interval);
               return (
                 <li key={p.id} className={rec ? "is-rec" : undefined}>
                   {rec && <span className="obp-badge">Recommended</span>}
@@ -106,11 +109,12 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
                       </span>
                     )}
                   </div>
+                  {trial && <p className="obp-line obp-trial">{trialTerms(p.price)}</p>}
                   <p className="obp-line">{credits.toLocaleString("en-US")} AI credits a month: {buys}.</p>
                   <p className="obp-line">{p.workspaces} {p.workspaces === 1 ? "brand" : "brands"}, {p.competitors} competitors per brand.</p>
                   {rec && <ul className="obp-why">{d.recommendation.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
                   <button type="button" className={`ob-btn ${rec ? "ob-btn-primary" : "ob-btn-ghost"}`} onClick={() => void choose(p.id)} disabled={disabled} aria-busy={going === p.id || undefined}>
-                    {going === p.id ? "Opening checkout…" : p.id === "free" ? (busy ? "Opening…" : "Start on Free") : `Choose ${p.name}${yearlyCard ? " yearly" : ""}`}
+                    {going === p.id ? "Opening checkout…" : p.id === "free" ? (busy ? "Opening…" : "Start on Free") : trial ? TRIAL_CTA : `Choose ${p.name}${yearlyCard ? " yearly" : ""}`}
                   </button>
                 </li>
               );

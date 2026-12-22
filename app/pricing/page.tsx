@@ -12,6 +12,8 @@ import { loadPlanCounts } from "@/lib/planCounts";
 import ComparisonTable from "@/components/pricing/ComparisonTable";
 import { LaunchOffer } from "@/components/pricing/Launch";
 import { launchOn } from "@/lib/launch";
+import { readBillingInfo } from "@/lib/billing";
+import { trialEligible, TRIAL_DAYS } from "@/lib/trial";
 import "@/components/home/home.css";
 import "./pricing.css";
 import { marketingFonts } from "@/components/home/fonts";
@@ -28,17 +30,19 @@ export const metadata = {
   description: "Four SOCIA plans, from a free account audit to multi-brand workspaces. What each plan includes and what is limited by plan.",
 };
 
-async function readVisitor(): Promise<{ signedIn: boolean; plan: PlanId | null }> {
+async function readVisitor(): Promise<{ signedIn: boolean; plan: PlanId | null; trial: boolean }> {
   try {
     const supabase = await createClient();
     const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return { signedIn: false, plan: null };
-    const ent = await getEntitlements(supabase, user.id);
+    // Signed out: a new account's first subscription gets the trial.
+    if (!user) return { signedIn: false, plan: null, trial: true };
+    const [ent, billing] = await Promise.all([getEntitlements(supabase, user.id), readBillingInfo(supabase, user.id)]);
     recordEvent(supabase, user.id, "pricing_viewed", { plan: ent.plan });
-    return { signedIn: true, plan: ent.plan };
+    // The profile's history decides what the card offers; checkout asks Stripe as well (lib/trial.ts).
+    return { signedIn: true, plan: ent.plan, trial: trialEligible(billing) };
   } catch {
     // Missing env or an auth hiccup must not take the public page down.
-    return { signedIn: false, plan: null };
+    return { signedIn: false, plan: null, trial: true };
   }
 }
 
@@ -47,7 +51,7 @@ const PAID = SALE_ORDER.filter(isPaidPlanId);
 const yearlyOnSale = () => YEARLY_ON_SALE && PAID.every((p) => priceIdFor(p, "year"));
 
 export default async function PricingPage({ searchParams }: { searchParams: Promise<{ plan?: string; billing?: string; interval?: string }> }) {
-  const [{ signedIn, plan }, { plan: wanted, billing, interval: askedInterval }, counts] = await Promise.all([readVisitor(), searchParams, loadPlanCounts()]);
+  const [{ signedIn, plan, trial }, { plan: wanted, billing, interval: askedInterval }, counts] = await Promise.all([readVisitor(), searchParams, loadPlanCounts()]);
   const yearly = yearlyOnSale();
   // The yearly prices open first when they are on sale; ?interval=month opens the monthly ones.
   const start = yearly && askedInterval !== "month" ? "year" : "month";
@@ -76,6 +80,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           )}
           {checkout && (
             <p className="pr-fine">
+              {trial && <>Growth billed monthly starts with a {TRIAL_DAYS}-day free trial on your first subscription. A card is needed and nothing is charged until the trial ends.{" "}</>}
               {!launchOn() && <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>}
               Prices in USD before tax. Payments are handled by Stripe and sold through Link, which adds sales tax at checkout where it applies; charges show as LINK.COM* on your statement.
             </p>
@@ -91,11 +96,11 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
             <BillingSwitch
               plans={PAID}
               start={start}
-              monthly={<PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={start === "month" ? highlight : null} interval="month" yearly counts={counts} />}
-              yearly={<PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={start === "year" ? highlight : null} interval="year" counts={counts} />}
+              monthly={<PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={start === "month" ? highlight : null} interval="month" yearly counts={counts} trial={trial} />}
+              yearly={<PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={start === "year" ? highlight : null} interval="year" counts={counts} trial={trial} />}
             />
           ) : (
-            <PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={highlight} counts={counts} />
+            <PricingCards currentPlan={plan} signedIn={signedIn} checkout={checkout} highlight={highlight} counts={counts} trial={trial} />
           )}
         </section>
 

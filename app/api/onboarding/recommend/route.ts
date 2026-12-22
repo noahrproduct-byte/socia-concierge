@@ -13,6 +13,8 @@ import { priceIdFor } from "@/lib/stripe";
 import { YEARLY_ON_SALE, YEARLY_PER_MONTH, isPaidPlanId } from "@/lib/yearly";
 import { recommendPlan } from "@/lib/planRecommend";
 import type { GrowthProfile } from "@/lib/growth";
+import { readBillingInfo } from "@/lib/billing";
+import { TRIAL_PLAN, trialEligible } from "@/lib/trial";
 
 export const runtime = "nodejs";
 
@@ -23,19 +25,22 @@ const ASSUMED_POSTS = 3;
 // brand's strategy (lib/planRecommend.ts), with the reasons. Everything is
 // read from the saved strategy, the tracked competitors, the connected
 // accounts and the plans' own numbers.
-//   GET -> { currentPlan, checkout, yearly, assumed, recommendation, plans: [...] }
+//   GET -> { currentPlan, checkout, yearly, trial, assumed, recommendation, plans: [...] }
+// trial: the plan this person can start a free trial of (lib/trial.ts), by their own billing history; null when none.
 // yearly: yearly plans are on sale (lib/yearly.ts YEARLY_ON_SALE) and all four yearly prices are set, as on the pricing page.
 export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
   const ctx = await resolveContext(supabase, user.id);
-  const [ent, strategy, accounts, profile, cwid] = await Promise.all([
+  const [ent, strategy, accounts, profile, cwid, billing] = await Promise.all([
     getEntitlements(supabase, ctx.ownerId),
     readStrategy(ctx).catch(() => null),
     listConnectedAccounts(ctx.client, ctx.ownerId).catch(() => []),
     getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx)).catch(() => null),
     competitorScopeId(ctx.client, ctx.workspace?.id).catch(() => null),
+    // The person's own billing (checkout is theirs, whichever brand is open).
+    readBillingInfo(supabase, user.id).catch(() => null),
   ]);
   const tracked = await listTracked(ctx.client, ctx.ownerId, "handle", { workspaceId: cwid }).catch(() => []);
   const platforms = Object.values(activeByPlatform(accounts)).filter((n) => n > 0).length;
@@ -51,6 +56,7 @@ export async function GET() {
     currentPlan: ent.plan,
     checkout: checkoutAvailable(),
     yearly: YEARLY_ON_SALE && SALE_ORDER.filter(isPaidPlanId).every((id) => priceIdFor(id, "year")),
+    trial: billing && trialEligible(billing) ? TRIAL_PLAN : null,
     assumed: strategy ? null : ASSUMED_POSTS,
     recommendation,
     plans: SALE_ORDER.map((id) => {

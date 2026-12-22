@@ -18,7 +18,7 @@ export default function SpendView({ s }: { s: SpendSummary }) {
       <KpiStrip cols={4}>
         <KpiCell label="AI cost so far this month" value={total == null ? null : usd(total)} reason="A cost table couldn't be read." />
         <KpiCell label="Month at this pace" value={forecast == null ? null : usd(forecast)} reason="A cost table couldn't be read." note="This month so far, spread over the whole month" />
-        <KpiCell label="Paid subscriptions a month" value={s.revenue ? usd(s.revenue.monthly) : null} reason="Subscriptions couldn't be read." note={s.revenue ? `${s.revenue.subscriptions} live, ${usd(s.revenue.afterFees)} after payment fees` : undefined} />
+        <KpiCell label="Paid subscriptions a month" value={s.revenue ? usd(s.revenue.monthly) : null} reason="Subscriptions couldn't be read." note={s.revenue ? `${s.revenue.subscriptions} live, ${usd(s.revenue.afterFees)} after payment fees${s.revenue.trials ? `. ${s.revenue.trials} in a free trial, not counted` : ""}` : undefined} />
         <KpiCell label="AI cost against revenue" value={s.costShare == null ? null : `${Math.round(s.costShare * 100)}%`} reason={s.revenue && s.revenue.afterFees <= 0 ? "No paid subscriptions yet." : "A cost or revenue figure couldn't be read."} note="Month at this pace, against revenue after fees" />
       </KpiStrip>
 
