@@ -88,6 +88,16 @@ export function lessonsEvidence(lessons: Lesson[], keep = LESSONS_KEPT): string 
   return lessons.slice(0, keep).map((l) => `- [${l.id}, ended ${day(l.at)}] ${l.line}${l.recheck ? ` Worth testing again: ${why(l)}. Don't rely on it until a new experiment checks it.` : ""} Next: ${lessonAction(l)}`).join("\n");
 }
 
+/** How many lessons Autopilot's discovery reads: its prompt is about the footage, so only the newest few. */
+export const AUTOPILOT_LESSONS = 4;
+
+/** The newest lessons as one line for Autopilot's discovery (lib/autopilot/discover.ts `learned`), or null when there are none. */
+export function lessonsForAutopilot(lessons: Lesson[] | null): string | null {
+  if (!lessons?.length) return null;
+  const lines = lessons.slice(0, AUTOPILOT_LESSONS).map((l) => `${l.line}${l.recheck ? ` (may no longer hold: ${why(l)})` : ""} Next: ${lessonAction(l)}`);
+  return `Finished experiments on this account (leads from small tests, not proof; never propose a video as a test of one): ${lines.join(" ")}`;
+}
+
 /** One finding per lesson, kept while the record lasts. The verdict and the recheck mark are in the fingerprint. */
 export function lessonInsights(lessons: Lesson[], now: Date): InsightDraft[] {
   return lessons.map((l) => ({

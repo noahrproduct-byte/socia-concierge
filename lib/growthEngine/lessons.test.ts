@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lessonsFrom, lessonsEvidence, lessonInsights, lessonAction, RECHECK_AFTER_DAYS, LESSONS_KEPT, type LessonRow } from "./lessons";
+import { lessonsFrom, lessonsEvidence, lessonInsights, lessonAction, lessonsForAutopilot, AUTOPILOT_LESSONS, RECHECK_AFTER_DAYS, LESSONS_KEPT, type LessonRow } from "./lessons";
 import { loadLessons } from "./store";
 import { cleanDraft } from "../intel/insight";
 
@@ -70,6 +70,19 @@ describe("what finished experiments taught (stage 6)", () => {
     expect(drafts.map((d) => d.fingerprint)).toEqual(["lesson:e1abc:supported", "lesson:e9old:supported:recheck"]);
     expect(drafts.every((d) => cleanDraft(d) !== null)).toBe(true);
     expect(drafts[1].title).toMatch(/^Worth testing again: /);
+  });
+});
+
+describe("lessons for Autopilot's discovery", () => {
+  it("gives the newest few in one line, says they aren't proof, and nothing when there are none or the read failed", () => {
+    const rows = Array.from({ length: AUTOPILOT_LESSONS + 2 }, (_, i) => row({ experiment_id: `e${i}aaa`, hypothesis: `Idea ${i}.`, closed_at: ago(i + 1) }));
+    const line = lessonsForAutopilot(lessonsFrom(rows, new Set(), NOW))!;
+    expect(line).toMatch(/^Finished experiments on this account \(leads from small tests, not proof; never propose a video as a test of one\): /);
+    expect(line).toContain("Idea 0");
+    expect(line).not.toContain(`Idea ${AUTOPILOT_LESSONS}`);
+    expect(lessonsForAutopilot(lessonsFrom([row({ closed_at: ago(200) })], new Set(), NOW))).toContain("(may no longer hold: it ended over");
+    expect(lessonsForAutopilot([])).toBeNull();
+    expect(lessonsForAutopilot(null)).toBeNull();
   });
 });
 

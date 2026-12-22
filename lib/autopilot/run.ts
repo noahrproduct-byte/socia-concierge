@@ -5,6 +5,8 @@
 //      analysis, deletions, preferences and results): one discovery pass each, at most once per DEBOUNCE_MS;
 //   3. (lib/autopilot/create.ts) at most one automatic video per run, for brands on Auto create.
 // Every brand is locked while it is worked on, so two runs never process it together.
+import { loadLessons } from "../growthEngine/store";
+import { lessonsForAutopilot } from "../growthEngine/lessons";
 import { managerLines } from "../manager/memory";
 import { getEntitlements, canUseFeature } from "@/lib/entitlements";
 import { aiBudgetDenied } from "@/lib/aiSpend";
@@ -85,6 +87,8 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
   const plan = await latestPlan(svc, b.ownerId, b.wsId).catch(() => null);
   const made = existing.filter((o) => o.status === "created" || o.status === "creating");
   const learning = await readLearning(svc, b.ownerId, b.wsId, existing).catch(() => null);
+  // What finished experiments taught (growth engine stage 6); none when it can't be read.
+  const lessons = lessonsForAutopilot(await loadLessons(svc, b.ownerId, b.wsId, acct?.brand?.strategy ?? null, now, svc).catch(() => null));
 
   // Every paid call of the pass is recorded under its own reference in the cost ledger (lib/autopilot/cost.ts).
   let result: Awaited<ReturnType<typeof discover>>;
@@ -98,7 +102,7 @@ export async function discoverBrand(svc: Supa, b: Brand, now = new Date(), sourc
     preferences: { contentTypes: b.settings.contentTypes, platforms: b.settings.platforms, reuse: b.settings.reuse },
     business: { niche: acct?.niche ?? null, goals: acct?.goals ?? null },
     told: managerLines(acct?.brand?.manager),
-    learned: learning ? learnedLines(learning) : [],
+    learned: [...(learning ? learnedLines(learning) : []), ...(lessons ? [lessons] : [])],
   }, b.ownerId));
   } catch (e) {
     if (!(e instanceof DiscoveryCutOff)) throw e;
