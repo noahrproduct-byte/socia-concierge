@@ -1,0 +1,104 @@
+/**
+ * Home's This week, beyond the plan's own posts: the Calendar's posts and what went out on Instagram, each real post
+ * shown once, and what the Calendar sends out next. Pure; lib/dashboardLoad.ts runs it on the server.
+ *
+ * A post can be linked to its plan post in four ways, and each one keeps it off the week as a separate post:
+ *  1. the plan post's own Calendar entry and the post the editor saved its video as (ContentItem.postIds,
+ *     lib/todayContent.ts statusFactsFor);
+ *  2. a Calendar post published to Instagram carries the platform's post id (scheduled_posts.published_media_id);
+ *  3. the person's "Already posted" mark carries the platform's post id when it was picked from the account
+ *     (lib/planPosted.ts mediaId);
+ *  4. an "Already posted" mark without an id (a pasted link, or none) stands for one Instagram post that day.
+ * A skipped plan post keeps only its drafts: a Calendar post of it that is scheduled or went out anyway is shown.
+ */
+import type { ContentItem } from "./todayContent";
+
+export type WeekCalRow = { id: string; at: string; status: string; title: string; mediaId: string | null };
+export type WeekTimed = { id: string; t: string; format: string };
+export type WeekExtraStatus = "posted" | "scheduled" | "publishing" | "draft" | "failed";
+export type WeekExtra = { key: string; date: string; title: string; status: WeekExtraStatus; href: string };
+export type HomeWeek = {
+  /** Posts this week that no plan post stands for, by day. */
+  extras: WeekExtra[];
+  /** The Calendar's next scheduled post in the coming three days (drafts never go out), or null. */
+  soon: { at: string; title: string } | null;
+};
+export type WeekChip = Pick<ContentItem, "status" | "date" | "postIds" | "posted">;
+
+const DAY = 86_400_000;
+const CAL_STATUS: Record<string, WeekExtraStatus | undefined> = { published: "posted", scheduled: "scheduled", publishing: "publishing", draft: "draft", failed: "failed" };
+
+/** The YYYY-MM-DD a moment falls on in a time zone. */
+export function dayIn(at: string, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+  } catch {
+    return at.slice(0, 10);
+  }
+}
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+
+export function homeWeek(input: {
+  weekStart: string | null;
+  timeZone: string;
+  now: Date;
+  chips: WeekChip[];
+  /** Every Calendar post read for Home (not cancelled), not cut to a few. */
+  calendar: WeekCalRow[];
+  /** Instagram's own list of posts (DashboardData.timed). */
+  timed: WeekTimed[];
+}): HomeWeek {
+  const { weekStart, timeZone, now, chips, calendar, timed } = input;
+  const live = calendar.filter((r) => r.status !== "cancelled");
+  const soonRow = live
+    .filter((r) => (r.status === "scheduled" || r.status === "publishing") && Date.parse(r.at) >= now.getTime() && Date.parse(r.at) - now.getTime() < 3 * DAY)
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
+  const soon = soonRow ? { at: soonRow.at, title: soonRow.title } : null;
+  if (!weekStart) return { extras: [], soon };
+
+  const end = addDays(weekStart, 7);
+  const inWeek = (date: string) => date >= weekStart && date < end;
+  const byId = new Map(live.map((r) => [r.id, r]));
+  const covered = new Set<string>();
+  const hiddenMedia = new Set<string>();
+  const unmatchedDays: string[] = [];
+
+  for (const chip of chips) {
+    const rows = (chip.postIds ?? []).map((id) => byId.get(id)).filter((r): r is WeekCalRow => Boolean(r));
+    if (chip.status === "skipped") {
+      for (const r of rows) if (r.status === "draft" || r.status === "failed") covered.add(r.id);
+      continue;
+    }
+    for (const r of rows) {
+      covered.add(r.id);
+      if (r.status === "published" && r.mediaId) hiddenMedia.add(r.mediaId);
+    }
+    if (chip.status !== "published" || !chip.posted) continue;
+    if (chip.posted.mediaId) hiddenMedia.add(chip.posted.mediaId);
+    else if (!rows.some((r) => r.status === "published") && (!chip.posted.platform || chip.posted.platform === "instagram")) {
+      unmatchedDays.push(chip.posted.at ? dayIn(chip.posted.at, timeZone) : chip.date);
+    }
+  }
+
+  const extras: WeekExtra[] = [];
+  const posted = timed
+    .map((p) => ({ p, date: dayIn(p.t, timeZone) }))
+    .filter(({ p, date }) => inWeek(date) && !hiddenMedia.has(p.id))
+    .sort((a, b) => Date.parse(a.p.t) - Date.parse(b.p.t));
+  for (const day of unmatchedDays) {
+    const k = posted.findIndex((x) => x.date === day);
+    if (k >= 0) posted.splice(k, 1);
+  }
+  for (const { p, date } of posted) extras.push({ key: `p:${p.id}`, date, title: p.format || "Post", status: "posted", href: "/analytics#content" });
+
+  const timedIds = new Set(timed.map((p) => p.id));
+  for (const r of live) {
+    const status = CAL_STATUS[r.status];
+    const date = dayIn(r.at, timeZone);
+    if (!status || covered.has(r.id) || !inWeek(date)) continue;
+    // Instagram's own list already has it; a post that went out anywhere else (no Instagram id) shows from here.
+    if (r.status === "published" && r.mediaId && timedIds.has(r.mediaId)) continue;
+    extras.push({ key: `c:${r.id}`, date, title: r.title, status, href: "/plan/calendar" });
+  }
+  return { extras, soon };
+}

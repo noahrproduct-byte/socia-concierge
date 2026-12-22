@@ -75,7 +75,7 @@ describe("design budget: system stylesheets", () => {
     expect((headbar.match(/backdrop-filter/g) ?? []).length, "the headbar's one allowed blur").toBeLessThanOrEqual(1);
     expect(all.match(/drop-shadow\(/g) ?? [], "glow filters").toEqual([]);
     const shadows = (system.match(/box-shadow:\s*[^;]+;/g) ?? []).filter((d) => /rgba\(var\(--accent-rgb\)|--hm-glow/.test(d));
-    // One recorded exception (anti-slop standard, section 18.1): the soft glow on Home's one primary button.
+    // One recorded exception (anti-slop standard, section 18.1): the soft glow on each page's one action (Home's Today video, the filming page's Build my video).
     expect(shadows, "coloured glow shadows").toEqual(["box-shadow: var(--hm-glow);"]);
     expect((tokens.match(/--hm-glow:/g) ?? []).length, "the glow is declared once").toBe(1);
     // The other half of that exception: weight 700 is declared once, inside .s-hm, and used only by Home and the

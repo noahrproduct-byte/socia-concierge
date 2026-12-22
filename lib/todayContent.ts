@@ -46,6 +46,12 @@ export type ContentItem = {
   shots: { ready: number; total: number } | null;
   /** The Calendar post this status was read from (draft, scheduled or published), when there is one. */
   postId: string | null;
+  /** Every Calendar post that is this plan post: its own entry and the post the editor saved its video as
+   *  (lib/homeWeek.ts keeps them off the week as separate posts). */
+  postIds?: string[];
+  /** The person's "Already posted" mark (lib/planPosted.ts), when there is one: the platform's post id when it was
+   *  picked from the account's posts, and when it went out. */
+  posted?: { mediaId: string | null; at: string | null; platform: string | null } | null;
   scheduledAt: string | null;
   /** Today's posts only: what the Today card shows and films (its shots, footage, and the post's own observed evidence). */
   detail?: {
@@ -268,6 +274,8 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
       next: nextAction(r, { now, timeZone: tz, canApprove, format: item.format }),
       shots: r.shots,
       postId: r.post ? shown?.id ?? null : null,
+      postIds: [cal?.id, saved?.id].filter((x): x is string => Boolean(x)),
+      posted: item.posted ? { mediaId: item.posted.mediaId ?? null, at: item.posted.publishedAt ?? item.posted.at ?? null, platform: item.posted.platform ?? null } : null,
       scheduledAt: r.post?.scheduledAt ?? null,
       ...(date === today ? { detail: {
         beats: item.beats ?? [],

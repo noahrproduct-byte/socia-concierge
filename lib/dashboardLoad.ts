@@ -54,6 +54,7 @@ import { postsUsingFinding } from "@/lib/intel/findingUse";
 import { listGoals } from "@/lib/growthStore";
 import { currentFor } from "@/lib/briefing";
 import { engagementRateOf } from "@/lib/engagement";
+import { homeWeek } from "@/lib/homeWeek";
 import { goalPostsPerWeek } from "@/lib/metrics";
 import { GOAL_PLATFORM_NAME, formatGoalValue, goalMetric, goalProgress, type GoalPlatform } from "@/lib/growth";
 
@@ -392,6 +393,17 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   }));
 
   const todayPlan = await todayP;
+  const timed = media.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m), cover: coverOf(m.thumbnail_url ?? m.media_url, m.media_type === "VIDEO" && !m.thumbnail_url) }));
+  // This week's Calendar and Instagram posts beside the plan's, each once, and what goes out next (lib/homeWeek.ts),
+  // from every Calendar post read above rather than the few the Next up list keeps.
+  const week = homeWeek({
+    weekStart: todayPlan?.weekStart ?? null,
+    timeZone: todayPlan?.timeZone ?? "UTC",
+    now,
+    chips: todayPlan?.week ?? [],
+    calendar: scheduled.map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption), mediaId: p.published_media_id })),
+    timed,
+  });
   const d: DashboardData = {
     rangeLabel, maxDays, updatedAt,
     live,
@@ -402,7 +414,8 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     summaries: [igSummary, fbSummary, ytSummary, ttSummary],
     insights, top, posts, baseline, medianViews,
     focus, upcoming, goals, trackers,
-    timed: media.filter((m) => m.timestamp).map((m) => ({ id: m.id ?? m.timestamp!, t: m.timestamp!, e: interactionsTotal(m), format: formatOf(m), cover: coverOf(m.thumbnail_url ?? m.media_url, m.media_type === "VIDEO" && !m.thumbnail_url) })),
+    timed,
+    homeWeek: week,
     today,
     repurpose,
     reposts,

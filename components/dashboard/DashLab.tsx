@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import Dashboard, { type DashboardData } from "./Dashboard";
 import type { PostCard, Series, SeriesPoint } from "@/lib/overview";
+import { homeWeek } from "@/lib/homeWeek";
 
 const DAY = 86400000;
 const now = Date.now();
@@ -49,6 +50,19 @@ Object.assign(TODAY, {
   week: [...TODAY.todayItems, ALSO, ...TODAY.upcoming].filter((it) => it.date < new Date(Date.parse(`${MONDAY}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10)),
 });
 
+// Made-up Calendar posts no plan post stands for, on Sunday: they join the week's days.
+const SUNDAY = day(6 - ((new Date(`${day(0)}T00:00:00Z`).getUTCDay() + 6) % 7));
+const LAB_CAL = [
+  { id: "lab-c1", at: `${SUNDAY}T17:00:00Z`, status: "scheduled", title: "Holiday hours", mediaId: null },
+  { id: "lab-c2", at: `${SUNDAY}T19:00:00Z`, status: "draft", title: "New year menu teaser", mediaId: null },
+];
+// A scheduled plan post has its own Calendar entry, as on the real Calendar (lib/todayContent.ts postIds).
+for (const it of (TODAY as unknown as { week: { id: string | null; date: string; status: string; title: string; postIds?: string[] }[] }).week) {
+  if (it.status !== "scheduled") continue;
+  it.postIds = [`cal-${it.id}`];
+  LAB_CAL.push({ id: `cal-${it.id}`, at: `${it.date}T17:00:00Z`, status: "scheduled", title: it.title, mediaId: null });
+}
+
 const d = {
   rangeLabel: "Last 30 days", live: true, handle: "socia.appmedia", justConnected: false, connectHref: "/settings#accounts",
   kpis: [kpi("views", "Views", "84.2K", 84200, "+18% vs. previous", true), kpi("reach", "Reach", "61.0K", 61000, "+9% vs. previous", true), kpi("engagement_rate", "Engagement rate", "6.1%", 6.1, "-0.4 pts", false), kpi("followers", "Followers", "3,412", 3412, "+212", true)],
@@ -62,7 +76,7 @@ const d = {
   // The old Home's plan line, and Calendar posts no plan post stands for (made up): they join the week's days.
   focus: { planId: "lab-plan", headline: "Show the kitchen more: your behind-the-scenes Reels beat everything else.", createdAt: iso(1), outcomeLine: "1 of 6 posted · best: Monday at 2.1x your median",
     tiles: [{ icon: "video", label: "Format", title: "More kitchen Reels.", detail: "They got 2.1x your usual views." }, { icon: "users", label: "People", title: "Put the team on camera.", detail: "Faces got more comments." }] },
-  upcoming: [{ id: "lab-c1", at: new Date(Date.now() + 26 * 3600000).toISOString(), title: "Holiday hours", status: "scheduled", format: "Post", thumb: null, platform: "instagram" }],
+  upcoming: [{ id: "lab-c1", at: LAB_CAL[0].at, title: "Holiday hours", status: "scheduled", format: "Post", thumb: null, platform: "instagram" }],
   goals: [], trackers: [], timed: [], today: { locked: { planName: "Growth", href: "/pricing" } }, repurpose: [],
   // Today (lib/todayContent.ts) on made-up posts: one to film today, then the coming days in each status. ?today=none
   // shows the no-plan state. The upload shots are the real GuidedShots; saving needs a signed-in plan, so it fails here.
@@ -71,7 +85,9 @@ const d = {
     { id: "lab-l1", title: "Behind-the-scenes Reels get more views", observation: "", at: iso(2), metrics: [{ label: "Behind the scenes", value: 10800, unit: "count", basis: "" }, { label: "Your other Reels", value: 5150, unit: "count", basis: "" }], action: null, usedFor: [{ title: "Show how your dough is made", day: "Monday" }] },
     { id: "lab-l2", title: "Videos with an ask get more comments", observation: "", at: iso(5), metrics: [{ label: "more comments", value: 1.8, unit: "multiple", basis: "" }], action: null, usedFor: [] },
   ],
-  firstName: "Umar", lastPost: { platform: "Instagram", at: iso(0.5) }, competitors: { tracked: 0, rows: [], you: { engagement: null, followers: 3412 } }, calendar: [{ id: "lab-c1", at: `${day(6 - ((new Date(`${day(0)}T00:00:00Z`).getUTCDay() + 6) % 7))}T17:00:00Z`, status: "scheduled", mediaType: "IMAGE", title: "Holiday hours" }, { id: "lab-c2", at: `${day(6 - ((new Date(`${day(0)}T00:00:00Z`).getUTCDay() + 6) % 7))}T19:00:00Z`, status: "draft", mediaType: "REELS", title: "New year menu teaser" }], planWeek: null, tasks: [],
+  firstName: "Umar", lastPost: { platform: "Instagram", at: iso(0.5) }, competitors: { tracked: 0, rows: [], you: { engagement: null, followers: 3412 } }, calendar: LAB_CAL.map((c) => ({ ...c, mediaType: c.status === "draft" ? "REELS" : "IMAGE" })),
+  // The same server step the real Home runs (lib/homeWeek.ts), on the made-up Calendar.
+  homeWeek: homeWeek({ weekStart: MONDAY, timeZone: "UTC", now: new Date(), chips: (TODAY as unknown as { week: never }).week, calendar: LAB_CAL, timed: [] }), planWeek: null, tasks: [],
   intel: {
     briefing: { lines: [], missing: [] }, works: [], angles: [], nicheToTry: [], nicheRead: null, nicheOn: false, themes: [], postsRead: 8,
     actions: [
