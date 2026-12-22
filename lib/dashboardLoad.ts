@@ -212,7 +212,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   // is cut in the browser, in their time zone), with their titles.
   const calendar: CalendarItem[] = scheduled
     .filter((p) => Math.abs(new Date(p.scheduled_at).getTime() - now.getTime()) <= 9 * DAY_MS)
-    .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, mediaType: p.media_type, title: displayTitle(p.caption) === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption), mediaUrl: p.media_url }));
+    .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, mediaType: p.media_type, title: displayTitle(p.caption) === "(no caption)" ? labels?.get(p.id) ?? "Untitled post" : displayTitle(p.caption), mediaUrl: p.media_url, planId: p.plan_id, mediaId: p.published_media_id }));
   const planRow = plansRes.data?.[0] as { id: string; data: Deliverable; created_at: string } | undefined;
   const latestPlan = planRow ? { id: planRow.id, data: planRow.data, created_at: planRow.created_at } : null;
 

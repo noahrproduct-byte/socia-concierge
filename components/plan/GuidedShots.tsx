@@ -177,7 +177,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
     if (ok) {
       setMoved(`Moved ${name} to shot ${to + 1}.`);
       // The take's row is gone from this shot: focus goes to the takes list, where the status line says where it went.
-      requestAnimationFrame(() => takesRef.current?.focus());
+      // The takes list goes away when its last take moves; the shot's own heading takes focus then.
+      requestAnimationFrame(() => (takesRef.current ?? document.getElementById("s-film-shot"))?.focus());
     }
   };
   const setTakes = (k: number, takesNext: ShotTakes | null, label: string) =>

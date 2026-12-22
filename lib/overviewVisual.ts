@@ -24,7 +24,9 @@ export type WeekDay = {
 };
 
 /** A calendar post as the strip needs it (lib/scheduling ScheduledPost, trimmed for the browser). */
-export type CalendarItem = { id: string; at: string; status: PostStatus; mediaType: "REELS" | "IMAGE" | string; title: string; mediaUrl?: string | null };
+export type CalendarItem = { id: string; at: string; status: PostStatus; mediaType: "REELS" | "IMAGE" | string; title: string; mediaUrl?: string | null;
+  /** The plan the post came from, and the platform post it became once published (scheduled_posts plan_id, published_media_id). */
+  planId?: string | null; mediaId?: string | null };
 /** A line of the latest Content Plan's week (lib/schema Deliverable.weeklyPlan, trimmed). */
 export type PlanDayItem = { day: string; format: string; title: string };
 

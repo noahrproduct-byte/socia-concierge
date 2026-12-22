@@ -62,8 +62,10 @@
   padding-inline: var(--sp-5);
   font-size: var(--fs-body);
 }
-/* The one primary action on the screen: SOCIA blue with a soft glow (recorded exception, anti-slop standard 18.1). */
-.s-hm-today .s-hm-actions .s-btn--primary {
+/* The one action each page is for, SOCIA blue with a soft glow (recorded exception, anti-slop standard 18.1): Today's
+   video on Home, Build my video on the filming page. Other primary buttons on these pages don't glow. */
+.s-hm-today .s-hm-actions .s-btn--primary,
+.s-film-build .s-btn--primary {
   box-shadow: var(--hm-glow);
 }
 .s-hm .s-btn--secondary {

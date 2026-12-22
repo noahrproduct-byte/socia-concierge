@@ -151,10 +151,23 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { m
 const dateIn = (at: string, tz: string | null | undefined) => {
   try { return new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at)); } catch { return at.slice(0, 10); }
 };
+/** "Today", "Tomorrow" or "Dec 23", by the viewer's clock (as the old Home said it). */
+function dayLabel(when: Date, clock: Date) {
+  const tomorrow = new Date(clock.getTime() + 86400000);
+  if (when.toDateString() === clock.toDateString()) return "Today";
+  if (when.toDateString() === tomorrow.toDateString()) return "Tomorrow";
+  return when.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+function agoDays(iso: string, clock: Date): string {
+  const days = Math.floor((new Date(clock.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+}
+const endSentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for review", sched: "Scheduled", draft: "Draft", done: "Posted", fail: "Didn't go out" };
 /** Today's one post, when nothing about it is the person's to do now. */
 const STATUS_SENTENCE: Record<ContentStatus, string> = {
-  needs_footage: "Today's post is with your team.",
-  ready_to_create: "Today's post is with your team.",
+  needs_footage: "Today's post still needs making.",
+  ready_to_create: "Today's post still needs making.",
   in_creation: "Today's post is being made.",
   ready_for_approval: "Today's post is ready for review.",
   scheduled: "Today's post is scheduled.",
@@ -288,27 +301,35 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   // Who makes each of today's posts that still needs making: the person films or builds it, SOCIA animates it, or
   // their own Claude makes it (lib/contentStatus.ts kinds). Posts already made or scheduled count in none.
   const toMake = live.filter((it) => it.status === "needs_footage" || it.status === "ready_to_create");
-  const filmN = toMake.filter((it) => toFilm(it, beatsOf(it).length, d.todayAccess)).length;
+  // A filmed video is the person's when the plan is open to them or it was handed to them (lib/planPermissions.ts);
+  // one with no shot list yet is still theirs to film, from the Planner.
+  const isMine = (it: ContentItem) => offersFootage(d.todayAccess ? d.todayAccess[it.planId] ?? { open: false, mine: [], others: [] } : null, it.id ?? undefined);
+  const filmable = (it: ContentItem) => it.kind === "film" && !isPhotoPost(it.format);
+  const filmN = toMake.filter((it) => filmable(it) && isMine(it)).length;
+  const teamN = toMake.filter((it) => filmable(it) && !isMine(it)).length;
   const buildN = toMake.filter((it) => it.kind === "film" && isPhotoPost(it.format)).length;
   const sociaN = toMake.filter((it) => it.kind === "animated").length;
   const claudeN = toMake.filter((it) => it.kind === "claude").length;
   // The Calendar's next post in the coming three days, as the old Home said it (d.upcoming, lib/overview.ts).
   const nextOut = (() => {
     if (!clock) return null;
-    const soon = d.upcoming.find((u) => { const at = new Date(u.at).getTime(); return at >= clock.getTime() && at - clock.getTime() < 3 * 86400000; });
+    const soon = d.upcoming.find((u) => { const at = new Date(u.at).getTime(); return (u.status === "scheduled" || u.status === "publishing") && at >= clock.getTime() && at - clock.getTime() < 3 * 86400000; });
     if (!soon) return null;
     const when = new Date(soon.at);
     const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
     const day = sameDay(when, clock) ? "today" : sameDay(when, new Date(clock.getTime() + 86400000)) ? "tomorrow" : `on ${when.toLocaleDateString("en-US", { weekday: "long" })}`;
-    return `Your next post goes out ${day} at ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}: ${soon.title}.`;
+    return `Your next post goes out ${day} at ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}: ${endSentence(soon.title)}`;
   })();
   const summary = (() => {
     if (!t || nothingConnected) return null;
-    if (!t.hasPlan && !t.todayItems.length) return nextOut ? `No plan for this week yet. ${nextOut}` : "No plan for this week yet.";
+    if (!t.hasPlan && !t.todayItems.length) {
+      const head = t.week.length ? "Your plan doesn't cover today." : "No plan for this week yet.";
+      return nextOut ? `${head} ${nextOut}` : head;
+    }
     if (!live.length) {
       if (t.todayItems.length) return t.todayItems.length === 1 ? "You skipped today's post." : "You skipped today's posts.";
       const soon = t.upcoming[0];
-      return soon ? `Nothing planned for today. Next up on ${weekday(soon.date, "long")}: ${soon.title}.` : nextOut ? `Nothing planned for today. ${nextOut}` : "Nothing planned for today.";
+      return soon ? `Nothing planned for today. Next up on ${weekday(soon.date, "long")}: ${endSentence(soon.title)}` : nextOut ? `Nothing planned for today. ${nextOut}` : "Nothing planned for today.";
     }
     const yours = filmN + buildN;
     const lines = [
@@ -316,9 +337,10 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       buildN > 0 && `${count(buildN)} ${buildN === 1 ? "post" : "posts"} to build${filmN ? "" : " today"}.`,
       sociaN > 0 && (yours ? `SOCIA makes ${sociaN === 1 ? "the other one" : `the other ${count(sociaN).toLowerCase()}`} for you.` : `SOCIA makes ${sociaN === 1 ? "today's post" : `today's ${count(sociaN).toLowerCase()} posts`} for you.`),
       claudeN > 0 && `Your Claude makes ${claudeN === 1 ? "one" : count(claudeN).toLowerCase()}.`,
+      teamN > 0 && `${count(teamN)} ${teamN === 1 ? "video is" : "videos are"} with your team.`,
     ].filter(Boolean);
     if (lines.length) return lines.join(" ");
-    return live.length === 1 ? STATUS_SENTENCE[live[0].status] : "Today's posts are on their way.";
+    return live.length === 1 ? STATUS_SENTENCE[live[0].status] : "Nothing left for you to make today.";
   })();
   const mainBeats = main ? beatsOf(main) : [];
   const mainFilm = main ? toFilm(main, mainBeats.length, d.todayAccess) : false;
@@ -361,37 +383,42 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const needFootage = week.filter((it) => it.status === "needs_footage").length;
   // The Calendar's posts this week that no plan post stands for, and what went out from the platform's own list: the
   // same three sources the old Home's strip drew (d.calendar, d.timed). A day's posted plan posts are not counted twice.
-  const linked = new Set(week.map((it) => it.postId).filter(Boolean));
+  // A Calendar post belongs to a plan post when it is that post's own entry, or it came from one of this week's plans
+  // (scheduled_posts.plan_id): an empty draft, a skipped post's entry, or the editor's saved video all stay on the plan chip.
+  const linked = new Set((t?.week ?? []).map((it) => it.postId).filter(Boolean));
+  const planIds = new Set([...(t?.week ?? []).map((it) => it.planId), ...(t?.plans ?? []).map((p) => p.id)]);
+  const fromPlan = (c: { id: string; planId?: string | null }) => linked.has(c.id) || (!!c.planId && planIds.has(c.planId));
   const extras = (() => {
     if (!t?.weekStart) return [] as { key: string; date: string; title: string; dot: Dot; label: string; href: string }[];
     const end = addDays(t.weekStart, 7);
     const inWeek = (date: string) => date >= t.weekStart && date < end;
     const out: { key: string; date: string; title: string; dot: Dot; label: string; href: string }[] = [];
-    const postedOn = new Map<string, number>();
+    const cal = d.calendar ?? [];
+    // What went out from the platform's own list (d.timed), less the posts a plan post became when SOCIA published it.
+    const planMedia = new Set(cal.filter((c) => fromPlan(c) && c.mediaId).map((c) => c.mediaId));
+    const timedIds = new Set(d.timed.map((p) => p.id));
+    const postedOn = new Set<string>();
     for (const p of d.timed) {
       const date = dateIn(p.t, t.timeZone);
-      if (!inWeek(date)) continue;
-      postedOn.set(date, (postedOn.get(date) ?? 0) + 1);
+      if (!inWeek(date) || planMedia.has(p.id)) continue;
+      postedOn.add(date);
+      out.push({ key: `p:${p.id}`, date, title: p.format || "Post", dot: "done", label: "Posted", href: "/analytics#content" });
     }
-    for (const [date, n] of postedOn) {
-      const fromPlan = week.filter((it) => it.date === date && it.status === "published").length;
-      const left = n - fromPlan;
-      const posts = d.timed.filter((p) => dateIn(p.t, t.timeZone) === date).slice(fromPlan);
-      for (let k = 0; k < left; k += 1) {
-        const p = posts[k];
-        if (p) out.push({ key: `p:${p.id}`, date, title: p.format || "Post", dot: "done", label: "Posted", href: "/analytics#content" });
-      }
-    }
-    for (const c of d.calendar ?? []) {
+    for (const c of cal) {
       const date = dateIn(c.at, t.timeZone);
       const mark = CAL_DOT[c.status];
-      if (!mark || !inWeek(date) || linked.has(c.id)) continue;
-      if (c.status === "published" && postedOn.has(date)) continue;
+      if (!mark || !inWeek(date) || fromPlan(c)) continue;
+      // A published Calendar post is already on its day from the platform's list when that list has it.
+      if (c.status === "published" && (c.mediaId ? timedIds.has(c.mediaId) : postedOn.has(date))) continue;
       out.push({ key: `c:${c.id}`, date, title: c.title, dot: mark.dot, label: mark.label, href: "/plan/calendar" });
     }
     return out;
   })();
   const scheduledN = extras.filter((x) => x.dot === "sched").length;
+  const weekDots = (Object.keys(LEGEND) as Dot[]).filter((k) => (t?.week ?? []).some((it) => DOT[it.status] === k) || extras.some((x) => x.dot === k));
+  // What the Calendar sends out next, as the old Home listed it (d.upcoming, lib/overview.ts; drafts never "go out").
+  const goingOut = d.upcoming.filter((u) => u.status === "scheduled" || u.status === "publishing");
+  const quiet = clock && !goingOut.some((u) => { const at = new Date(u.at).getTime(); return at >= clock.getTime() && at - clock.getTime() < 3 * 86400000; });
   const chipHref = (it: ContentItem) => (it.kind === "film" && !isPhotoPost(it.format) && (it.shots?.total ?? 0) > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") ? filmHref(it) : actionOf(it, itemOf(it)).href);
 
   // ---- learned -------------------------------------------------------------------------------------------------------
@@ -518,19 +545,21 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       {(d.tasks?.length ?? 0) > 0 && <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />}
 
       {/* ---- this week ---- */}
-      {t && days.length > 0 && !nothingConnected && (t.hasPlan || week.length > 0 || extras.length > 0) && (
+      {t && days.length > 0 && !nothingConnected && (t.hasPlan || week.length > 0 || extras.length > 0 || d.focus || d.upcoming.length > 0) && (
         <section className="s-hm-card s-hm-week" aria-labelledby="s-hm-week-h">
           <div className="s-hm-card-head">
             <h2 id="s-hm-week-h">This week</h2>
             <p className="s-hm-muted">{[
               (week.length > 0 || t.hasPlan) && `${week.length} ${weekNoun} planned`,
               (week.length > 0 || t.hasPlan) && `${needFootage} need${needFootage === 1 ? "s" : ""} footage`,
-              scheduledN > 0 && `${scheduledN} more scheduled on the Calendar`,
+              scheduledN > 0 && (week.length > 0 || t.hasPlan ? `${scheduledN} more scheduled on the Calendar` : `${scheduledN} scheduled on the Calendar`),
             ].filter(Boolean).join(" · ")}</p>
-            <ul className="s-hm-legend" aria-label="Key">
-              <li><i className="s-hm-dot is-ready" aria-hidden />Ready to create</li>
-              <li><i className="s-hm-dot is-need" aria-hidden />Needs footage</li>
-            </ul>
+            {/* Every mark the week shows, each with its icon, so no state is told by colour alone. */}
+            {weekDots.length > 0 && (
+              <ul className="s-hm-legend" aria-label="Key">
+                {weekDots.map((k) => { const Icon = DOT_ICON[k]; return <li key={k}><i className={`s-hm-dot is-${k}`} aria-hidden>{Icon && <Icon aria-hidden />}</i>{LEGEND[k]}</li>; })}
+              </ul>
+            )}
             <Link href="/plan/calendar" className="s-link">Open calendar</Link>
           </div>
           <div className="s-hm-week-scroll">
@@ -567,17 +596,32 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
               })}
             </ol>
           </div>
-          {/* The plan's own read of the week, as the old Home's strip carried it (lib/overview.ts buildFocus). */}
-          {d.focus && (
+          {/* The plan's own read of the week and what goes out next, as the old Home's strip carried them (lib/overview.ts). */}
+          {(d.focus || d.upcoming.length > 0 || quiet) && (
             <div className="s-hm-focus">
-              <p><Link href="/plan" className="s-link">Plan</Link>: {d.focus.headline}</p>
-              <Details label="Details" openLabel="Less">
-                {d.focus.outcomeLine && <p className="dash-note">So far: {d.focus.outcomeLine}</p>}
-                <ul className="dash-notes">
-                  {d.focus.tiles.map((x, k) => <li key={k}><b>{x.title}</b> {x.detail}</li>)}
-                </ul>
-                <p className="dash-note">From your Content Plan of {new Date(d.focus.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, built on your performance, goals and competitors.</p>
-              </Details>
+              {d.focus && <p><Link href="/plan" className="s-link">Plan</Link>: {d.focus.headline}</p>}
+              {quiet && <p>Nothing is set to publish in the next 3 days.{d.lastPost && clock ? ` Your last ${d.lastPost.platform} post went out ${agoDays(d.lastPost.at, clock)}.` : ""}</p>}
+              {(d.focus || d.upcoming.length > 0) && (
+                <Details label="Details" openLabel="Less">
+                  {d.focus && (
+                    <>
+                      {d.focus.outcomeLine && <p className="dash-note">So far: {d.focus.outcomeLine}</p>}
+                      <ul className="dash-notes">
+                        {d.focus.tiles.map((x, k) => <li key={k}><b>{x.title}</b> {x.detail}</li>)}
+                      </ul>
+                      <p className="dash-note">From your Content Plan of {new Date(d.focus.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, built on your performance, goals and competitors.</p>
+                    </>
+                  )}
+                  {d.upcoming.length > 0 && (
+                    <>
+                      <span className="dash-mini-label">Next up</span>
+                      <ul className="dash-notes">
+                        {d.upcoming.map((u) => <li key={u.id}><b>{clock ? dayLabel(new Date(u.at), clock) : ""}</b> {u.title} <small>({u.format}{u.status === "draft" ? ", draft" : ""})</small></li>)}
+                      </ul>
+                    </>
+                  )}
+                </Details>
+              )}
             </div>
           )}
         </section>
