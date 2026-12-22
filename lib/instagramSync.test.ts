@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getActiveConnection } from "./instagramSync";
+import { getActiveConnection, reelOnlyMetrics } from "./instagramSync";
 
 // A tiny in-memory stand-in for the Supabase query builder: enough of
 // from/select/eq/is/limit/maybeSingle to exercise which row the reader picks.
@@ -55,5 +55,12 @@ describe("getActiveConnection (Brand Workspaces)", () => {
     expect((await getActiveConnection(active, "u", "username", null))?.username).toBe("brand_a");
     const single = fakeDb({ instagram_connections: [{ ...B, workspace_id: null }] });
     expect((await getActiveConnection(single, "u", "username", null))?.username).toBe("brand_b");
+  });
+});
+
+describe("the numbers asked only of Reels (stage 5)", () => {
+  it("asks for watch time and skip rate, and IG_SKIP_RATE=0 stops asking for skip rate", () => {
+    expect(reelOnlyMetrics({})).toEqual(["ig_reels_avg_watch_time", "reels_skip_rate"]);
+    expect(reelOnlyMetrics({ IG_SKIP_RATE: "0" })).toEqual(["ig_reels_avg_watch_time"]);
   });
 });

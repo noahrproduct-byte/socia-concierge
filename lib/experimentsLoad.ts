@@ -12,6 +12,7 @@ import { evaluateVersions, type WeekNumber } from "./experimentVersions";
 import { AGE_TO, weekReadings } from "./growthEngine/state";
 import { weekNumbers, type TestPostRead } from "./growthEngine/store";
 import { isMissing } from "./autopilot/server";
+import { WATCH_COLUMNS, watchColumnsMissing } from "./reelHistory";
 import { trialReelsByMedia } from "./publishing/db";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,8 +65,9 @@ export async function loadExperiments(supabase: Supa, ownerId: string, workspace
   ]);
   const weeksOf = (r: Read): WeekNumber[] => r.results.flatMap((x) => {
     if (!x.externalId) return [];
-    const out = x.publishedAt ?? r.test.publishedAt, value = (x.platform === "instagram" ? reels.get(x.externalId) : undefined) ?? kept.get(`${x.platform}:${x.externalId}`) ?? null;
-    return [{ platform: x.platform, trial: x.platform === "instagram" && trials.has(x.externalId), value, waiting: value == null && out != null && now.getTime() - Date.parse(out) < AGE_TO * DAY, ...(x.apart === "collab" ? { collab: true as const } : {}) }];
+    const reel = x.platform === "instagram" ? reels.get(x.externalId) : undefined;
+    const out = x.publishedAt ?? r.test.publishedAt, value = reel?.value ?? kept.get(`${x.platform}:${x.externalId}`) ?? null;
+    return [{ platform: x.platform, trial: x.platform === "instagram" && trials.has(x.externalId), value, ...(reel ? { watchMs: reel.watchMs, skipRate: reel.skipRate } : {}), waiting: value == null && out != null && now.getTime() - Date.parse(out) < AGE_TO * DAY, ...(x.apart === "collab" ? { collab: true as const } : {}) }];
   });
   const rows = exps.map((e) => ({
     id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running",
@@ -78,18 +80,25 @@ export async function loadExperiments(supabase: Supa, ownerId: string, workspace
   return { rows, posts };
 }
 
-type ReelRow = { media_id: string; posted_at: string; retrieved_at: string; likes: number | null; comments: number | null; saved: number | null; shares: number | null };
+type ReelRow = { media_id: string; posted_at: string; retrieved_at: string; likes: number | null; comments: number | null; saved: number | null; shares: number | null; avg_watch_time_ms?: number | null; skip_rate?: number | null };
+/** A Reel's week: interactions, and beside them watch time and skip rate when Instagram gave them that day. */
+type ReelWeek = { value: number; watchMs: number | null; skipRate: number | null };
 /** A Reel has at most 31 daily rows, so this many at a time stay under the 1,000 rows a request returns. */
 const REELS_AT_ONCE = 30;
 
 /** Each Reel's interactions a week after posting, from SOCIA's daily readings. Counted only when Instagram reported every part of it that day. */
-async function reelWeeks(supabase: Supa, ownerId: string, ids: string[]): Promise<Map<string, number>> {
+async function reelWeeks(supabase: Supa, ownerId: string, ids: string[]): Promise<Map<string, ReelWeek>> {
   const rows: ReelRow[] = [];
+  const base = "media_id, posted_at, retrieved_at, likes, comments, saved, shares";
+  let cols = `${base}, ${WATCH_COLUMNS.join(", ")}`;
   for (let i = 0; i < ids.length; i += REELS_AT_ONCE) {
-    const { data, error } = await supabase.from("reel_history").select("media_id, posted_at, retrieved_at, likes, comments, saved, shares").eq("user_id", ownerId).in("media_id", ids.slice(i, i + REELS_AT_ONCE)).limit(1000);
+    const read = () => supabase.from("reel_history").select(cols).eq("user_id", ownerId).in("media_id", ids.slice(i, i + REELS_AT_ONCE)).limit(1000);
+    let { data, error } = await read();
+    // Before supabase/reel-watch-time.sql has run: read the rest as before (isMissing would also match a missing column).
+    if (error && watchColumnsMissing(error)) { cols = base; ({ data, error } = await read()); }
     if (error) { if (isMissing(error)) return new Map(); throw error; }
     rows.push(...((data ?? []) as ReelRow[]));
   }
   const whole = rows.filter((r) => [r.likes, r.comments, r.saved, r.shares].every((x) => x != null));
-  return new Map([...weekReadings(whole)].map(([id, r]) => [id, r.likes! + r.comments! + r.saved! + r.shares!]));
+  return new Map([...weekReadings(whole)].map(([id, r]) => [id, { value: r.likes! + r.comments! + r.saved! + r.shares!, watchMs: r.avg_watch_time_ms ?? null, skipRate: r.skip_rate ?? null }]));
 }

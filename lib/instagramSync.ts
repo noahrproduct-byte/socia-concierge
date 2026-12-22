@@ -22,7 +22,20 @@ export type IgMediaInsights = {
   saved?: number; // media insight name is `saved` (account-level uses `saves`)
   shares?: number;
   total_interactions?: number;
+  /** Reels only: average time a view lasted, in milliseconds. */
+  ig_reels_avg_watch_time?: number;
+  /** Reels only: percent of views that scrolled past within the first 3 seconds. Meta still marks it in development. */
+  reels_skip_rate?: number;
 };
+
+/**
+ * The numbers Instagram gives only for Reels (asked of a feed post, each is refused). Checked on a real account
+ * 2026-12-21: watch time in milliseconds, skip rate as a percentage. Skip rate is still marked in development in
+ * Meta's docs, so IG_SKIP_RATE=0 stops asking for it; a refusal costs one retry and the other numbers are kept.
+ */
+export function reelOnlyMetrics(env: Record<string, string | undefined> = process.env): string[] {
+  return ["ig_reels_avg_watch_time", ...(env.IG_SKIP_RATE === "0" ? [] : ["reels_skip_rate"])];
+}
 
 export type IgMediaItem = {
   id?: string;
@@ -433,7 +446,7 @@ async function syncInstagramImpl(supabase: Supa, userId: string, workspaceId?: s
       if (!m.id) return;
       const r = await fetchInsights(
         `/${m.id}/insights`,
-        ["views", "reach", "saved", "shares", "total_interactions"],
+        ["views", "reach", "saved", "shares", "total_interactions", ...(m.media_product_type === "REELS" ? reelOnlyMetrics() : [])],
         {},
         token,
       );

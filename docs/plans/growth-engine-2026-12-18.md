@@ -254,7 +254,14 @@ Decision taken without Noah (overnight rules, safest option): Trial Reel is the 
 the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
 (Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
 
-### 7c. Stage 5: collection and comparison (planned 2026-12-21, not built)
+### 7c. Stage 5: collection and comparison (planned 2026-12-21, built 2026-12-22 on `growth-engine-stage-5`)
+
+Built: steps 1, 3, 4 and 5 below. `reelOnlyMetrics` (lib/instagramSync.ts) asks Reels only for watch time and skip
+rate; skip rate is asked by default because the real-account check passed, and `IG_SKIP_RATE=0` turns it off (decision
+taken without Noah, the plan said off by default before the check). `reelDayRows` keeps both; `recordReelHistory`
+and the experiments reader (`reelWeeks`) fall back to the old columns until `supabase/reel-watch-time.sql` has run
+(owed by Noah). `evaluateVersions` returns `watchMs`/`skipRate` per version and `alsoRead` adds one sentence after the
+call, only when every counted post of every version has the number. The verdict is unchanged.
 
 Checked on main 2026-12-21, already true, nothing to build:
 - Trial Reels are kept apart. `evaluateVersions` (`lib/experimentVersions.ts`) compares versions only inside one pool:

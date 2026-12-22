@@ -102,6 +102,38 @@ describe("versions compared with each other", () => {
   });
 });
 
+describe("watch time and skip rate beside the versions (stage 5)", () => {
+  const watched = (value: number, watchMs: number | null, skipRate: number | null = null) => ({ watchMs, skipRate, value });
+  const rows = (a: ReturnType<typeof watched>[], b: ReturnType<typeof watched>[]) => [
+    ...a.map((x) => post("a", x.value, { watchMs: x.watchMs, skipRate: x.skipRate })),
+    ...b.map((x) => post("b", x.value, { watchMs: x.watchMs, skipRate: x.skipRate })),
+  ];
+
+  it("shows the typical of each when every counted post has it, after the call, and never changes the call", () => {
+    const a = [90, 80, 95, 87].map((v, i) => watched(v, [6000, 6200, 5800, 6100][i], [40, 42, 38, 41][i]));
+    const b = [40, 42, 51, 38].map((v, i) => watched(v, [9000, 9400, 8800, 9100][i], [30, 31, 29, 33][i]));
+    const r = evaluateVersions(rows(a, b), V);
+    const plain = evaluateVersions(set([90, 80, 95, 87], [40, 42, 51, 38]), V);
+    expect(r.verdict).toBe(plain.verdict);
+    expect(r.versions!.ahead).toBe("a");
+    expect(r.versions!.results.map((x) => [x.watchMs, x.skipRate])).toEqual([[6050, 40.5], [9050, 30.5]]);
+    expect(r.interpretation).toContain('a hint, not proof. Also, typical watch time 6.1 s for "Question hook" and 9.1 s for "Bold claim"; typical share skipped in the first 3 seconds 41% for "Question hook" and 31% for "Bold claim". The call is on interactions only.');
+  });
+
+  it("leaves a number out when one post of any version lacks it, and says nothing of it before the call is possible", () => {
+    const a = [90, 80, 95, 87].map((v) => watched(v, 6000, 40));
+    const b = [40, 42, 51, 38].map((v, i) => watched(v, i === 0 ? null : 9000, 30));
+    const r = evaluateVersions(rows(a, b), V);
+    expect(r.versions!.results[1].watchMs).toBeNull();
+    expect(r.interpretation).not.toContain("watch time");
+    expect(r.interpretation).toContain("typical share skipped in the first 3 seconds 40%");
+    const early = evaluateVersions(rows(a.slice(0, 3), b), V);
+    expect(early.verdict).toBe("too_early");
+    expect(early.interpretation).not.toContain("watch time");
+    expect(evaluateVersions(set([90, 80, 95, 87], [40, 42, 51, 38]), V).interpretation).not.toContain("Also,");
+  });
+});
+
 describe("versions on the strategy and the plan", () => {
   const raw = { experiments: [{ dimension: "hook", hypothesis: "H", test: "t", measure: "m", versions: [{ label: "Question hook", does: "x" }, { label: "Bold claim", does: "y" }], same: "Topic" }] };
   const s = normalizeStrategy(raw, { growth: null, goalLine: null, basedOn: [], now: NOW });
