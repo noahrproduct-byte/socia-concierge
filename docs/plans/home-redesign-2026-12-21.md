@@ -72,3 +72,12 @@ Noah asked to keep the new look and bring back the current Home's content ("New 
 - [ ] Review round 4 (sentinel + qa): waits on Noah, this is the third failure.
 
 Fixes in 692539d4 (local, not pushed). tsc 0, eslint clean, 96 related tests pass, checked in /dev/dash-lab.
+
+## Review round 4 (2026-12-22): qa passed, sentinel failed
+
+- [ ] Plan post marked "Already posted" (no Calendar row, `item.posted.mediaId`) shows twice.
+- [ ] "Nothing is set to publish in the next 3 days" can be false: `d.upcoming` is cut to 4 rows (drafts included) before the status filter; use `d.calendar` instead.
+- [ ] Key misses "Skipped" (`off`).
+- [ ] A skipped plan post whose Calendar entry still went out is hidden.
+- [ ] Non-Instagram published Calendar posts can vanish (the by-day fallback).
+- [ ] Lows: Home.tsx:193 and features.ts:277 copy; second Calendar post from a plan day hidden; editor's saved draft can still chip; quiet line hidden with the week; Member team split; "Nothing left for you to make" for in-editor posts.
