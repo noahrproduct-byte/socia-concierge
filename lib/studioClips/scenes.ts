@@ -279,6 +279,12 @@ export function findScenes(edl: Edl, words: Record<string, TranscriptWord[] | nu
   });
 }
 
+/** Every word a graphic puts on screen: its line, its label, its rows and the text of a designed moment's layers. */
+export function sceneWords(scene: EdlScene): string {
+  const layers = ((scene as { motion?: { layers?: { type?: string; text?: unknown }[] } }).motion?.layers ?? []).flatMap((l) => (l.type === "text" && typeof l.text === "string" ? [l.text] : []));
+  return [scene.text, scene.label ?? "", ...(scene.items ?? []).map((it) => it.text), ...layers].filter(Boolean).join(" ");
+}
+
 export type SceneSpan = { scene: EdlScene; from: number; durationInFrames: number; /** steps: the frame each row lands on, counted from `from`; a row whose words were cut is left out */ rows: { text: string; at: number }[] };
 
 /** Where each scene sits on the output timeline now. A scene whose word is no longer in the cut is not there. */

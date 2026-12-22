@@ -32,6 +32,35 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A public Instagram post, by its short code: one row for everyone who meets it. Null when the code is not one. */
 export const igKey = (shortCode: string | null | undefined): string | null => (shortCode && SHORT_CODE.test(shortCode) ? `ig:${shortCode}` : null);
 
+/** The short code in an Instagram post, Reel or IGTV link, case kept (codes are case-sensitive); null for other links. */
+export function igShortCode(url: string | null | undefined): string | null {
+  const m = /instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{4,40})/i.exec(url ?? "");
+  return m ? m[1] : null;
+}
+
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+
+/** A public YouTube video or Short, by its id. Null when the id is not one. Not yet a key the observation store holds. */
+export const ytKey = (videoId: string | null | undefined): string | null => (videoId && YT_ID.test(videoId) ? `yt:${videoId}` : null);
+
+/** The id in a YouTube watch, Shorts, embed or youtu.be link; null for other links. */
+export function ytVideoId(url: string | null | undefined): string | null {
+  const u = url ?? "";
+  const m = /(?:youtube\.com\/(?:shorts\/|embed\/|live\/|watch\?(?:[^#]*&)?v=)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i.exec(u);
+  return m ? m[1] : null;
+}
+
+/**
+ * One key for a public video however it was linked (research plan R0.4): `/reel/X`, `/reels/X/`, `/p/X?igsh=…`
+ * and `/tv/X` are the same Instagram post (`ig:X`, case kept); a watch, Shorts or youtu.be link is the same
+ * YouTube video (`yt:<id>`). Null for anything else, so a caller falls back to its own comparison. Pure.
+ */
+export function videoKeyOf(url: string | null | undefined): string | null {
+  const ig = igShortCode(url);
+  if (ig) return igKey(ig);
+  return ytKey(ytVideoId(url));
+}
+
 /**
  * A file one customer gave SOCIA, by its content fingerprint (lib/editingDna/fingerprint.ts; the editor's
  * fingerprintFile is the same). The customer is part of the key: the fingerprint samples a large file and is not a

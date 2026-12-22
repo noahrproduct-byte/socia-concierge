@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 const create = vi.fn(async (_p: unknown) => ({ content: [{ type: "text", text: "{\"reels\":[]}" }] }));
 vi.mock("./anthropic", () => ({ anthropic: { messages: { create: (p: unknown) => create(p) } }, modelFor: () => "TEST", effortFor: () => ({}) }));
 vi.mock("./aiUsage", () => ({ recordAiUsage: () => undefined }));
-vi.mock("./nicheScan/frames", () => ({ reelFrames: async () => [] }));
+vi.mock("./nicheScan/frames", () => ({ reelFrames: async () => [], readReelFrames: async () => ({ frames: [], failure: "no_file", refreshed: false }), framesFailedText: () => "Video frames couldn't be read (no_file)." }));
 vi.mock("./nicheScan/editing", () => ({ measureEditing: async () => null }));
 
 const { QUOTED_DATA_RULE, QUOTED_PROMPTS } = await import("./quotedData");

@@ -21,6 +21,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { scanLookState } from "../editingKnowledge/references/scanLook";
+import { FRAME_FAILURES } from "./frameFailures";
 import { PHASE_ORDER, READ_CAP, type ScanState } from "./plan";
 
 /** The most of each list a state may hold (well above what an honest scan writes). */
@@ -103,11 +104,13 @@ const watchedReel = z.object({
   framing: text(120).nullable(),
   read: z.enum(["frames", "cover", "caption"]),
   editing: editing.nullable().optional(),
+  frameFailure: z.enum(FRAME_FAILURES).nullable().optional(),
 }).strict();
 
 const counts = z.object({
   accounts: count, accountsRead: count, reelsRead: count, proven: count, toWatch: count, watched: count,
-  withFrames: count.optional(), reused: count.optional(), patterns: count,
+  withFrames: count.optional(), reused: count.optional(), notRelevant: count.optional(), patterns: count,
+  frameFailures: z.object(Object.fromEntries(FRAME_FAILURES.map((f) => [f, count.optional()])) as Record<(typeof FRAME_FAILURES)[number], z.ZodOptional<typeof count>>).strict().optional(),
 }).strict();
 
 const stateShape = {

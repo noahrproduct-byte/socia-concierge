@@ -183,3 +183,56 @@ describe("viral track record", () => {
     expect(sanitizeTrack("76")).toBeNull();
   });
 });
+
+describe("bait and weak evidence don't count as proven (R0.3)", () => {
+  // Captions of Reels SOCIA had counted as proven on 2026-12-20 (niche_trends intel profiles).
+  const bait: [string, string][] = [
+    ["comment “album” and i’ll dm you the link to my album :)", "comment_for_link"],
+    ["comment “honeymoon” and i’ll dm you the song 🥀", "comment_for_link"],
+    ["Comment ULTRON and I'll send you the link.", "comment_for_link"],
+    ["Comment \"STEAL\" 👇🏻to get the skill", "comment_for_link"],
+    ["Try Model Studio in Predis for FREE Comment \"Predis\"", "comment_for_link"],
+    ["CLOSED 🎄 DAY 12 OF 12: HOTEL GRANADA GRAND FINALE GIVEAWAY 🎄", "giveaway"],
+    ["CLOSED 🎄 DAY 11 OF 12: LONG STORY BOOKS GIVEAWAY 🎄", "giveaway"],
+    ["Enter to win a year of free coffee", "giveaway"],
+    ["Our photo contest is open", "contest"],
+    ["New drop with @brand #ad", "paid_partnership"],
+    ["Paid partnership with Nike", "paid_partnership"],
+  ];
+  const fine = [
+    "Chef’n up a Cicis Mac & CaseOh Pizza with the GOAT.",
+    "Pineapple on pizza? We’re all for it. 🍍",
+    "One last pie before we wrap up National Pizza Month. 🧀",
+    "Would you make this your home gym? Lmk #bouldering #climbing",
+    "Comment below what you'd order",
+    "comment your favourite topping",
+    "Tag a friend who needs this",
+    "No comment. Just watch",
+    "Who wins: thin crust or deep dish?",
+    null,
+  ];
+  it("names the bait in real captions and leaves real videos alone", async () => {
+    const { baitKind } = await import("./trendSignals");
+    for (const [c, k] of bait) expect(baitKind(c), c).toBe(k);
+    for (const c of fine) expect(baitKind(c), String(c)).toBeNull();
+  });
+  it("keeps bait out of proven Reels, even as fill, and out of hook and topic evidence", async () => {
+    const { provenReels, isProven } = await import("./trendSignals");
+    const g = reel({ url: "https://instagram.com/reel/g1", accountHandle: "g", multiplier: 1458, views: null, basis: "likes and comments", title: "DAY 12 OF 12: GRAND FINALE GIVEAWAY" });
+    const c = reel({ url: "https://instagram.com/reel/c9", accountHandle: "c", multiplier: 196, views: 393738, title: "comment “album” and i’ll dm you the link" });
+    const p = reel({ url: "https://instagram.com/reel/p1", accountHandle: "p", multiplier: 20, views: 24532, title: "Pineapple on pizza? We’re all for it." });
+    expect(isProven(c)).toBe(false);
+    expect(isProven(p)).toBe(true);
+    expect(provenReels([g, c, p], { fill: true }).map((r) => r.url)).toEqual([p.url]);
+    const s = trendSignals([c, c, c, g].map((r, i) => ({ ...r, url: `${r.url}${i}`, accountHandle: `h${i}` })));
+    expect(s.strongLines).toEqual([]);
+    expect(s.hooks.flatMap((h) => h.examples)).toEqual([]);
+  });
+  it("needs views to be proven: likes and comments alone are not enough", async () => {
+    const { provenReels, isProven } = await import("./trendSignals");
+    const likesOnly = reel({ url: "https://instagram.com/reel/l1", multiplier: 2.9, views: 1155, basis: "likes and comments", title: "Snow on Thanksgiving in Brentwood" });
+    expect(isProven(likesOnly)).toBe(false);
+    expect(provenReels([likesOnly]).length).toBe(0);
+    expect(provenReels([likesOnly], { fill: true }).map((r) => r.proven)).toEqual([false]);
+  });
+});
