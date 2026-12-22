@@ -59,7 +59,11 @@ const d = {
   },
   summaries: [{ platform: "instagram", connected: true, label: "Instagram", audience: 3412, audienceLabel: "followers", views: 84200, viewsNote: null, engagement: 5230, contentPublished: 8 }],
   insights: [], top: [...posts].sort((a, b) => (b.views ?? 0) - (a.views ?? 0)), posts, baseline: 400, medianViews: 5150,
-  focus: null, upcoming: [], goals: [], trackers: [], timed: [], today: { locked: { planName: "Growth", href: "/pricing" } }, repurpose: [],
+  // The old Home's plan line, and Calendar posts no plan post stands for (made up): they join the week's days.
+  focus: { planId: "lab-plan", headline: "Show the kitchen more: your behind-the-scenes Reels beat everything else.", createdAt: iso(1), outcomeLine: "1 of 6 posted · best: Monday at 2.1x your median",
+    tiles: [{ icon: "video", label: "Format", title: "More kitchen Reels.", detail: "They got 2.1x your usual views." }, { icon: "users", label: "People", title: "Put the team on camera.", detail: "Faces got more comments." }] },
+  upcoming: [{ id: "lab-c1", at: new Date(Date.now() + 26 * 3600000).toISOString(), title: "Holiday hours", status: "scheduled", format: "Post", thumb: null, platform: "instagram" }],
+  goals: [], trackers: [], timed: [], today: { locked: { planName: "Growth", href: "/pricing" } }, repurpose: [],
   // Today (lib/todayContent.ts) on made-up posts: one to film today, then the coming days in each status. ?today=none
   // shows the no-plan state. The upload shots are the real GuidedShots; saving needs a signed-in plan, so it fails here.
   todayPlan: TODAY, canApprove: true,
@@ -67,7 +71,7 @@ const d = {
     { id: "lab-l1", title: "Behind-the-scenes Reels get more views", observation: "", at: iso(2), metrics: [{ label: "Behind the scenes", value: 10800, unit: "count", basis: "" }, { label: "Your other Reels", value: 5150, unit: "count", basis: "" }], action: null, usedFor: [{ title: "Show how your dough is made", day: "Monday" }] },
     { id: "lab-l2", title: "Videos with an ask get more comments", observation: "", at: iso(5), metrics: [{ label: "more comments", value: 1.8, unit: "multiple", basis: "" }], action: null, usedFor: [] },
   ],
-  firstName: "Umar", lastPost: { platform: "Instagram", at: iso(0.5) }, competitors: { tracked: 0, rows: [], you: { engagement: null, followers: 3412 } }, calendar: [], planWeek: null, tasks: [],
+  firstName: "Umar", lastPost: { platform: "Instagram", at: iso(0.5) }, competitors: { tracked: 0, rows: [], you: { engagement: null, followers: 3412 } }, calendar: [{ id: "lab-c1", at: `${day(6 - ((new Date(`${day(0)}T00:00:00Z`).getUTCDay() + 6) % 7))}T17:00:00Z`, status: "scheduled", mediaType: "IMAGE", title: "Holiday hours" }, { id: "lab-c2", at: `${day(6 - ((new Date(`${day(0)}T00:00:00Z`).getUTCDay() + 6) % 7))}T19:00:00Z`, status: "draft", mediaType: "REELS", title: "New year menu teaser" }], planWeek: null, tasks: [],
   intel: {
     briefing: { lines: [], missing: [] }, works: [], angles: [], nicheToTry: [], nicheRead: null, nicheOn: false, themes: [], postsRead: 8,
     actions: [
@@ -75,7 +79,7 @@ const d = {
       { title: "End every video with one ask", reason: "Posts with an ask got more comments.", evidence: null, learning: null, href: "/plan", from: "finding" },
       { title: "Post on Tuesday and Thursday evenings", reason: "Your best two posts went out then.", evidence: null, learning: null, href: "/plan/calendar", from: "finding" },
     ],
-    goals: [], goalsReady: true, learning: [], storeReady: true,
+    goals: [], goalsReady: true, learning: [{ text: "Last week's plan: 4 of 6 posted, best was Monday's kitchen Reel at 2.1x your median.", when: iso(1), kind: "plan" }, { text: "No longer showing: carousels beat Reels.", when: iso(3), kind: "ended" }], storeReady: true,
   },
 } as unknown as DashboardData;
 

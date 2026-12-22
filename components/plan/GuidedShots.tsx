@@ -113,7 +113,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   const [moved, setMoved] = useState<string | null>(null);
   /** Shots Upload all filled by name or order in this visit (not by content), still open to a better match. */
   const [guesses, setGuesses] = useState<{ shot: number; clip: string }[]>([]);
-  const takesRef = useRef<HTMLDivElement | null>(null);
+  const takesRef = useRef<HTMLElement | null>(null);
   /** The storyboard as it is now, and whether this screen is still open: a long wait never saves an old storyboard. */
   const beatsRef = useRef(beats);
   // Stop after this clip: a clip being read or uploaded finishes (stopping it halfway would leave a clip with no file).
@@ -467,8 +467,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               </div>
               )}
 
+              <p className="s-film-muted" role="status">{moved ?? ""}</p>
               {(takes?.clips ?? []).length > 0 && (
-                <ul className="s-film-takes" aria-label="Takes for this shot">
+                <ul className="s-film-takes" aria-label="Takes for this shot" tabIndex={-1} ref={(el) => { takesRef.current = el; }}>
                   {(takes?.clips ?? []).map((id) => (
                     <li key={id} className={takes?.chosen === id ? "is-chosen" : undefined}>
                       {thumbOf(id) ? (
@@ -520,7 +521,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
 
               <div className="s-film-next">
                 {nextShot ? <p>Up next: <b>{nextShot.label}</b>{secondsWords(nextShot) ? `, ${secondsWords(nextShot)}` : ""}</p>
-                  : <p>{ready ? "Every shot is ready. Build your video at the top." : "That's the last shot. Shots still waiting are the ones without a tick."}</p>}
+                  : <p>{ready ? (canBuildVideo ? "Every shot is ready. Build your video at the top." : "Every shot is ready. Your team builds the video from here.") : "That's the last shot. Shots still waiting are the ones without a tick."}</p>}
                 <div className="s-film-next-actions">
                   {cur > 0 && <Button variant="ghost" onClick={() => goTo(cur - 1)}><ArrowLeft aria-hidden /> Previous</Button>}
                   {nextShot && <Button variant="secondary" onClick={() => goTo(cur + 1)}>Next shot <ArrowRight aria-hidden /></Button>}
@@ -530,7 +531,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           </div>
         )}
 
-        <section className="s-film-all" id="all" aria-labelledby="s-film-all-h">
+        {/* Only for someone who may film a shot here: a Member's clips land on their own shots only (placeMine). */}
+        {beats.some((_, k) => mayFilm(k)) && <section className="s-film-all" id="all" aria-labelledby="s-film-all-h">
           <h2 id="s-film-all-h">All your footage at once</h2>
           <p>Upload every clip together and SOCIA puts each on the shot it fits, by its name or the order you filmed. Check each shot after.</p>
           <div className="s-film-drop-actions">
@@ -549,8 +551,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
             </small>
           )}
           {uploading(null)}
-          <p className="s-film-muted" role="status">{[stopNote, placedNote, moved].filter(Boolean).join(" ")}</p>
-        </section>
+          <p className="s-film-muted" role="status">{[stopNote, placedNote].filter(Boolean).join(" ")}</p>
+        </section>}
       </div>
     );
   }
@@ -608,7 +610,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
             {t.shots[cur].onScreen && <div><dt>On screen</dt><dd>&ldquo;{t.shots[cur].onScreen}&rdquo;</dd></div>}
           </dl>
 
-          <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={takesRef}>
+          <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={(el) => { takesRef.current = el; }}>
             {/* Always in the page, so the message is announced when it is filled in. */}
             <p className="gc-placed" role="status">{moved ?? ""}</p>
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}

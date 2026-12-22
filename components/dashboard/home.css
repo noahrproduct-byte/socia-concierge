@@ -63,7 +63,7 @@
   font-size: var(--fs-body);
 }
 /* The one primary action on the screen: SOCIA blue with a soft glow (recorded exception, anti-slop standard 18.1). */
-.s-hm .s-btn--primary {
+.s-hm-today .s-hm-actions .s-btn--primary {
   box-shadow: var(--hm-glow);
 }
 .s-hm .s-btn--secondary {
@@ -357,9 +357,11 @@
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--warning);
 }
-/* The marks with an icon (in work, for approval, done, failed, skipped): a 12px disc with the icon cut out of it. */
+/* The marks with an icon (in work, for approval, scheduled, draft, done, failed, skipped): a 12px disc with the icon cut out of it. */
 .s-hm-dot.is-work,
 .s-hm-dot.is-review,
+.s-hm-dot.is-sched,
+.s-hm-dot.is-draft,
 .s-hm-dot.is-done,
 .s-hm-dot.is-fail,
 .s-hm-dot.is-off {
@@ -370,6 +372,8 @@
 }
 .s-hm-dot.is-work svg,
 .s-hm-dot.is-review svg,
+.s-hm-dot.is-sched svg,
+.s-hm-dot.is-draft svg,
 .s-hm-dot.is-done svg,
 .s-hm-dot.is-fail svg,
 .s-hm-dot.is-off svg {
@@ -382,6 +386,12 @@
 }
 .s-hm-dot.is-review {
   background: var(--accent);
+}
+.s-hm-dot.is-sched {
+  background: var(--positive);
+}
+.s-hm-dot.is-draft {
+  background: var(--ink-3);
 }
 .s-hm-dot.is-done {
   background: var(--positive);
@@ -1102,4 +1112,21 @@
   .s-film-drop {
     transition: none;
   }
+}
+
+/* The plan's own read of the week, under the days (the old Home's "Plan:" line and its details). */
+.s-hm-focus {
+  display: grid;
+  gap: var(--sp-2);
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.s-hm-focus p {
+  margin: 0;
+  color: var(--ink-2);
+}
+/* Last plan's videos still on the way, behind one disclosure. */
+.s-hm-planned {
+  padding-block: var(--sp-3);
 }
