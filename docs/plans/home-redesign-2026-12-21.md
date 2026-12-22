@@ -97,3 +97,12 @@ Noah: "yes, rebuild it that way and open the PR if it passes". Rebuilt in 45a971
 - [ ] Review round 6 (sentinel + qa), then PR: waits on Noah.
 
 Fixes in 04ef2b21 (local, not pushed). tsc 0, eslint clean, 258 related tests (19 in homeWeek), lab checked.
+
+## Review round 6 (2026-12-22): qa passed, sentinel failed, fixed
+
+- [x] A failed Calendar post with an Instagram id showed "Didn't go out" before Instagram's list had it: posted.
+- [x] Clear-day line and greeting counted skipped posts; "videos" for photo posts.
+- [x] A failed near-term read looked like an empty Calendar: now no week extras and no next-post claims.
+- [x] Stuck publishing rows counted as going out: six-hour limit.
+- [x] Skipped plan post hid its Instagram-out post; captionless names beyond the 200-row read; stale comment; key label matches chips.
+- [ ] Review round 7: waits on Noah.
