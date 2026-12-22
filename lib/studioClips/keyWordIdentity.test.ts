@@ -7,6 +7,7 @@
 // pins exactly that difference and names the commit; any other difference fails.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { branchApi } from "./__mainSnapshot__/branchApi";
@@ -27,6 +28,7 @@ type Snapshot = {
   strings: Record<string, string[]>; scenarios: Record<string, Outcome>;
 };
 const main = JSON.parse(readFileSync(join(here, "__mainSnapshot__/main.json"), "utf8")) as Snapshot;
+const SPACING = JSON.parse(readFileSync(join(here, "__mainSnapshot__/captionSpacing.json"), "utf8")) as { file: string; why: string; replacements: { main: string; now: string }[] };
 const branch = runScenarios(branchApi);
 
 // --------------------------------------------------------- what may differ ----
@@ -110,15 +112,30 @@ describe("key-word highlighting: the source is main's", () => {
     expect(names.length).toBeGreaterThan(390);
   });
   it("the modules that pick, store and page key words are byte for byte main's", () => {
-    for (const f of UNTOUCHED) expect(digest(root, f), f).toBe(main.digests[f]);
+    for (const f of UNTOUCHED.filter((x) => x !== SPACING.file)) expect(digest(root, f), f).toBe(main.digests[f]);
   });
-  it("the renderer's key-word lines are main's, apart from three reviewed changes that do not touch the key word", () => {
+  it("CaptionMotion.tsx is main's byte for byte once the reviewed Punch spacing change is undone, and nothing else differs", () => {
+    // Punch Captions lays its line out at the settled key word's size (caption spacing fix, 2026-12-21,
+    // components/studio/remotion/CaptionPage.markup.test.ts). Undoing exactly those replacements must give main's file.
+    let src = readFileSync(join(root, SPACING.file), "utf8");
+    for (const r of SPACING.replacements) {
+      expect(src.split(r.now).length - 1, r.now.slice(0, 60)).toBe(1);
+      src = src.replace(r.now, () => r.main);
+    }
+    expect(createHash("sha256").update(src).digest("hex")).toBe(main.digests[SPACING.file]);
+  });
+  it("the renderer's key-word lines are main's, apart from four reviewed changes that do not touch the key word", () => {
     const now = rendererLines(root);
     // 1. The caption face: captions are drawn in their own face (captionFamily) since 6aab5f6f; the key word is passed as before.
     // 2. A cut with no style falls back to LEGACY_STYLE, main's DEFAULT_STYLE under its new name since 3d6b53dc (checked equal below).
-    const same = (l: string) => l.replace(" fontFamily={captionFamily} ", " fontFamily={fontFamily} ").replace("edl.style ?? LEGACY_STYLE;", "edl.style ?? DEFAULT_STYLE;");
+    // 3. Highlight's spoken word: the page is laid out at the spoken size and the other words drawn smaller, with the space
+    //    outside each word's box, so the spoken word no longer covers the spaces beside it (caption spacing fix, 2026-12-21,
+    //    components/studio/remotion/CaptionPage.markup.test.ts). The word's colour expression is main's, character for character.
+    const HIGHLIGHT_NOW = '<span style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1)" : `scale(${Math.round((1 / grow) * 10000) / 10000})` }}>{text.slice(lead)}</span>';
+    const HIGHLIGHT_MAIN = '<span key={`${t.fromMs}-${i}`} style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1.12)" : "scale(1)" }}>';
+    const same = (l: string) => (l === HIGHLIGHT_NOW ? HIGHLIGHT_MAIN : l).replace(" fontFamily={captionFamily} ", " fontFamily={fontFamily} ").replace("edl.style ?? LEGACY_STYLE;", "edl.style ?? DEFAULT_STYLE;");
     expect(now.composition.map(same)).toEqual(main.renderer.composition);
-    // 3. The Clipper's style moved to lib/clipper/captionLook.ts (3d6b53dc); its caption style and colour are checked below and in path 8.
+    // 4. The Clipper's style moved to lib/clipper/captionLook.ts (3d6b53dc); its caption style and colour are checked below and in path 8.
     expect(now.clipper).toEqual(main.renderer.clipper.filter((l) => !l.startsWith("const CLIP_STYLE = ")));
     expect(main.renderer.clipper.filter((l) => l.startsWith("const CLIP_STYLE = "))).toHaveLength(1);
     expect(LEGACY_STYLE).toEqual(main.fallbackStyle);

@@ -5,6 +5,7 @@
 // vertical clip of a person there) with one graphic over it, in front of the
 // person or behind them, in the Player and as a real browser render.
 // The words here are stand-ins that only place the graphic. Development only.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { SCENE_FX, type SceneFxId } from "@/lib/studioClips/sceneFx";
 import { SPLIT_SKINS, SPLIT_SKIN_IDS, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import React, { useEffect, useMemo, useState } from "react";
@@ -109,7 +110,7 @@ export default function CutoutLab() {
     setBusy("0%"); setOut(null);
     const t0 = performance.now();
     try {
-      const { renderMediaOnWeb } = await import("@remotion/web-renderer");
+      const { renderMediaOnWeb } = await loadWebRenderer();
       const props = exportProps(inputs);
       const { getBlob } = await renderMediaOnWeb({
         composition: { id: "socia-cutout-lab", component: ClipComposition, durationInFrames: frames, fps: OUTPUT.fps, width: OUTPUT.width, height: OUTPUT.height, defaultProps: props, calculateMetadata: null },

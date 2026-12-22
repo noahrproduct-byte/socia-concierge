@@ -6,6 +6,7 @@
 // (what the Video editor shows) and a real browser export (what is made).
 // Any aspect, the safe zone on or off, the six presets, long, emoji and
 // Arabic lines. Nothing here is reachable in production.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { useMemo, useState } from "react";
 import { Player } from "@remotion/player";
 import TextLayersPanel, { newTextLayer } from "./TextLayersPanel";
@@ -39,7 +40,7 @@ export default function TextLab() {
   const exportTest = async () => {
     setPhase({ state: "rendering", progress: 0 });
     try {
-      const { canRenderMediaOnWeb, renderMediaOnWeb } = await import("@remotion/web-renderer");
+      const { canRenderMediaOnWeb, renderMediaOnWeb } = await loadWebRenderer();
       const check = await canRenderMediaOnWeb({ width, height, container: "mp4" });
       if (!check.canRender) { setPhase({ state: "error", message: check.issues.map((i) => i.message).join(" ") || "This browser can't render video." }); return; }
       const props = { edl, sources: {}, captionsOn: false };

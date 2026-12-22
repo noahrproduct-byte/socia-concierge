@@ -3,6 +3,7 @@
 // frame drawn on its own with the renderer the export uses (@remotion/web-renderer renderStillOnWeb), at the times
 // renderedReviewPlan.ts framePlan picks, FRAME_WIDTH wide, as JPEG. No video is encoded and nothing is exported: a
 // dozen single frames instead of the whole video. Any failure means fewer frames, never an error.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { ClipComposition } from "./remotion/ClipComposition";
 import { timeline } from "@/lib/studioClips/timeline";
 import { OUTPUT, type Edl } from "@/lib/studioClips/types";
@@ -19,7 +20,7 @@ async function base64(blob: Blob): Promise<string> {
 
 export async function sampleComposition(edl: Edl, props: Record<string, unknown>, picks: FramePick[], signal?: AbortSignal): Promise<TakenFrame[]> {
   if (!picks.length || typeof window === "undefined") return [];
-  const { renderStillOnWeb } = await import("@remotion/web-renderer");
+  const { renderStillOnWeb } = await loadWebRenderer();
   const tl = timeline(edl);
   const composition = { id: "socia-clip-check", component: ClipComposition, durationInFrames: tl.durationFrames, fps: OUTPUT.fps, width: edl.width, height: edl.height, defaultProps: props, calculateMetadata: null };
   const out: TakenFrame[] = [];

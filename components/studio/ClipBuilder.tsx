@@ -8,6 +8,7 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
+import { loadWebRenderer } from "@/components/studio/webRenderer";
 import { artNeedingConfirmation, hasFlags, settleMarks, withoutFlags } from "@/lib/studioClips/sceneArt";
 import { drawsFlags } from "@/lib/studioClips/flagDraw";
 import { exportBitrate } from "@/lib/studioClips/exportQuality";
@@ -900,7 +901,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     setExp({ phase: "checking", progress: 0, message: resume ? "An export was interrupted by a reload, so SOCIA is making the video again." : null, postId: null });
     let path: string | null = resume?.path ?? null;
     try {
-      const { canRenderMediaOnWeb, renderMediaOnWeb } = await import("@remotion/web-renderer");
+      const { canRenderMediaOnWeb, renderMediaOnWeb } = await loadWebRenderer();
       const check = await canRenderMediaOnWeb({ width: edl.width, height: edl.height, container: "mp4" });
       if (!check.canRender) {
         const why = check.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" ");

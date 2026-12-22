@@ -28,7 +28,7 @@ import { themeById } from "@/lib/studioClips/themes";
 import type { Theme } from "@/lib/studioClips/themes/schema";
 import { placeOf } from "@/lib/studioClips/placement";
 import { clearOfCards, heldPlaces } from "@/lib/studioClips/placeShots";
-import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, captionStyleOf, withCaptionStyle, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
+import { LEGACY_STYLE, SPOKEN_GROW, captionEdgeDrawn, captionFontOf, captionLayout, captionStyle, captionStyleOf, withCaptionStyle, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "@/lib/studioClips/style";
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
@@ -462,7 +462,12 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
     : animation === "fade" ? { opacity: Math.min(1, frame / 4) }
     : animation === "bounce" ? { transform: `scale(${interpolate(bounce, [0, 1], [0.5, 1])})`, opacity: Math.min(1, frame / 2) }
     : {};
-  const stroke = outline ? { fontWeight: outlineWeight(capFont), WebkitTextStroke: `${Math.max(9, Math.round(l.fontSize * 0.18))}px #000`, paintOrder: "stroke fill" as const } : {};
+  // Highlight ("colour") lays the page out at the spoken word's size and draws the other words smaller inside their
+  // boxes, so the spoken word never covers the space beside it (lib/studioClips/style.ts SPOKEN_GROW). The line pitch
+  // and the outline stay what they were at the style's size, so nothing moves on the frame.
+  const grow = spec.mark === "colour" ? SPOKEN_GROW : 1;
+  const laid = Math.round(l.fontSize * grow * 100) / 100;
+  const stroke = outline ? { fontWeight: outlineWeight(capFont), WebkitTextStroke: `${Math.round(Math.max(9, Math.round(l.fontSize * 0.18)) * grow * 100) / 100}px #000`, paintOrder: "stroke fill" as const } : {};
   const tokens = page.tokens.filter((t) => t.text.trim());
   // Typewriter: the page's letters arrive a few a frame; the words before the cursor are shown, the rest held back.
   const typed = animation === "typewriter" ? Math.floor(frame * 2.5) : Infinity;
@@ -476,7 +481,7 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
       <div style={{ position: "absolute", ...(l.top ? { top: l.top } : { bottom: l.bottom! }), left: left ? "8%" : "6%", right: left ? "14%" : "6%", textAlign: left ? "left" : "center", ...pageStyle }}>
         <span
           style={{
-            display: "inline-block", fontFamily, fontWeight: outlineWeight(capFont) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: l.fontSize, lineHeight: left ? 1.35 : 1.2, whiteSpace: "pre-wrap",
+            display: "inline-block", fontFamily, fontWeight: outlineWeight(capFont) === 400 ? 400 : tyOwn?.weight && tyOwn.weight >= 700 ? tyOwn.weight : 700, fontSize: laid, lineHeight: Math.round(((left ? 1.35 : 1.2) / grow) * 10000) / 10000, whiteSpace: "pre-wrap",
             textTransform: style.captions.uppercase ? "uppercase" : "none",
             letterSpacing: tyOwn?.letterSpacing ? `${tyOwn.letterSpacing}em` : undefined,
             padding: "10px 18px", borderRadius: 16, backgroundColor: pill,
@@ -543,10 +548,13 @@ export function CaptionPage({ page, style: trackStyle, fontFamily: trackFamily, 
               );
             }
             if (spec.mark === "colour") {
+              // The space before the word stays outside its box: a box drawn smaller must not shrink it.
+              const lead = text.length - text.trimStart().length;
               return (
-                <span key={`${t.fromMs}-${i}`} style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1.12)" : "scale(1)" }}>
-                  {text}
-                </span>
+                <React.Fragment key={`${t.fromMs}-${i}`}>
+                  {text.slice(0, lead)}
+                  <span style={{ display: "inline-block", color: active ? hi : wordColor(i, "#fff"), transform: active ? "scale(1)" : `scale(${Math.round((1 / grow) * 10000) / 10000})` }}>{text.slice(lead)}</span>
+                </React.Fragment>
               );
             }
             if (spec.mark === "bright") {

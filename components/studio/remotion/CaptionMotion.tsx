@@ -9,7 +9,7 @@
 import React from "react";
 import { AbsoluteFill, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { TikTokPage } from "@remotion/captions";
-import { captionLayout, type EdlStyle } from "@/lib/studioClips/style";
+import { SPOKEN_GROW, captionLayout, type EdlStyle } from "@/lib/studioClips/style";
 import { CAPTION_MOTIONS, beatBefore, emphasisFrame, emphasisWord, fitPhases, hash01, isPhraseLevel, tornEdge, tornStrip, type CaptionMotion, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
 
@@ -249,11 +249,18 @@ function Punch({ words, keyWord, frame, fps, tEmp, at, pos, common, fontSize, hi
   const pop = spring({ frame, fps, config: { damping: 12, stiffness: 260, mass: 0.6 }, durationInFrames: 8 });
   const jump = keyWord >= 0 && frame >= at ? spring({ frame: frame - at, fps, config: { damping: 9, stiffness: 300, mass: 0.6 }, durationInFrames: 10 }) : 0;
   const keyScale = 1 + 0.32 * (1 - jump) * (tEmp > 0 ? 1 : 0) + 0.12 * (tEmp > 0 ? 1 : 0);
+  // The line is laid out at the settled key word's size and the other words are drawn smaller inside their boxes, so
+  // the key word at rest fills its own box and never covers the space beside it (lib/studioClips/style.ts
+  // SPOKEN_GROW). Every word, the outline and the line pitch are drawn at the sizes they had; only the jump's overshoot
+  // reaches past the box, for the few frames it lasts.
+  const grow = keyWord >= 0 ? SPOKEN_GROW : 1;
+  const size = Math.round(fontSize * 1.15);
   const stroke = Math.max(6, Math.round(fontSize * 0.16));
+  const small = `scale(${(1 / grow).toFixed(4)})`;
   return (
     <Block pos={pos} style={{ transform: `scale(${lerp(0.6, 1, pop).toFixed(3)})`, opacity: clamp01(frame / 2) }}>
-      <span style={{ ...common, fontSize: Math.round(fontSize * 1.15), fontWeight: 900, color: "#fff", WebkitTextStroke: `${stroke}px #000`, paintOrder: "stroke fill", letterSpacing: "0.01em", lineHeight: 1.1 }}>
-        <Words words={words} keyWord={keyWord} keyStyle={{ color: tEmp > 0 ? hi : "#fff", transform: `scale(${keyScale.toFixed(3)}) rotate(${(-3 * (1 - jump) * (tEmp > 0 ? 1 : 0)).toFixed(2)}deg)`, transformOrigin: "center 70%", zIndex: 1 }} />
+      <span style={{ ...common, fontSize: Math.round(size * grow * 100) / 100, fontWeight: 900, color: "#fff", WebkitTextStroke: `${Math.round(stroke * grow * 100) / 100}px #000`, paintOrder: "stroke fill", letterSpacing: "0.01em", lineHeight: Math.round((1.1 / grow) * 10000) / 10000 }}>
+        <Words words={words} keyWord={keyWord} style={grow > 1 ? { transform: small, transformOrigin: "center 70%" } : undefined} keyStyle={{ color: tEmp > 0 ? hi : "#fff", transform: `scale(${(keyScale / grow).toFixed(4)}) rotate(${(-3 * (1 - jump) * (tEmp > 0 ? 1 : 0)).toFixed(2)}deg)`, transformOrigin: "center 70%", zIndex: 1 }} />
       </span>
     </Block>
   );
