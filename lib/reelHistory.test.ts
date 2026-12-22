@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { HISTORY_DAYS, recordReelHistory, reelDayRows } from "./reelHistory";
+import { HISTORY_DAYS, recordReelHistory, reelDayRows, watchColumnsMissing } from "./reelHistory";
 import type { IgMediaItem } from "./instagramSync";
 
 const NOW = new Date("2026-11-05T12:00:00.000Z");
@@ -31,5 +31,31 @@ describe("a Reel's numbers, kept once a day", () => {
     const broken = { from: () => { throw new Error("down"); } };
     expect(await recordReelHistory(broken, "u1", "ig1", [reel("a", 2)], NOW)).toBe(0);
     expect(await recordReelHistory(ok, "u1", null, [reel("a", 2)], NOW)).toBe(0);
+  });
+});
+
+describe("watch time and skip rate, kept with the day's numbers (stage 5)", () => {
+  it("keeps Instagram's watch time (ms) and skip rate (%) when it gave them, and null otherwise", () => {
+    const rows = reelDayRows("u1", "ig1", [reel("a", 2, { media_product_type: "REELS", insights: { views: 900, ig_reels_avg_watch_time: 9741.4, reels_skip_rate: 32.44 } }), reel("b", 3)], NOW);
+    expect(rows.map((r) => [r.media_id, r.avg_watch_time_ms, r.skip_rate])).toEqual([["a", 9741, 32.4], ["b", null, null]]);
+    expect(reelDayRows("u1", "ig1", [reel("c", 2, { insights: { views: 9, reels_skip_rate: 140 } })], NOW)[0].skip_rate).toBeNull();
+  });
+
+  it("still writes the rest of the day before supabase/reel-watch-time.sql has run", async () => {
+    const calls: Record<string, unknown>[][] = [];
+    const before = { from: () => ({ upsert: async (rows: Record<string, unknown>[]) => {
+      calls.push(rows);
+      return rows.some((r) => "avg_watch_time_ms" in r) ? { error: { code: "PGRST204", message: "Could not find the 'avg_watch_time_ms' column of 'reel_history' in the schema cache" } } : { error: null };
+    } }) };
+    expect(await recordReelHistory(before, "u1", "ig1", [reel("a", 2, { insights: { views: 900, ig_reels_avg_watch_time: 5000 } })], NOW)).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).not.toHaveProperty("avg_watch_time_ms");
+    expect(calls[1][0]).toMatchObject({ media_id: "a", views: 900 });
+  });
+
+  it("tells a missing watch-time column from any other error", () => {
+    expect(watchColumnsMissing({ code: "42703", message: "column reel_history.skip_rate does not exist" })).toBe(true);
+    expect(watchColumnsMissing({ code: "42P01", message: 'relation "reel_history" does not exist' })).toBe(false);
+    expect(watchColumnsMissing({ code: "57014", message: "canceling statement due to statement timeout" })).toBe(false);
   });
 });

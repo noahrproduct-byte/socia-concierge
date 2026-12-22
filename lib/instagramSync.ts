@@ -22,7 +22,20 @@ export type IgMediaInsights = {
   saved?: number; // media insight name is `saved` (account-level uses `saves`)
   shares?: number;
   total_interactions?: number;
+  /** Reels only: average time a view lasted, in milliseconds. */
+  ig_reels_avg_watch_time?: number;
+  /** Reels only: percent of views that scrolled past within the first 3 seconds. Meta still marks it in development. */
+  reels_skip_rate?: number;
 };
+
+/**
+ * The numbers Instagram gives only for Reels (asked of a feed post, each is refused). Checked on a real account
+ * 2026-12-21: watch time in milliseconds, skip rate as a percentage. Skip rate is still marked in development in
+ * Meta's docs, so IG_SKIP_RATE=0 stops asking for it; a refusal costs one retry and the other numbers are kept.
+ */
+export function reelOnlyMetrics(env: Record<string, string | undefined> = process.env): string[] {
+  return ["ig_reels_avg_watch_time", ...(env.IG_SKIP_RATE === "0" ? [] : ["reels_skip_rate"])];
+}
 
 export type IgMediaItem = {
   id?: string;
@@ -105,11 +118,19 @@ async function recordSnapshot(
 
 const IG_V = "v23.0"; // keep on a currently supported Graph version
 
+/** The post list's fields. media_product_type tells a Reel from a feed video, which the Reel-only numbers need. */
+export const MEDIA_FIELDS = "id,caption,media_type,media_product_type,like_count,comments_count,timestamp,permalink,media_url,thumbnail_url";
+
+/** What a post's insights request asks for: the usual five, and the Reel-only numbers last, for a Reel. */
+export function mediaInsightMetrics(m: Pick<IgMediaItem, "media_product_type">, env?: Record<string, string | undefined>): string[] {
+  return ["views", "reach", "saved", "shares", "total_interactions", ...(m.media_product_type === "REELS" ? reelOnlyMetrics(env) : [])];
+}
+
 /** Insights, requested tolerantly: try the metric bundle; when Meta rejects a
  *  metric for this account/media type, drop the offending metric and retry.
  *  Returns only the values Meta actually provided (empty data ≠ zero), plus
  *  the last permission-style error, if any. */
-async function fetchInsights(
+export async function fetchInsights(
   path: string,
   metrics: string[],
   extra: Record<string, string>,
@@ -117,7 +138,9 @@ async function fetchInsights(
 ): Promise<{ values: Record<string, number>; permissionError: string | null }> {
   let remaining = [...metrics];
   let permissionError: string | null = null;
-  for (let attempt = 0; attempt < 4 && remaining.length; attempt++) {
+  // One try per metric at most: a refusal that names no metric drops the last one, so the Reel-only numbers (asked
+  // last) go first and the usual ones are kept as they were before those were added.
+  for (let attempt = 0; attempt < metrics.length && remaining.length; attempt++) {
     const u = new URL(`https://graph.instagram.com/${IG_V}${path}`);
     u.searchParams.set("metric", remaining.join(","));
     for (const [k, v] of Object.entries(extra)) u.searchParams.set(k, v);
@@ -225,7 +248,7 @@ async function fetchFromInstagram(token: string): Promise<{
     const mediaUrl = new URL(`https://graph.instagram.com/${IG_V}/me/media`);
     mediaUrl.searchParams.set(
       "fields",
-      "id,caption,media_type,like_count,comments_count,timestamp,permalink,media_url,thumbnail_url",
+      MEDIA_FIELDS,
     );
     mediaUrl.searchParams.set("limit", "50");
     mediaUrl.searchParams.set("access_token", token);
@@ -433,7 +456,7 @@ async function syncInstagramImpl(supabase: Supa, userId: string, workspaceId?: s
       if (!m.id) return;
       const r = await fetchInsights(
         `/${m.id}/insights`,
-        ["views", "reach", "saved", "shares", "total_interactions"],
+        mediaInsightMetrics(m),
         {},
         token,
       );
