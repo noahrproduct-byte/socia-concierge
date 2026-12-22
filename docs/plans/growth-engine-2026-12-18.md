@@ -276,6 +276,12 @@ To build:
 2. **Check on a real account before relying on it.** One read-only sync of Noah's own test account
    (@salvoshermitage) with the new metric, logging only which metric names came back and whether values are numbers.
    Needs Noah's word: it uses a stored token on production data, even though it reads only.
+   **Done 2026-12-21 on Noah's word** (GET only, nothing written), after Noah reconnected the account (the old tokens
+   had been invalidated by Meta; the cached profile was last read 2026-12-14). On 4 Reels from 2026-12-03 to 12-17:
+   `ig_reels_avg_watch_time` came back a number in milliseconds (4,817 to 9,741), `reels_skip_rate` a percentage
+   (32.4 to 56.1) and `ig_reels_video_view_total_time` milliseconds. On a feed post all three are refused with
+   "does not support ... for this media product type", so ask only for Reels. Skip rate works here but Meta still
+   marks it in development: keep it behind its own switch, and show it only when it came back.
 3. **Keep it per day.** `reel_history` has no column for it: `supabase/reel-watch-time.sql` adds
    `avg_watch_time_ms` (nullable). Noah runs it; the writer (`lib/reelHistory.ts`) tolerates the column missing, as it
    tolerates the table missing today.
