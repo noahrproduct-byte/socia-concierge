@@ -162,7 +162,7 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
-- [ ] **6. Lasting learning.** Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
+- [ ] **6. Lasting learning.** (first slice built, section 7d) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
       stops holding is marked and tested again.
 - [ ] **7. Autonomy and controls.** The three levels, the limits, pause, notices.
 - [ ] **8. In SOCIA Manager.** Start, approve, pause and change a test from the conversation.
@@ -300,6 +300,29 @@ To build:
    4-posts rule did (section 3), so that waits.
 5. **Tests:** the insights request for Reels and not for photos; a rejected metric keeps the others; the row writer
    with and without the column; the comparison hiding watch time when one version lacks it.
+
+### 7d. Stage 6: lasting learning (first slice built 2026-12-22 on `growth-engine-stage-6`)
+
+What existed: experiments the strategy holds are read live from recent plans and already reach the plan writer, Ask
+SOCIA and the finding store (`experimentsEvidence`, `experimentInsights`). Once the strategy drops one, or its plans
+roll off, that lesson was lost, though `growth_experiments` keeps its question, versions, status and verdict.
+
+Built (`lib/growthEngine/lessons.ts`, `loadLessons` in `lib/growthEngine/store.ts`):
+1. **Lessons from ended experiments.** Rows with a kept verdict, not running and not in the current strategy, newest
+   8, one plain line each from the stored verdict only (no second rule). "Ahead" below 6 posts of each says it's a hint.
+2. **Into the writers.** `Evidence.lessonsBlock` goes to the plan writer (manual and the weekly job Autopilot uses) and
+   the idea writer; Ask SOCIA gets it on the plan, Home and global pages. Prompts: build on what worked, don't repeat
+   what wasn't supported.
+3. **Into the finding store.** Producer `experiment_lessons`, fingerprint `lesson:<id>:<verdict>[:recheck]`, stored in
+   the daily intel run only when the strategy was read, and never on a failed read (null), so kept lessons are not
+   marked as no longer showing.
+4. **Stops holding, tested again.** A lesson that faded, or ended over 90 days ago, is marked "Worth testing again";
+   the plan writer may plan one test post for it, labelled as a test.
+5. **Members.** Read with the service role for the owner and workspace the server resolved, as hand-outs are, since a
+   Member's own client cannot see the owner's rows.
+
+Not yet: comparing a lesson with the account's regular posts since, to spot it stopping without a new test; showing
+lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
 
 ## 8. Decisions for Noah
 

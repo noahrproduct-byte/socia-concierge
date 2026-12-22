@@ -20,6 +20,8 @@ import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { reasonLabel } from "./planItems";
 import { experimentResults } from "./experimentsLoad";
 import { experimentsEvidence } from "./experiments";
+import { loadLessons } from "./growthEngine/store";
+import { lessonsEvidence } from "./growthEngine/lessons";
 import type { GrowthStrategy } from "./strategy";
 import type { Deliverable } from "./schema";
 import { intelFor } from "./intel/profileLoad";
@@ -52,6 +54,8 @@ export type Evidence = {
   decisionsBlock: string;
   /** How the strategy's experiments are going: their test posts' results and verdicts. */
   experimentsBlock: string;
+  /** What finished experiments taught (growth engine stage 6); absent where it wasn't read. */
+  lessonsBlock?: string;
   /** Growth opportunities: what comparable accounts do that works and this one hasn't tried (lib/intel/opportunities.ts). */
   opportunitiesBlock?: string;
   /** Hook structures, topics and opening lines leading in the niche's recent Reels (lib/trendSignals.ts). */
@@ -564,6 +568,7 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
     decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
     experimentsBlock: experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => [])),
+    lessonsBlock: lessonsEvidence((await loadLessons(supabase, userId, workspaceId ?? null, opts.strategy, opts.now ?? new Date())) ?? []),
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.

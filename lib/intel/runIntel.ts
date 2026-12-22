@@ -18,6 +18,8 @@ import { readStrategy } from "../strategyLoad";
 import { loadExperiments } from "../experimentsLoad";
 import { recordExperiments } from "../growthEngine/store";
 import { EXPERIMENTS_PRODUCER, experimentInsights } from "../experiments";
+import { loadLessons } from "../growthEngine/store";
+import { LESSONS_PRODUCER, lessonInsights } from "../growthEngine/lessons";
 
 export const PRODUCERS = ["overview", "diagnostics"];
 
@@ -75,10 +77,16 @@ export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "
     // The lasting record and the day's numbers for each test post (supabase/growth-experiments.sql); never fails the run.
     if (read) await recordExperiments(ctx, strategy, read.rows, read.posts, src.now).catch((e) => console.error("[growth] record", (e as Error)?.message ?? e));
     const expStored = await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 }));
+    // What ended experiments taught, kept as findings while the record lasts. Only when the strategy was read: without
+    // it every experiment would look ended, and a lesson the strategy still holds is the experiments producer's.
+    // A failed read (null) stores nothing, so the lessons already kept aren't marked as no longer showing.
+    const learned = strategy ? await loadLessons(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now) : null;
+    const lessons = learned ? lessonInsights(learned, src.now) : null;
+    const lessonsStored = lessons ? await storeInsights(ctx, [LESSONS_PRODUCER], lessons, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 })) : { added: 0, updated: 0, superseded: 0 };
     const run: IntelRun = {
       ...stored,
-      added: stored.added + expStored.added, updated: stored.updated + expStored.updated, superseded: stored.superseded + expStored.superseded,
-      found: drafts.length + exp.length, platforms,
+      added: stored.added + expStored.added + lessonsStored.added, updated: stored.updated + expStored.updated + lessonsStored.updated, superseded: stored.superseded + expStored.superseded + lessonsStored.superseded,
+      found: drafts.length + exp.length + (lessons?.length ?? 0), platforms,
     };
     await finishJob(ctx, job, { ok: true, result: run }).catch(() => undefined);
     return run;
