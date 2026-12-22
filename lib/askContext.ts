@@ -244,7 +244,8 @@ export async function buildAskEvidence(supabase: Supa, userId: string, ctx: AskC
   // What the experiments have shown so far (lib/experiments.ts), on the pages where it guides a decision.
   if (wantFull && (ctx.page === "plan" || ctx.page === "global" || ctx.page === "dashboard")) {
     const ex = experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, profile?.brand_detail?.strategy).catch(() => []));
-    const learned = lessonsEvidence((await loadLessons(supabase, userId, workspaceId ?? null, profile?.brand_detail?.strategy)) ?? []);
+    // Without the profile the strategy is unknown, and a running experiment would read as ended.
+    const learned = profile ? lessonsEvidence((await loadLessons(supabase, userId, workspaceId ?? null, profile.brand_detail?.strategy)) ?? []) : "";
     if (learned) parts.push(`# What finished experiments taught (kept after the strategy moved on; "worth testing again" may no longer hold)\n${learned}`);
     if (ex) parts.push(`# The strategy's experiments and how they're going (each test post against the account's own median; 3 settled posts before a verdict; one with versions compares them with each other a week after each post, 4 posts each)`, ex);
   }

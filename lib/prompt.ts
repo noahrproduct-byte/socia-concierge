@@ -188,7 +188,7 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
   if (evidence?.lessonsBlock) {
     parts.push(`\n# What finished experiments taught`);
     parts.push(evidence.lessonsBlock);
-    parts.push(`Build on what was supported or ahead, and don't repeat what wasn't supported. A line marked "Worth testing again" may no longer hold: plan one test post for it as a test, said so in that post's evidence, never as proven.`);
+    parts.push(`These are leads from small tests, not proof: follow each line's next step. Build on what was supported or ahead, don't repeat what wasn't supported, and don't rely on a line marked "Worth testing again". Never plan a post as a test of one of these (only the strategy's experiments are measured) and never call one proven.`);
   }
 
   if (evidence?.decisionsBlock) {

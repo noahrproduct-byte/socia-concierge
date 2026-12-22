@@ -62,12 +62,16 @@ export async function weekNumbers(client: Supa, ownerId: string, externalIds: st
  * the service role, so a Member of the workspace gets the owner's lessons (their own client can't see those rows), and
  * `client` is used only where there is no service role. null when the read failed, so no caller takes it for "none".
  */
-export async function loadLessons(client: Supa, ownerId: string, wsId: string | null, strategy: GrowthStrategy | null | undefined, now = new Date(), svc: Supa = createServiceClient()): Promise<Lesson[] | null> {
+export async function loadLessons(client: Supa, ownerId: string, wsId: string | null, strategy: GrowthStrategy | null | undefined, now = new Date(), svc: Supa = createServiceClient(), keep?: number): Promise<Lesson[] | null> {
   try {
     const { data, error } = await exactBrand((svc ?? client).from("growth_experiments").select("id, experiment_id, hypothesis, status, versions, result, closed_at, updated_at").eq("user_id", ownerId), wsId)
       .not("result", "is", null).order("updated_at", { ascending: false }).limit(50);
-    if (error) return isMissing(error) ? [] : null;
-    return lessonsFrom((data ?? []) as LessonRow[], new Set((strategy?.experiments ?? []).flatMap((e) => (e.id ? [e.id] : []))), now);
+    // Any error, a missing table or a schema cache being reloaded included, is "unknown": never "none".
+    if (error) return null;
+    // Only a running experiment is read live (lib/experimentsLoad.ts); one the strategy still lists as done or stopped
+    // is a lesson too, or it would be lost once its plans roll off.
+    const running = new Set((strategy?.experiments ?? []).flatMap((e) => (e.id && (e.status ?? "running") === "running" ? [e.id] : [])));
+    return lessonsFrom((data ?? []) as LessonRow[], running, now, keep);
   } catch {
     return null;
   }

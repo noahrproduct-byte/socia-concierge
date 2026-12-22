@@ -308,18 +308,25 @@ SOCIA and the finding store (`experimentsEvidence`, `experimentInsights`). Once 
 roll off, that lesson was lost, though `growth_experiments` keeps its question, versions, status and verdict.
 
 Built (`lib/growthEngine/lessons.ts`, `loadLessons` in `lib/growthEngine/store.ts`):
-1. **Lessons from ended experiments.** Rows with a kept verdict, not running and not in the current strategy, newest
-   8, one plain line each from the stored verdict only (no second rule). "Ahead" below 6 posts of each says it's a hint.
+1. **Lessons from ended experiments.** Rows with a kept verdict that are not running (an experiment the strategy still
+   lists as done or stopped counts, so it survives its plans rolling off), one plain line each from the stored verdict
+   only (no second rule), with its caveats ("a small sample", "a hint, not proof") and a next step by verdict
+   (`lessonAction`): what wasn't supported is never "use it". Writers get the newest 8; the finding store keeps all.
 2. **Into the writers.** `Evidence.lessonsBlock` goes to the plan writer (manual and the weekly job Autopilot uses) and
    the idea writer; Ask SOCIA gets it on the plan, Home and global pages. Prompts: build on what worked, don't repeat
    what wasn't supported.
 3. **Into the finding store.** Producer `experiment_lessons`, fingerprint `lesson:<id>:<verdict>[:recheck]`, stored in
    the daily intel run only when the strategy was read, and never on a failed read (null), so kept lessons are not
    marked as no longer showing.
-4. **Stops holding, tested again.** A lesson that faded, or ended over 90 days ago, is marked "Worth testing again";
-   the plan writer may plan one test post for it, labelled as a test.
+4. **Stops holding, tested again.** A lesson that faded, or ended over 90 days ago, is marked "Worth testing again" and
+   points to starting it again as a new experiment in the strategy: only the strategy's experiments are measured, so
+   the writers are told never to plan a post as a test of a lesson (review 1: such posts would never be judged).
 5. **Members.** Read with the service role for the owner and workspace the server resolved, as hand-outs are, since a
    Member's own client cannot see the owner's rows.
+
+Lessons are read for the brand's own workspace (brandWorkspaceId, or lessonsWorkspaceId from the idea writer), never
+the competitor scope. Any failed read, a missing table or schema-cache error included, is null and stores nothing.
+Known overlap: a done experiment whose plans are still recent appears both live and as a lesson, with the same verdict.
 
 Not yet: comparing a lesson with the account's regular posts since, to spot it stopping without a new test; showing
 lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
