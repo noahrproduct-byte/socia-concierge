@@ -137,6 +137,23 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   return out.length >= 2 ? out : undefined;
 }
 
+/** The experiments a line cites, of the ones given: "[e1abc]" or "[e1abc, ended Dec 21, 2026]", as the evidence writes them. */
+export const resultsCited = (text: string, ids: readonly string[]): string[] => ids.filter((id) => isExperimentId(id) && new RegExp(`\\b${id}\\b`, "i").test(text));
+
+/** The line without those ids, starting with a capital. */
+function withoutResultIds(text: string, ids: readonly string[]): string {
+  const id = `(?:${ids.join("|")})`;
+  // The whole bracket goes, date and all, unless it also cites a post ("[P3, e1abc]"): then only the experiment does.
+  const t = text.replace(new RegExp(`\\[[^\\[\\]]*\\b${id}\\b[^\\[\\]]*\\]`, "gi"), (m) => { const posts = m.toUpperCase().match(CITED); return posts ? `[${posts.join(", ")}]` : " "; }).replace(new RegExp(`\\b${id}\\b`, "gi"), " ").replace(/\s+/g, " ").replace(/\s+([.,:;])/g, "$1").replace(/^[\s,:;.-]+/, "").trim();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** Experiment ids on a regular post, bounded; a test post never has them. */
+const cleanBuiltOn = (v: unknown, experiment: unknown): string[] | undefined => {
+  const ids = Array.isArray(v) && !isExperimentId(experiment) ? [...new Set(v.filter(isExperimentId))].slice(0, 3) : [];
+  return ids.length ? ids : undefined;
+};
+
 /** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels. */
 const CITED = /\b[PR]\d{1,2}\b/g;
 
@@ -144,18 +161,21 @@ const CITED = /\b[PR]\d{1,2}\b/g;
  * A post's evidence in its three kinds, made safe. With `known` (the ids the
  * model was shown), an observed line is kept only when every id it cites is
  * one of them and it cites at least one: a "fact" with no source isn't kept as
- * a fact. With no observed line left, the basis can't be "data". Pure.
+ * a fact. With no observed line left, the basis can't be "data". `results` are
+ * the experiments whose result the model was shown: one is a source too, and
+ * its id is taken out of the line, which the customer reads. Pure.
  */
-export function cleanEvidenceSplit(v: unknown, known?: Set<string>): EvidenceSplit | undefined {
+export function cleanEvidenceSplit(v: unknown, known?: Set<string>, results?: readonly string[]): EvidenceSplit | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   const lines = Array.isArray(o.observed) ? o.observed : [];
   const observed = lines.slice(0, 6).flatMap((l) => {
-    const t = clip(l as string, 240);
-    if (!t) return [];
-    if (!known) return [t];
+    const raw = clip(l as string, 240);
+    if (!raw) return [];
+    if (!known) return [raw];
+    const tests = resultsCited(raw, results ?? []), t = tests.length ? withoutResultIds(raw, tests) : raw;
     const ids = t.toUpperCase().match(CITED) ?? [];
-    return ids.length && ids.every((id) => known.has(id)) ? [t] : [];
+    return t && ids.length + tests.length > 0 && ids.every((id) => known.has(id)) ? [t] : [];
   }).slice(0, 4);
   const reading = clip(o.reading as string, 400) ?? "";
   const expect = clip(o.expect as string, 300) ?? "";
@@ -206,6 +226,7 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     editing: clip(p.editing, 600),
     evidenceSplit: cleanEvidenceSplit(p.evidenceSplit),
     ownPosts: Array.isArray(p.ownPosts) ? p.ownPosts.map(sanitizeOwnPost).filter((x): x is OwnPostRef => x != null).slice(0, 4) : undefined,
+    builtOn: cleanBuiltOn(p.builtOn, p.experiment),
     experiment: isExperimentId(p.experiment) ? p.experiment : undefined,
     version: isExperimentId(p.experiment) && isVersionKey(p.version) ? p.version : undefined,
     versionOf: isExperimentId(p.experiment) && isVersionKey(p.version) && isItemId(p.versionOf) ? p.versionOf : undefined,
@@ -239,7 +260,7 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, version: r.version as PlanItem["version"], versionOf: r.versionOf as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], builtOn: r.builtOn as string[], experiment: r.experiment as string, version: r.version as PlanItem["version"], versionOf: r.versionOf as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);

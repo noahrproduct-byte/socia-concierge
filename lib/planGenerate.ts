@@ -3,7 +3,7 @@
 // (SOCIA generates the coming week by itself). Usage metering and permission
 // checks happen in the callers; this only produces and stores the plan.
 import { patternsOf } from "./library/planPatterns";
-import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems";
+import { cleanEvidenceSplit, normalizePlanItem, resultsCited, withItemIds } from "./planItems";
 import { planHeadline } from "./planHeadline";
 import { plainRead, plainReason, postNames } from "./plainReason";
 import { pickFilmRef, pickRef } from "./trendSignals";
@@ -91,7 +91,15 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   const ref = pickRef(p.reference, proven);
   const refId = typeof p.reference === "string" ? p.reference.trim().toUpperCase() : "";
   const patterns = patternsOf(ref, evidence?.provenStyles?.[refId] ?? null);
-  return normalizePlanItem({ ...rest, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
+  // An experiment's result is evidence too. A regular post that cites one it can build on carries its id, so its own
+  // result later says whether the lesson still holds (lib/growthEngine/since.ts). A finished experiment is never
+  // tested by a plan post, so the model putting one under `experiment` means the post builds on it.
+  const results = evidence?.experimentResults ?? [], ended = results.find((r) => r.ended && r.id === rest.experiment);
+  if (ended) Object.assign(rest, { experiment: undefined, version: undefined });
+  const lines = Array.isArray(p.evidenceSplit?.observed) ? p.evidenceSplit.observed.filter((l) => typeof l === "string").join("\n") : "";
+  const leads = results.filter((r) => r.lead).map((r) => r.id);
+  const builtOn = leads.filter((id) => id === ended?.id || resultsCited(lines, [id]).length);
+  return normalizePlanItem({ ...rest, builtOn: builtOn.length ? builtOn : undefined, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known, results.map((r) => r.id)) });
 }
 
 const SAVED_COLS = "id, client_handle, niche, platform, data, created_at";

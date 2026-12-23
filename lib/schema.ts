@@ -63,6 +63,8 @@ export type Deliverable = {
     evidenceSplit?: EvidenceSplit;
     /** The library patterns this post was built on ("<format>|<technique>" or a technique id), from the Reel it cites. Set by SOCIA, never by the model (lib/library/planPatterns.ts). Plans before 2026-12-21 lack it. */
     patterns?: string[];
+    /** The experiments whose result this regular post stands on, from the ids its evidence cites. Set by SOCIA, never by the model, and never on a test post. Plans before 2026-12-23 lack it. */
+    builtOn?: string[];
     /** The running experiment this post tests (its id in the Growth Strategy), when it tests one. */
     experiment?: string;
     /** Which of that experiment's versions this post is ("a", "b", "c"), when it has versions. */

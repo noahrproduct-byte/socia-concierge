@@ -1,0 +1,189 @@
+// Whether a finished experiment's lesson still holds in the regular posts built on it (plan section 7e).
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Evidence } from "../planEvidence";
+import type { PlanOutcome } from "../planOutcomes";
+import { polishItem } from "../planGenerate";
+import { cleanEvidenceSplit, normalizePlanItem, sanitizePlanItems } from "../planItems";
+import { citableResults, lessonAction, lessonInsights, lessonsEvidence, lessonsFrom, type LessonRow, type Since } from "./lessons";
+import { recordSince, sinceEnded } from "./since";
+import { recordExperiments } from "./store";
+
+const { loadPlanOutcomes } = vi.hoisted(() => ({ loadPlanOutcomes: vi.fn() }));
+vi.mock("../planOutcomesLoad", async (real) => ({ ...(await real<object>()), loadPlanOutcomes }));
+
+const NOW = new Date("2026-12-23T12:00:00Z");
+const ago = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
+const ID = "emw1c21u00";
+type Item = Record<string, unknown>;
+const post = (o: Item = {}): Item => ({ day: "Monday", concept: "c", title: "t", builtOn: [ID], ...o });
+const plan = (id: string, made: number, items: Item[]) => ({ id, created_at: ago(made), data: { weeklyPlan: items } as never });
+/** One outcome per item: its multiplier on Instagram, and how many days ago it went out. */
+const outcome = (rows: ({ x: number | null; out: number; early?: boolean; extra?: Item; result?: Item } | null)[]) => ({
+  items: rows.map((r) => (r ? { state: "published", publishedAt: ago(r.out), results: [{ platform: "instagram", multiplier: r.x, measured: r.x != null, early: r.early ?? false, ...r.result }], ...r.extra } : { state: "draft", publishedAt: null, results: [] })),
+}) as unknown as PlanOutcome;
+const read = (items: Item[], rows: Parameters<typeof outcome>[0], ended = 60) => sinceEnded(ID, ago(ended), [plan("p", 40, items)], new Map([["p", outcome(rows)]]), NOW);
+
+describe("reading the regular posts built on a lesson", () => {
+  it("says it still holds, or has stopped, by the one verdict rule", () => {
+    expect(read([post(), post(), post()], [{ x: 1.4, out: 30 }, { x: 1.6, out: 25 }, { x: 1.3, out: 20 }])).toMatchObject({ verdict: "supported", measured: 3, median: 1.4, lastAt: ago(20) });
+    expect(read([post(), post(), post()], [{ x: 0.5, out: 30 }, { x: 0.7, out: 25 }, { x: 0.8, out: 20 }])).toMatchObject({ verdict: "not_supported", measured: 3, median: 0.7 });
+  });
+  it("says nothing on too few posts, unsettled ones, or low numbers under two weeks old", () => {
+    expect(read([post(), post()], [{ x: 0.5, out: 30 }, { x: 0.5, out: 25 }])).toBeNull();
+    expect(read([post(), post(), post()], [{ x: 0.5, out: 30 }, { x: 0.5, out: 25 }, { x: 0.5, out: 1, early: true }])).toBeNull();
+    expect(read([post(), post(), post()], [{ x: 0.5, out: 9 }, { x: 0.5, out: 8 }, { x: 0.5, out: 7 }])).toBeNull();
+    expect(read([post(), post(), post()], [null, null, null])).toBeNull();
+  });
+  it("counts only regular posts that were really built on it, once each, from plans made after it ended", () => {
+    const good = { x: 1.5, out: 30 };
+    const not = (item: Item, row: Parameters<typeof outcome>[0][number] = good) => read([post(), post(), item], [good, good, row]);
+    expect(not(post())).not.toBeNull();
+    expect(not(post({ builtOn: undefined }))).toBeNull();
+    expect(not(post({ builtOn: ["e9other"] }))).toBeNull();
+    expect(not(post({ experiment: "e9other" }))).toBeNull();
+    expect(not(post({ decision: { status: "rejected" } }))).toBeNull();
+    expect(not(post(), { ...good, extra: { duplicate: true } })).toBeNull();
+    expect(not(post(), { ...good, result: { apart: "trial" } })).toBeNull();
+    expect(read([post(), post(), post()], [good, good, good], 30)).toBeNull();
+  });
+});
+
+const row = (since: Since | null, o: Partial<LessonRow> = {}, verdict: "supported" | "not_supported" = "supported"): LessonRow => ({
+  id: "r1", experiment_id: ID, hypothesis: "Faces first get more saves.", status: "done", versions: null, result: { verdict, measured: 5, ahead: null, posts: null, since }, closed_at: ago(60), updated_at: ago(1), ...o,
+});
+const since = (verdict: Since["verdict"], median: number, last = 20): Since => ({ verdict, measured: 4, median, lastAt: ago(last), at: ago(1) });
+const lesson = (r: LessonRow) => lessonsFrom([r], new Set(), NOW)[0];
+
+describe("a lesson with regular posts since", () => {
+  it("is marked for testing again once those posts fall below the usual, with the number and a next step", () => {
+    const l = lesson(row(since("not_supported", 0.7)));
+    expect(l.recheck).toBe("stopped");
+    const text = lessonsEvidence([l]);
+    expect(text).toContain("Since then, 4 regular posts built on it typically did 0.7x your usual.");
+    expect(text).toContain("Worth testing again: the regular posts built on it since are below your usual.");
+    expect(lessonAction(l)).toMatch(/^Leave it out of the next plan/);
+    expect(lessonInsights([l], NOW)[0].fingerprint).toBe(`lesson:${ID}:supported:stopped`);
+    expect(lessonsEvidence([lesson(row(since("faded", 1.1)))])).toContain("the latest regular posts built on it fell below your usual");
+  });
+  it("isn't called old while recent regular posts still beat the usual, and is once they are old too", () => {
+    const old = { closed_at: ago(200) };
+    expect(lesson(row(null, old)).recheck).toBe("old");
+    expect(lesson(row(since("supported", 1.4), old)).recheck).toBe(false);
+    expect(lesson(row(since("supported", 1.4, 120), old)).recheck).toBe("old");
+    expect(lesson(row(since("mixed", 1), old)).recheck).toBe("old");
+  });
+  it("is as before without any, and a lesson that isn't a lead has none", () => {
+    expect(lesson(row(null))).toMatchObject({ recheck: false, since: null });
+    expect(lesson(row(null)).line).not.toContain("Since then");
+    expect(lesson(row(since("supported", 1.4), {}, "not_supported")).since).toBeNull();
+  });
+});
+
+describe("a plan post that cites an experiment's result", () => {
+  const evidence = { experimentResults: [{ id: ID, ended: true, lead: true }, { id: "emw1c21u01", ended: true, lead: false }, { id: "emw1c21u02", ended: false, lead: true }] } as unknown as Evidence;
+  const item = (o: Item) => polishItem({ day: "Monday", concept: "c", hook: "h", format: "Reel", rationale: "", evidence: "", predictedPerformance: "", ...o } as never, evidence);
+  const split = (...observed: string[]) => ({ evidenceSplit: { observed, reading: "r", expect: "e", basis: "data" } });
+
+  it("keeps the line without the code, stays 'data', and carries the experiment", () => {
+    const p = item(split(`[${ID}, ended Dec 21, 2026] supported by 5 test posts: faces first.`));
+    expect(p.evidenceSplit).toMatchObject({ observed: ["Supported by 5 test posts: faces first."], basis: "data" });
+    expect(p.builtOn).toEqual([ID]);
+  });
+  it("doesn't build on one that isn't a lead, though it is still a source", () => {
+    const p = item(split("[emw1c21u01] Not supported by 3 test posts: long intros."));
+    expect(p.evidenceSplit?.basis).toBe("data");
+    expect(p.builtOn).toBeUndefined();
+  });
+  it("never marks a test post, and turns a 'test' of a finished experiment into a post built on it", () => {
+    expect(item({ ...split(`[${ID}] Supported.`), experiment: "emw1c21u02" })).toMatchObject({ experiment: "emw1c21u02", builtOn: undefined });
+    expect(item({ ...split(), experiment: ID, version: "a" })).toMatchObject({ experiment: undefined, version: undefined, builtOn: [ID] });
+  });
+  it("ignores what the model writes under builtOn, and an id it wasn't shown", () => {
+    const p = item({ ...split("[e5unknown] Supported."), builtOn: ["e5unknown"] });
+    expect(p.builtOn).toBeUndefined();
+    expect(p.evidenceSplit).toMatchObject({ observed: [], basis: "thin" });
+  });
+  it("keeps a post cited in the same bracket, and still refuses one that was never listed", () => {
+    const known = new Set(["P3"]);
+    const of = (l: string) => cleanEvidenceSplit(split(l).evidenceSplit, known, [ID])?.observed;
+    expect(of(`[P3, ${ID}] Your kitchen Reel led.`)).toEqual(["[P3] Your kitchen Reel led."]);
+    expect(of(`[P9, ${ID}] Your kitchen Reel led.`)).toEqual([]);
+  });
+  it("survives a save from the browser, bounded and never beside a test", () => {
+    const [p] = sanitizePlanItems([{ day: "Monday", concept: "c", builtOn: [ID, ID, "nope!", 4] }]);
+    expect(p.builtOn).toEqual([ID]);
+    expect(normalizePlanItem({ day: "Monday", concept: "c", builtOn: [ID], experiment: "e1abc" } as never).builtOn).toBeUndefined();
+  });
+  it("offers only results it showed: a rechecked lesson can be cited, not built on", () => {
+    const l = lesson(row(since("not_supported", 0.7)));
+    expect(citableResults([{ id: "e1run", result: { verdict: "supported" } }, { id: "e2early", result: { verdict: "too_early" } }, { id: ID, result: { verdict: "supported" } }], [l])).toEqual([{ id: ID, ended: true, lead: false }, { id: "e1run", ended: false, lead: true }]);
+  });
+});
+
+describe("keeping it on the record", () => {
+  type Answer = { data?: unknown; error?: unknown };
+  const db = (answers: Record<string, Answer>) => {
+    const writes: { set: unknown; where: string[] }[] = [], filters: string[] = [];
+    return { writes, filters, from: (t: string) => {
+      const where: string[] = [];
+      let set: unknown;
+      const q: Record<string, unknown> = {};
+      for (const k of ["select", "not", "order", "limit", "or"]) q[k] = () => q;
+      q.eq = (c: string, v: unknown) => { (set ? where : filters).push(`${set ? "" : `${t} `}${c}=${v}`); return q; };
+      q.is = (c: string, v: unknown) => { filters.push(`${t} ${c} is ${v}`); return q; };
+      q.update = (v: unknown) => { set = v; writes.push({ set: v, where }); return q; };
+      q.then = (ok: (v: unknown) => void) => ok(set ? { error: null } : { data: [], error: null, ...answers[t] });
+      return q;
+    } };
+  };
+  const strategy = (...running: string[]) => ({ experiments: running.map((id) => ({ id, status: "running" })) }) as never;
+  const plans = { data: [plan("p", 40, [post(), post(), post()])] };
+  const low = () => new Map([["p", outcome([{ x: 0.5, out: 30 }, { x: 0.7, out: 25 }, { x: 0.8, out: 20 }])]]);
+  beforeEach(() => { loadPlanOutcomes.mockReset(); loadPlanOutcomes.mockResolvedValue(low()); });
+
+  it("adds what the posts showed to this owner's record and changes nothing else in it", async () => {
+    const svc = db({ growth_experiments: { data: [row(null)] }, plans });
+    expect(await recordSince(svc, "owner1", "ws1", strategy(), NOW, svc)).toBe(1);
+    expect(svc.writes).toEqual([{ set: { result: { ...row(null).result, since: { verdict: "not_supported", measured: 3, median: 0.7, lastAt: ago(20), at: NOW.toISOString() } } }, where: ["id=r1", "user_id=owner1"] }]);
+    expect(svc.filters).toEqual(expect.arrayContaining(["growth_experiments user_id=owner1", "growth_experiments workspace_id=ws1", "plans user_id=owner1"]));
+  });
+  it("writes nothing when nothing changed, or there are too few posts to say", async () => {
+    const kept = row({ verdict: "not_supported", measured: 3, median: 0.7, lastAt: ago(20), at: ago(5) });
+    const svc = db({ growth_experiments: { data: [kept] }, plans });
+    expect(await recordSince(svc, "o", null, strategy(), NOW, svc)).toBe(0);
+    loadPlanOutcomes.mockResolvedValue(new Map([["p", outcome([null, null, null])]]));
+    expect(await recordSince(svc, "o", null, strategy(), NOW, svc)).toBe(0);
+    expect(svc.writes).toEqual([]);
+  });
+  it("leaves a running experiment alone, and does nothing without the strategy", async () => {
+    const svc = db({ growth_experiments: { data: [row(null)] }, plans });
+    expect(await recordSince(svc, "o", null, strategy(ID), NOW, svc)).toBe(0);
+    expect(await recordSince(svc, "o", null, null, NOW, svc)).toBe(0);
+    expect(loadPlanOutcomes).not.toHaveBeenCalled();
+  });
+  it("throws on a failed read instead of recording an answer", async () => {
+    const bad = db({ growth_experiments: { data: null, error: { code: "57014", message: "timeout" } } });
+    await expect(recordSince(bad, "o", null, strategy(), NOW, bad)).rejects.toMatchObject({ code: "57014" });
+    const svc = db({ growth_experiments: { data: [row(null)] }, plans });
+    loadPlanOutcomes.mockRejectedValue(new Error("no numbers"));
+    await expect(recordSince(svc, "o", null, strategy(), NOW, svc)).rejects.toThrow("no numbers");
+    expect(svc.writes).toEqual([]);
+  });
+
+  it("survives the daily refresh of an experiment the strategy still lists, unless its verdict changed", async () => {
+    const kept = since("supported", 1.4);
+    const refresh = async (verdict: string) => {
+      const had = { ...row(kept), workspace_id: null, platform: null };
+      const svc = db({ growth_experiments: { data: [had] } });
+      // The refresh reads the row back after writing it.
+      const from = svc.from;
+      svc.from = (t: string) => { const q = from(t); q.single = async () => ({ data: { id: "r1" }, error: null }); return q; };
+      const strat = { primary_objective: "o", experiments: [{ id: ID, hypothesis: "h", status: "done" }] } as never;
+      await recordExperiments({ ownerId: "o", workspace: null } as never, strat, [{ id: ID, hypothesis: "h", status: "done", result: { verdict, measured: 5, tests: [] } }] as never, [], NOW, svc);
+      return (svc.writes[0].set as { result: { since?: Since } }).result.since;
+    };
+    expect(await refresh("supported")).toEqual(kept);
+    expect(await refresh("too_early")).toEqual(kept);
+    expect(await refresh("mixed")).toBeUndefined();
+  });
+});
