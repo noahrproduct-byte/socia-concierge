@@ -208,6 +208,30 @@ Left, with the reason:
 - Full-suite failures in both reviewers' runs were 5 s time limits on a machine at load 100+, in files this branch
   does not touch; each passed alone.
 
+## Review round 2, 2026-12-23: sentinel FAIL (second fail: the task is Blocked for Noah, board row EP1)
+
+Sentinel confirmed fixed: the five-line cap (all nine lines survive a new cut, pacing, shot fitting, the finished
+repair and a save), the check's scope, the script found in `expanded`, typing in a designed line, Tell SOCIA's
+added and edited lines, the panel hint. It found, in the round 1 fixes:
+
+- Blocker A: the "person chose a length" test used `creative.durationSec`, which also holds SOCIA's own
+  recommendation, and the recommendation read a script's "1. 0 to 5s" as "about 15 seconds". A script whose first
+  beat ends at 5 s or later lost its own length and the guide spoke of a length "the person chose".
+- Should-fix B: changing a designed line's look cut its words to the new look's limit.
+- Should-fix C: `numberedPick.ts` still assumed five lines.
+- Nit D: with nine lines, the reading-time extension can leave two close lines up at once for half a second.
+
+Fixes written and tested after the fail, NOT reviewed (head of the branch, "WIP round 2 fixes"):
+
+- A: `recommend` (creative.ts) reads no length from a timed script; QuickEdit passes `length: false` only when
+  the person set a length themselves (`mine`) or through a style they chose (`chose`).
+- B: changing the look keeps the words whole; typing never cuts existing words, it only stops the line growing
+  past the look's limit; picking Hook Pair on a line that can be set as designed text marks it designed.
+- C: `numberedPick.ts` uses `MAX_TEXT_LAYERS`.
+- D: not done.
+
+A third review round needs Noah's word.
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.

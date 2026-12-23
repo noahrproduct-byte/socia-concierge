@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Minus, Plus, Trash2, ArrowUp, ArrowDown, Type, X } from "lucide-react";
 import { PresetThumb } from "./TextOverlay";
 import { fmtClock, type EdlText } from "@/lib/studioClips/types";
-import { DESIGNED_MAX, MAX_TEXT_LAYERS, TEXT_PRESETS, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
+import { DESIGNED_MAX, MAX_TEXT_LAYERS, TEXT_PRESETS, designedLine, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
 import type { FontId } from "@/lib/studioClips/style";
 import type { SafeZoneId } from "@/lib/safeZones";
 import { canvasMeasure, fitMessage, layoutTextLayer, presetFonts } from "@/lib/textRender";
@@ -112,8 +112,11 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
   const changePreset = (id: string, presetId: TextPresetId) => {
     const cur = layers.find((l) => l.id === id);
     if (!cur) return;
-    const preset = TEXT_PRESETS[presetId];
-    update(id, { presetId, slot: undefined, text: clampWords(cur.text, preset.maxChars) });
+    // The words stay whole when the look changes: a line too long for the new look says so under it (fit), and the
+    // save moves it to a roomier look, never cutting a word the person did not delete. Until 2026-12-23 this cut the
+    // line to the new look's length, and going back did not bring the words back.
+    const designed = presetId === "hook_pair" && !cur.text.includes("\n") && designedLine(cur.text) !== null;
+    update(id, { presetId, slot: undefined, designed: designed ? true : undefined });
     setPicking(null);
   };
   const openRow = (l: EdlText) => { const next = open === l.id ? null : l.id; setOpen(next); if (next) onOpen?.(l); };
@@ -174,7 +177,7 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
                       autoFocus={!l.text}
                       placeholder={preset.lead ? "200+\nthe line under the number" : preset.sample}
                       aria-invalid={Boolean(problem)}
-                      onChange={(e) => update(l.id, { text: clampChars(e.target.value, most), shortened: undefined })}
+                      onChange={(e) => update(l.id, { text: clampChars(e.target.value, Math.max(most, count)), shortened: undefined })}
                     />
                   </label>
                   {preset.lead && <small className="ov-source">{l.designed ? "The first words are bold and the last ones are set large. Press return where you want the break." : "First line is the number, the next line sits under it."}</small>}

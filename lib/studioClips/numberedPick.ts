@@ -7,6 +7,7 @@
 // No import from scenes.ts or themes/: this module is imported by the build only, never in a cycle with them.
 
 import { timeline, type TimelineSegment } from "./timeline";
+import { MAX_TEXT_LAYERS } from "@/lib/textPresets";
 import { END_CARD_SEC } from "./teach";
 import type { EdlScene } from "./scenes";
 import type { Edl } from "./types";
@@ -105,7 +106,7 @@ export function numberEachShot(edl: Edl, person: string | null | undefined): Edl
     const end = r2(cardAt);
     if (end - at >= 1) {
       // In the place of the last plain line when the cut already has as many lines as it keeps (edl.ts MAX_TEXT_LAYERS).
-      if (text.length >= 5) { const drop = text.map((y) => y.role).lastIndexOf("mid"); text = text.filter((_, k) => k !== drop); }
+      if (text.length >= MAX_TEXT_LAYERS) { const drop = text.map((y) => y.role).lastIndexOf("mid"); text = text.filter((_, k) => k !== drop); }
       text = [...text, { id: "ask", at, end, text: COMMENT_LINE, role: "cta", presetId: "caption_bar" }];
       notes.push(`Put your ask to comment on screen over the last shot: “${COMMENT_LINE}”.`);
     }

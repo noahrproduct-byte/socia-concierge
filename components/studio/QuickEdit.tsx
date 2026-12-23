@@ -457,8 +457,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // The general guide; with a production plan, the plan comes before it and sets the length.
       // A timed script in the box (Ask SOCIA's "Open in the editor") sets the length and its on-screen lines too:
       // until 2026-12-23 a 38-second script was made as a 28-second video because this guide said 15 to 30.
-      // A length the person chose stands: the script then sets the beats and the lines, not the seconds.
-      const scripted = choice.plan || choice.ref ? null : scriptGuide(choice.prompt, { length: !choice.creative.durationSec });
+      // A length the person chose stands (their own setting, or a style they chose in Ask SOCIA): the script then sets
+      // the beats and the lines, not the seconds. A length SOCIA only recommended does not replace the script's.
+      const scripted = choice.plan || choice.ref ? null : scriptGuide(choice.prompt, { length: !(choice.mine.durationSec || choice.chose.durationSec) });
       const general = choice.plan || choice.creative.durationSec || choice.ref || scripted ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       const guide = scripted ? `${scripted}\n\n${general}` : general;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
