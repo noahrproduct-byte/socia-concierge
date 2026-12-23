@@ -62,12 +62,12 @@ repeats its "On screen:" line; never cut in the middle. Tests with the Salvo's s
       stays labelled as SOCIA-written text (Noah's rule: SOCIA's guidance is never read as the customer's
       request); what makes the lines required is that the person chose to make this script. My reading: tell Noah.
 - [x] 3. Length follows the script's times when it gives them; the "15 to 30 seconds" guide line is dropped then.
-- [ ] 4. Reading time: every line stays long enough to read and does not run past its beat; re-pacing keeps both.
+- [x] 4. Reading time: every line stays long enough to read and does not run past its beat; re-pacing keeps both.
 - [x] 5. No default end card ask when the script gives its own closing lines; the note and the card agree.
-- [ ] 6. Designed text by default: bold sans line plus italic serif key words, settle entrance, soft shade, accent
+- [x] 6. Designed text by default: bold sans line plus italic serif key words, settle entrance, soft shade, accent
       taken from the video; replaces the copied account look as the starting look (a look the person chose
       still wins). Push-in on shots if not already on.
-- [ ] 7. The summary line states what was made (sound on or off, number of lines).
+- [x] 7. The summary line states what was made (sound on or off, number of lines).
 - [ ] 8. Tests, type check, lint, antiSlop and designBudget, full suite; lab browser check; qa; sentinel.
 - [ ] 9. PR; ask Noah to merge; real remake of the Salvo's script needs his go (credits).
 
@@ -148,6 +148,30 @@ Committed as WIP so nothing is lost. Each group must be read, not blindly regene
    Check whether the Clean push-in overrides or adds to a director's move; it must not.
 4. "A → B reads A to B; edge arrows go; the person's own lines are kept", "the person's line a step dropped
    comes back on the saying it was on": check for a real behaviour change (the line break inside kept lines).
+
+## Built, 2026-12-23 (all committed; whole suite green apart from one timing test that passes alone)
+
+- Step 6: `designedLine` (lead up to 26, key up to 30 characters; break at the last sentence end, comma, "+" or
+  "&", else before the last word or two). The words are stored as written with `designed: true` and
+  `presetId: "hook_pair"`; the break is made when the line is drawn (`ClipComposition.tsx` TextLayer). A stored
+  Hook Pair line without the flag draws as before. Too long for a pair: the old plain look. `renderTextLayer`
+  draws a too-long pair as a plain Caption rather than nothing. Clean theme: push-in 1 to 1.035 with
+  `quietOnly` (schema field added) so talking takes cut into parts do not jump. Settle entrance already existed.
+- Measured in the browser with the editor's real fonts at 1080 wide (827 px available): the eight Salvo's lines
+  fit (widest bold lead 778 px at 56 px). Seen drawn in `/dev/studio-lab?screen=editor` (lab fixture line t1 is
+  now designed): bold "Wait for the cheese", italic serif "pull" (before the last-word tweak).
+- Recorded cuts in `lib/studioClips/__snapshots__` changed only in `presetId`, `designed`, `motion.zoom` and the
+  style note wording; `cutFunctions.flag-off.before-record.json` aligned by script after checking the rows
+  matched apart from those fields.
+- NOT changed: the pinned editing-knowledge entry `clean-default-text` still says "no italic or script face".
+  Changing it needs its paid evaluation and the seed SQL in production: Noah's decision.
+- Step 4: `fitTextToShots` leaves a line alone unless three quarters of its reading time remains; `applyPacing`
+  caps a line SOCIA placed at `PACING.holdMaxSec` 6 s (or 1.5 times its reading time). The exact step that cut
+  "Every guest gets..." to 1.2 s on build 12106c38 was not traced.
+- Step 7: the style note and the editor line say "That style goes for:".
+- Not done: the first script line (78 characters) is too long for designed text and stays plain; a long hook
+  could be shown as two designed moments, which needs the model or the script writer to split it. No real
+  remake has been run (credits). Sentinel and qa reviews, PR.
 
 ## Risks
 

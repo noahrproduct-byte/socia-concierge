@@ -286,7 +286,7 @@ export const PAIR_KEY_MAX = 30;
  * serif. Noah, 2026-12-23, after the hand-cut Salvo's holiday Reel: this is the default for every new line, in
  * place of the small plain caption ("it should always try to make it premium"). The words are never changed; only
  * where the line breaks is chosen: at the last sentence end, comma, "+" or "&" that leaves both parts in range,
- * else before the last words, never leaving the lead on a word that promises another ("your", "the", "from").
+ * else before the last word or two, with as much of the line in the bold lead as fits.
  * Null when the line is too long to set this way: it keeps the plain look (presetForLine).
  */
 export function designedLine(text: string): string | null {
@@ -310,17 +310,15 @@ export function designedLine(text: string): string | null {
     const [lead, key] = at(i);
     if (ok(lead, key)) return `${lead}\n${key}`;
   }
-  // Otherwise before the last word (the last two when it is a short word or an emoji), moving words down until the lead fits.
-  const first = words.length - (bare(words[words.length - 1]).length <= 2 ? 2 : 1);
-  let fallback: string | null = null;
+  // Otherwise before the last word (the last two when it is a short word or an emoji: "cheese pull", not "pull"),
+  // moving words down until the lead fits.
+  const first = words.length - (bare(words[words.length - 1]).length <= 4 ? 2 : 1);
   for (let i = Math.max(1, first); i >= 1; i--) {
     const [lead, key] = at(i);
     if (charCount(key) > PAIR_KEY_MAX) break;
-    if (charCount(lead) > PAIR_LEAD_MAX) continue;
-    if (!DANGLING.has(bare(words[i - 1]))) return `${lead}\n${key}`;
-    fallback ??= `${lead}\n${key}`;
+    if (charCount(lead) <= PAIR_LEAD_MAX) return `${lead}\n${key}`;
   }
-  return fallback;
+  return null;
 }
 
 /** How many lines of text one video may carry. */
