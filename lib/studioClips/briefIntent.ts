@@ -86,12 +86,14 @@ export function keepBriefWords<T extends { text: string }>(lines: T[], brief: st
     // What sits between the person's words: a line break there is their own.
     const gaps = hit.split(WORD).slice(1, -1);
     let k = 0;
+    const paired = (l as { presetId?: string }).presetId === "hook_pair";
     const parts = l.text.split(/([\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*)/u);
     const text = parts.map((p, i) => {
       if (i % 2 === 1) return theirs[k++];
       // A separator between two words: the line's own, except a line break the person's line doesn't have.
       const between = i > 0 && i < parts.length - 1;
-      return between && /\n/.test(p) && !/\n/.test(gaps[(i - 2) / 2] ?? "") ? p.replace(/\s*\n\s*/g, " ") : p;
+      // A designed line (the Hook Pair) keeps its break: it is how the look is set, not a change to their words.
+      return between && !paired && /\n/.test(p) && !/\n/.test(gaps[(i - 2) / 2] ?? "") ? p.replace(/\s*\n\s*/g, " ") : p;
     }).join("");
     return text === l.text ? l : { ...l, text };
   });

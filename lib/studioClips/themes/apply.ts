@@ -152,7 +152,8 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   // The opening line takes the theme's title look; the words are the person's.
   const title = theme.typography.titlePreset as TextPresetId;
   const text = edl.text.map((t) => {
-    if (t.role !== "opening" || !isTextPresetId(title)) return t;
+    // An opening already set as designed text (the Hook Pair) keeps it under a plain title look: the pair is the default now.
+    if (t.role !== "opening" || !isTextPresetId(title) || (t.presetId === "hook_pair" && title === "hook_title")) return t;
     const fit = fitLine(t.text, TEXT_PRESETS[title]);
     // A theme changes how the line looks, never what it says: words that don't fit the theme's title look keep
     // the look they have (until 2026-11-26 they were cut short at a whole word). Where the person put the line stays.

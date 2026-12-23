@@ -108,7 +108,7 @@ const OWN: SeedTechnique[] = [
     id: "clean-default-text",
     name: "Clean default text",
     category: "typography",
-    description: "When nobody has asked for a look, on-screen text and captions are set clean and modern: a sans-serif face, white, no background box, no underline, and no italic or script face. A soft shadow or a thin outline may be added only where white text would not be readable, and it can be removed.",
+    description: "When nobody has asked for a look, on-screen text and captions are set clean and modern: white, no background box, no underline, a soft shadow so the words read over footage. Captions of speech are a sans-serif face with no italic or script face. An on-screen line SOCIA adds is designed text: a bold sans-serif line with its key words set big in an italic serif below it, when the line is short enough to set that way; a longer line stays plain sans-serif (Noah, 2026-12-23, replacing the 2026-11-29 rule that the italic serif was never a default).",
     purpose: "Text that looks like a professionally edited Reel, TikTok or Short and never imposes a decorative style the person did not choose.",
     useCases: [
       "Any new video where the person, the brand's confirmed preferences and the chosen reference say nothing about text style",
@@ -122,7 +122,7 @@ const OWN: SeedTechnique[] = [
     objectives: ["readability", "professional look"],
     mistakes: [
       "Adding a dark box just because text sits over footage",
-      "Setting a key word in an italic serif by default",
+      "Setting captions of speech in an italic or script face by default",
       "Keeping a decorative account style the person never asked for",
     ],
     capabilities: ["text_background_video_wide", "font_video_wide", "text_preset", "caption_style"],

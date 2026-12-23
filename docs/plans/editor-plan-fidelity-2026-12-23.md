@@ -83,6 +83,72 @@ repeats its "On screen:" line; never cut in the middle. Tests with the Salvo's s
   guide has to get it right the first time. Only a real remake (credits, Noah's go) shows whether it does.
 - Left: 4 (reading time), 6 (designed text default, settle entrance, push-in), 7 (summary line), 8, 9.
 
+## Map of the text system (read 2026-12-23, for steps 4, 6, 7)
+
+- Presets: `TEXT_PRESETS` in `lib/textPresets.ts:118-206`. `hook_pair` (:122-131) is already the wanted look:
+  Montserrat 800 lead plus Instrument Serif italic 400 key, shadow, top, pop. The split is a `\n` in the text:
+  first line sans, the rest serif; a single line draws all serif. `asHookPair(text)` (:266) makes the split but
+  only a test calls it (null under 3 words or key over 14 characters). `hook_pair.maxChars` is 34; `fitLine`
+  (:337) sends longer lines to `caption_bar`.
+- The model gives only at/end/text/role (`lib/studioClips/analysis.ts:389`); presets are assigned in code.
+  Fresh cuts: `presetForLine` (`lib/textPresets.ts:256`, called at `lib/studioClips/edl.ts:486`). Other
+  `caption_bar` defaults: `presetForRole` :290 (stored cuts, leave), `fitLine` :340, `newCut.ts:49`,
+  `overlay.ts:66`, `numberedPick.ts:109`, `lib/studioFixes.ts:53`.
+- The current default is a recorded decision ("never the default", `textPresets.ts:251`,
+  `lib/editingKnowledge/seed/techniques.ts:125`), pinned by `lib/studioClips/defaultLook.test.ts:183-184, :208`.
+  Noah's word on 2026-12-23 replaces it: update the comment, the seed and those tests, and say so.
+- Theme: `DEFAULT_THEME_ID = "clean"` (`themes/index.ts:27`), `clean.json:30-31` `titlePreset: "hook_title"`,
+  `titleAnimation: "settle"`; `applyTheme` sets titlePreset on opening lines only (`themes/apply.ts:153-162`).
+  The account's read look sets font and accent only (`styleTemplates.ts:82`), not presets.
+- Drawing: preview and export share `components/studio/remotion/ClipComposition.tsx`; `TextLayer` (:154) draws a
+  canvas PNG via `lib/textRender.ts:285`. Settle exists (:200-207): 5 frames, blur 8 px, scale 1.08, skipped when
+  textBox is "outline"; fade out 3 frames (:180). Serif italic is in `public/fonts/editor/manifest.json`.
+- Push-in exists: `segment.motion.zoom` (`motion.ts:53`), defaulted from theme `motion.zoom`
+  (`themes/apply.ts:100`); `clean.json:50` is `kind: "none"`; editorial.json is in, 1 to 1.05. Setting clean to
+  in, 1 to 1.035 covers every unlocked shot (also stored "clean" cuts when re-themed).
+- Timing: `minReadSec` (`pacing.ts:70`) 0.8 s + 0.045 s per character, 1 to 4 s, enforced in `applyPacing`
+  (:153-160). `fitTextToShots` (`cutCheck.ts:157`) only trims a spill under 0.6 s: no hard rule that a line ends
+  with its shot, and nothing caps how long a line stays (the 10 s "Pizza. Pasta. Stromboli.").
+- Summary: `EDIT_STYLES.process.summary` (`profiles.ts:40`), fixed copy, used by `styleNote` (:266) and
+  `ClipBuilder.tsx:1360`; snapshots contain it.
+- Traps: `keepBriefWords` (`briefIntent.ts:72-94`) turns an added `\n` into a space on lines the person quoted,
+  and `asNewCut` runs it late, so a quoted pair would draw all serif; `cleanLook` (`keepWords.ts:341`) turns
+  short `caption_bar` lines into `hook_title`.
+- The Mac's disk filled a second time right after this was read; commands stopped again.
+
+## Step 6 as built (uncommitted until tests pass)
+
+- `designedLine(text)` in `lib/textPresets.ts` (lead up to 26 characters, key up to 30); `lib/studioClips/edl.ts`
+  uses it for fresh lines without a preset, as `hook_pair`; too long means the old plain look.
+- `themes/apply.ts` keeps an opening `hook_pair` under the Clean theme's `hook_title`.
+- `lib/textRender.ts` `renderTextLayer`: a line with a lead that is too long draws as a plain Caption, never nothing.
+- `briefIntent.ts` `keepBriefWords` keeps the pair's line break on a quoted line.
+- `themes/clean.json` zoom: in, 1 to 1.035 (push-in on every unlocked shot).
+- `lib/editingKnowledge/seed/techniques.ts` `clean-default-text` reworded for Noah's 2026-12-23 word.
+- The settle entrance already existed (5 frames, blur 8 px, scale 1.08) for text without an outline: not changed.
+- Next: run the whole suite, fix pinned tests and snapshots (`defaultLook.test.ts:183`, any fresh-cut fixture),
+  add tests for `designedLine` with the nine Salvo's lines, then steps 4 and 7.
+
+## Step 6 test fallout (2026-12-23): 28 failing tests in `npx vitest run lib`, by group
+
+Committed as WIP so nothing is lost. Each group must be read, not blindly regenerated:
+
+1. Parity suites that pin main's exact model params and saved rows: `cutInputs.parity.test.ts` (4),
+   `cutKnowledge.wiring.test.ts` (3), `cutKnowledgeOn.parity.test.ts` (2), `brandLook.parity.test.ts` (1),
+   `existingStyleReader.test.ts` (1, "equals the package acdc58a0's code"), the pinned seed ("update PINNED only
+   on purpose", "regenerate with `node scripts/editing-knowledge-seed.mjs`"), `creativeDecision/plan.test.ts`
+   (guide size and price). Cause: the reworded `clean-default-text` seed entry, the saved lines' `presetId` and
+   text break, and the Clean theme's zoom. Question to settle first: whether the seed rewording should instead
+   be a new seed version (the tests speak of seed versions), and whether "switch off" paths (EDITING_KNOWLEDGE
+   off) must stay byte-for-byte main's, in which case the designed default needs to sit where those paths
+   do not pass, or the pins are updated on purpose with Noah's word cited.
+2. `defaultLook.test.ts` (9): the 2026-11-29 decision tests ("drawn plain: no box, no italic"), quoted-line
+   tests. Update to the 2026-12-23 rule; check the quoted-line ones are only about the look, not lost words.
+3. Theme zoom: "keeps its camera move and its speed through the theme", "a move on the middle part stays there".
+   Check whether the Clean push-in overrides or adds to a director's move; it must not.
+4. "A → B reads A to B; edge arrows go; the person's own lines are kept", "the person's line a step dropped
+   comes back on the saying it was on": check for a real behaviour change (the line break inside kept lines).
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.

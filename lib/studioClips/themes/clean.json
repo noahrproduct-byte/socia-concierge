@@ -48,9 +48,9 @@
   },
   "motion": {
     "zoom": {
-      "kind": "none",
+      "kind": "in",
       "from": 1,
-      "to": 1,
+      "to": 1.035,
       "ease": "inOut"
     },
     "punchIn": 0,

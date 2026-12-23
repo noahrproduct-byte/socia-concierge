@@ -6,7 +6,7 @@ import { sanitizeCovers, sanitizeSpellings } from "./oneClip";
 import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, presetForRole } from "@/lib/textPresets";
+import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, designedLine, presetForRole } from "@/lib/textPresets";
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
@@ -483,7 +483,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       // The person's own lines are kept as typed: a save, or a build whose brief has an arrow in it (a line quoted
       // from the brief must stay letter for letter, or keepPersonLines puts the original back as a second line).
       const said = opts.fresh && !opts.arrowsAsked ? plainArrows(t.text) || t.text : t.text;
-      const fit = fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
+      // A new line SOCIA wrote is designed text when its words allow it (lib/textPresets.ts designedLine, Noah 2026-12-23).
+      const designed = opts.fresh && !isTextPresetId(t.presetId) ? designedLine(said) : null;
+      const fit = designed ? { text: designed, preset: TEXT_PRESETS.hook_pair, slot: undefined, shortened: false } : fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
