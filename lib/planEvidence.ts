@@ -19,9 +19,8 @@ import { activeFindings } from "./intel/insightStore";
 import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { reasonLabel } from "./planItems";
 import { experimentResults } from "./experimentsLoad";
-import { experimentsEvidence } from "./experiments";
 import { loadLessons } from "./growthEngine/store";
-import { citableResults, lessonsEvidence } from "./growthEngine/lessons";
+import { experimentsForPlan } from "./growthEngine/lessons";
 import type { GrowthStrategy } from "./strategy";
 import type { Deliverable } from "./schema";
 import { intelFor } from "./intel/profileLoad";
@@ -565,7 +564,7 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
 
   const [experiments, lessons] = await Promise.all([
     experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => []),
-    lessonsWs === undefined ? [] : loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date()).then((l) => l ?? []),
+    lessonsWs === undefined ? [] : loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date(), undefined, 50).then((l) => l ?? []),
   ]);
 
   return {
@@ -576,10 +575,8 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     playbookBlock: playbook,
     // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
     decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
-    experimentsBlock: experimentsEvidence(experiments),
-    // For the brand's own workspace (lessons are kept under it), never the competitor scope; a caller that names neither gets none.
-    lessonsBlock: lessonsEvidence(lessons),
-    experimentResults: citableResults(experiments, lessons),
+    // Lessons are read for the brand's own workspace (they are kept under it), never the competitor scope; a caller that names neither gets none.
+    ...experimentsForPlan(experiments, lessons),
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.

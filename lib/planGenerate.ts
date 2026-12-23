@@ -95,11 +95,13 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   // result later says whether the lesson still holds (lib/growthEngine/since.ts). A finished experiment is never
   // tested by a plan post, so the model putting one under `experiment` means the post builds on it.
   const results = evidence?.experimentResults ?? [], ended = results.find((r) => r.ended && r.id === rest.experiment);
-  if (ended) Object.assign(rest, { experiment: undefined, version: undefined });
+  // It is a regular post then, so nothing on it may still call it a test: no result of a test will come.
+  if (ended) Object.assign(rest, { experiment: undefined, version: undefined, ...(/^\W*(?:an?\s+)?(?:experiment|test)\W*$/i.test(rest.predictedPerformance ?? "") ? { predictedPerformance: "" } : {}) });
+  const split = ended && p.evidenceSplit?.basis === "experiment" ? { ...p.evidenceSplit, basis: "data" as const } : p.evidenceSplit;
   const lines = Array.isArray(p.evidenceSplit?.observed) ? p.evidenceSplit.observed.filter((l) => typeof l === "string").join("\n") : "";
   const leads = results.filter((r) => r.lead).map((r) => r.id);
   const builtOn = leads.filter((id) => id === ended?.id || resultsCited(lines, [id]).length);
-  return normalizePlanItem({ ...rest, builtOn: builtOn.length ? builtOn : undefined, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known, results.map((r) => r.id)) });
+  return normalizePlanItem({ ...rest, builtOn: builtOn.length ? builtOn : undefined, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(split, known, results.map((r) => r.id)) });
 }
 
 const SAVED_COLS = "id, client_handle, niche, platform, data, created_at";

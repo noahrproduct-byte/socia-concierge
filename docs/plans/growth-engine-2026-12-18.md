@@ -326,7 +326,6 @@ Built (`lib/growthEngine/lessons.ts`, `loadLessons` in `lib/growthEngine/store.t
 
 Lessons are read for the brand's own workspace (brandWorkspaceId, or lessonsWorkspaceId from the idea writer), never
 the competitor scope. Any failed read, a missing table or schema-cache error included, is null and stores nothing.
-Known overlap: a done experiment whose plans are still recent appears both live and as a lesson, with the same verdict.
 
 6. **Autopilot's discovery** (built 2026-12-22, `growth-engine-stage-6b`): the newest 4 lessons join its `learned`
    input (`lessonsForAutopilot`), as leads from small tests, never a reason to propose a video as a test.
@@ -342,10 +341,14 @@ Not yet: showing lessons in Manager's Experiments view beyond the finding store;
 2. **How it is judged.** `lib/growthEngine/since.ts`, in the daily refresh: posts from the last 10 plans made after the
    experiment ended, once each, not Trial Reels or collabs, read by `evaluateExperiment`, the one verdict rule, against
    the account's own median. So it takes three settled posts, and two weeks before low numbers count.
-3. **Where it is kept.** In `growth_experiments.result.since`, so there is no SQL. A failed read, or too few posts,
-   leaves what was there. The refresh of an experiment the strategy still lists keeps it while the verdict is the same.
-4. **What it changes.** Below the usual (not supported, or faded): "Worth testing again", with the number, and the
-   writers leave it out. Above the usual within 90 days: the lesson says so and isn't called old. For a version that
+3. **Where it is kept.** In `growth_experiments.result.since`, so there is no SQL: the verdict and how many posts are
+   behind it, no platform numbers, like the result beside it. A failed read, or too few posts, leaves what was there; a
+   platform that can't be read today never hands the question to another one. It names the end it counts from, so an
+   experiment that was run again starts afresh.
+4. **What it changes.** Below the usual (not supported, or faded): "Worth testing again", and the
+   writers leave it out. Above the usual within 90 days: the lesson says so and isn't called old. An
+   experiment that has become a lesson is said once, as the lesson, to the writers, Ask SOCIA and the finding store, so
+   its live reading never advises the opposite. For a version that
    was ahead, this says how posts using it did against the usual, not whether it still beats the other version.
 5. **A fault this fixed.** Before, a plan post citing a lesson or an experiment's result lost that line when it was
    saved, because only post ids counted as sources, and the post was then shown as "Thin data". Those ids are sources

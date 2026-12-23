@@ -3,7 +3,7 @@
 // and lib/growthEngine/store.ts kept in growth_experiments.result: nothing here judges a test again. Pure and
 // client-safe; the reader is loadLessons in lib/growthEngine/store.ts.
 import { confidenceFor, type InsightDraft } from "../intel/insight";
-import { VERDICT_LABEL, type Verdict } from "../experiments";
+import { VERDICT_LABEL, experimentsEvidence, type ExperimentRow, type Verdict } from "../experiments";
 import { CONFIRM_PER_VERSION } from "../experimentVersions";
 import type { ExperimentVersion, VersionKey } from "../strategy";
 
@@ -23,9 +23,11 @@ export type LessonRow = {
 
 /**
  * How the regular posts built on a lesson have done since it ended, read by the same rule as any experiment
- * (evaluateExperiment), against the account's own median. `lastAt` is the newest of them, `at` when SOCIA read them.
+ * (evaluateExperiment), against the account's own median. Like the result itself it keeps the verdict and how many
+ * posts are behind it, no platform numbers: it outlives a disconnected account. `endedAt` is the end it counts from,
+ * `lastAt` the newest of the posts, `at` when SOCIA read them.
  */
-export type Since = { verdict: Verdict; measured: number; median: number; lastAt: string; at: string };
+export type Since = { verdict: Verdict; measured: number; endedAt: string; lastAt: string; at: string };
 
 /** `recheck` is why it may no longer hold, or false. */
 export type Lesson = { id: string; hypothesis: string; verdict: Verdict; measured: number; line: string; at: string; recheck: false | "faded" | "stopped" | "old"; since: Since | null };
@@ -39,7 +41,11 @@ const and = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).
 const n = (x: number, w: string) => `${x} ${w}${x === 1 ? "" : "s"}`;
 const clean = (s: string) => s.trim().replace(/\.$/, "");
 
-const sinceLine = (s: Since) => `Since then, ${n(s.measured, "regular post")} built on it typically did ${s.median}x your usual.`;
+const SINCE: Partial<Record<Verdict, string>> = {
+  supported: "typically beat your usual", not_supported: "typically fell below your usual",
+  faded: "beat your usual at first, then fell below it", mixed: "showed no clear lead or miss against your usual",
+};
+const sinceLine = (s: Since) => (SINCE[s.verdict] ? ` Since then, ${n(s.measured, "regular post")} built on it ${SINCE[s.verdict]}.` : "");
 
 /** What the result says, in one sentence, from the stored verdict only. */
 function said(r: LessonRow): string | null {
@@ -72,12 +78,13 @@ export function lessonsFrom(rows: LessonRow[], liveIds: ReadonlySet<string>, now
     const line = said(r);
     const at = r.closed_at ?? r.updated_at;
     if (!line || !at || Number.isNaN(Date.parse(at))) continue;
-    const since = isLead(r.result.verdict) ? r.result.since ?? null : null;
+    // Counted from another end, before the experiment was run again: it says nothing about this result.
+    const kept = r.result.since, since = isLead(r.result.verdict) && kept && r.closed_at && Date.parse(kept.endedAt) === Date.parse(r.closed_at) ? kept : null;
     const past = (iso: string) => now.getTime() - Date.parse(iso) > RECHECK_AFTER_DAYS * DAY;
     // Regular posts that still beat the usual, and recently, are a newer answer than the experiment's age.
     const holding = since?.verdict === "supported" && !past(since.lastAt);
     const recheck = r.result.verdict === "faded" ? "faded" as const : stopped(since) ? "stopped" as const : past(at) && !holding ? "old" as const : false;
-    out.push({ id: r.experiment_id, hypothesis: clean(r.hypothesis), verdict: r.result.verdict, measured: r.result.measured, line: since ? `${line} ${sinceLine(since)}` : line, at, recheck, since });
+    out.push({ id: r.experiment_id, hypothesis: clean(r.hypothesis), verdict: r.result.verdict, measured: r.result.measured, line: since ? line + sinceLine(since) : line, at, recheck, since });
   }
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, keep);
 }
@@ -106,11 +113,25 @@ export function lessonsEvidence(lessons: Lesson[], keep = LESSONS_KEPT): string 
   return lessons.slice(0, keep).map((l) => `- [${l.id}, ended ${day(l.at)}] ${l.line}${l.recheck ? ` Worth testing again: ${why(l)}. Don't rely on it until a new experiment checks it.` : ""} Next: ${lessonAction(l)}`).join("\n");
 }
 
+/**
+ * An experiment the strategy still lists as done is a lesson too. It is said once, as the lesson: the live reading would
+ * go on advising what the regular posts since have answered. A running one is never a lesson.
+ */
+export function withoutLessons<T extends { id: string }>(experiments: T[], lessons: Pick<Lesson, "id">[] | null): T[] {
+  const ids = new Set((lessons ?? []).map((l) => l.id));
+  return experiments.filter((e) => !ids.has(e.id));
+}
+
+/** What a plan writer is told of experiments, and which of them a post may cite. `lessons` is every one, not only the newest. */
+export function experimentsForPlan(all: ExperimentRow[], lessons: Lesson[]): { experimentsBlock: string; lessonsBlock: string; experimentResults: { id: string; ended: boolean; lead: boolean }[] } {
+  const experiments = withoutLessons(all, lessons);
+  return { experimentsBlock: experimentsEvidence(experiments), lessonsBlock: lessonsEvidence(lessons), experimentResults: citableResults(experiments, lessons) };
+}
+
 /** The experiments a plan post may cite as evidence: every one with a result in the prompt, and whether a post can build on it. */
 export function citableResults(experiments: { id: string; result: { verdict: Verdict } }[], lessons: Lesson[], keep = LESSONS_KEPT): { id: string; ended: boolean; lead: boolean }[] {
   const ended = lessons.slice(0, keep).map((l) => ({ id: l.id, ended: true, lead: isLead(l.verdict) && !l.recheck }));
-  const have = new Set(ended.map((l) => l.id));
-  return [...ended, ...experiments.filter((e) => e.result.verdict !== "too_early" && !have.has(e.id)).map((e) => ({ id: e.id, ended: false, lead: isLead(e.result.verdict) }))];
+  return [...ended, ...withoutLessons(experiments, lessons).filter((e) => e.result.verdict !== "too_early").map((e) => ({ id: e.id, ended: false, lead: isLead(e.result.verdict) }))];
 }
 
 /** How many lessons Autopilot's discovery reads: its prompt is about the footage, so only the newest few. */

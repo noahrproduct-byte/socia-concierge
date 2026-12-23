@@ -140,12 +140,26 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
 /** The experiments a line cites, of the ones given: "[e1abc]" or "[e1abc, ended Dec 21, 2026]", as the evidence writes them. */
 export const resultsCited = (text: string, ids: readonly string[]): string[] => ids.filter((id) => isExperimentId(id) && new RegExp(`\\b${id}\\b`, "i").test(text));
 
-/** The line without those ids, starting with a capital. */
+/** Words that need something after them: an id taken away there leaves "one of your experiments" in its place. */
+const NEEDS = /\b(?:from|per|in|of|by|with|and|or|see|on|to|than|like|both|as|for|against|after)\s*$/i;
+
+/**
+ * The line without those ids. In the form the evidence uses, in brackets in front, the bracket goes. Anything else a
+ * bracket says stays, a post cited beside the id stays, and an id the sentence leans on becomes words.
+ */
 function withoutResultIds(text: string, ids: readonly string[]): string {
-  const id = `(?:${ids.join("|")})`;
-  // The whole bracket goes, date and all, unless it also cites a post ("[P3, e1abc]"): then only the experiment does.
-  const t = text.replace(new RegExp(`\\[[^\\[\\]]*\\b${id}\\b[^\\[\\]]*\\]`, "gi"), (m) => { const posts = m.toUpperCase().match(CITED); return posts ? `[${posts.join(", ")}]` : " "; }).replace(new RegExp(`\\b${id}\\b`, "gi"), " ").replace(/\s+/g, " ").replace(/\s+([.,:;])/g, "$1").replace(/^[\s,:;.-]+/, "").trim();
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  const id = new RegExp(`\\b(?:${ids.join("|")})\\b`, "gi"), has = (s: string) => s.search(id) >= 0;
+  const stand = (before: string) => (NEEDS.test(before) ? "one of your experiments" : "");
+  let t = text.replace(/\[[^[\]]*\]|\([^()]*\)/g, (m: string, at: number, all: string) => {
+    if (!has(m)) return m;
+    const left = m.slice(1, -1).replace(id, "").replace(/,?\s*ended [A-Z][a-z]{2,8} \d{1,2}, \d{4}/g, "").replace(/^[\s,:;]+|[\s,:;]+$/g, "").replace(/(?:\s*,){2,}/g, ",");
+    if (!/[\p{L}\p{N}]/u.test(left)) return stand(all.slice(0, at));
+    return m[0] === "[" && !/^\s*[PR]\d{1,2}(?:[\s,&]+(?:and\s+)?[PR]\d{1,2})*\s*$/i.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
+  });
+  t = t.replace(id, (_m: string, at: number, all: string) => (/^\s*[:,-]/.test(all.slice(at + _m.length)) && !all.slice(0, at).trim() || /\bexperiment\s*$/i.test(all.slice(0, at)) ? "" : "one of your experiments"));
+  t = t.replace(/\s+/g, " ").replace(/\s+([.,:;])/g, "$1").trim().replace(/^(?:[,:;.]\s*|[-\u2013\u2014]\s+)+/, "");
+  // A capital for a plain word only: "iPhone" and "@name" are written as they are.
+  return /^[a-z]+(?![\p{L}])/u.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 
 /** Experiment ids on a regular post, bounded; a test post never has them. */
