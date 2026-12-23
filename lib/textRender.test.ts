@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASPECTS } from "./studioClips/types";
 import { fitMessage, isRtl, layoutTextLayer, normalizeText, wrapBalanced, wrapParagraph, type Measure } from "./textRender";
-import { TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
+import { designedLine, PAIR_KEY_MAX, PAIR_LEAD_MAX, TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
 import { CAPCUT_FONTS } from "./studioClips/style";
 
 /** A fake canvas: every character is 0.55 em wide (emoji 1 em), whatever the face. */
@@ -317,5 +317,44 @@ describe("balanced lines (Noah, 2026-11-25)", () => {
   });
   it("leaves a line that fits alone as one line", () => {
     expect(wrapBalanced("green onions", 400, "x", mono).map((l) => l.text)).toEqual(["green onions"]);
+  });
+});
+
+// Noah, 2026-12-23: the lines of the Salvo's holiday script, set as designed text the way the hand-cut Reel set them.
+describe("designedLine", () => {
+  const cases: [string, string | null][] = [
+    ["Christmas Eve + Christmas Day", "Christmas Eve\n+ Christmas Day"],
+    ["Every guest gets a special holiday surprise 🎁", "Every guest gets a special\nholiday surprise 🎁"],
+    ["Pizza. Pasta. Stromboli.", "Pizza. Pasta.\nStromboli."],
+    ["Made fresh in Hermitage", "Made fresh\nin Hermitage"],
+    ["Need catering? There's still time.", "Need catering?\nThere's still time."],
+    ["Salvo's Pizza & Pasta, Hermitage", "Salvo's Pizza & Pasta,\nHermitage"],
+    ["Call today to place your holiday order 📞", "Call today to place\nyour holiday order 📞"],
+    ["Merry Christmas from our family to yours 🎄", "Merry Christmas\nfrom our family to yours 🎄"],
+    ["If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", null],
+    ["Book today", "Book today"],
+    ["hot", "hot"],
+    ["wait for the\ncheese pull", "wait for the\ncheese pull"],
+    ["", null],
+  ];
+  it("breaks each line into a bold lead and its key words, and never changes a word", () => {
+    for (const [line, want] of cases) {
+      const got = designedLine(line);
+      expect(got, line).toBe(want);
+      if (got) expect(got.replace(/\n/g, " ")).toBe(line.replace(/\n/g, " ").trim());
+    }
+  });
+  it("keeps both parts in range, and every designed line fits the frame", () => {
+    for (const [line] of cases) {
+      const got = designedLine(line);
+      if (!got || !got.includes("\n")) continue;
+      const [lead, key] = got.split("\n");
+      expect(charCount(lead)).toBeLessThanOrEqual(PAIR_LEAD_MAX);
+      expect(charCount(key)).toBeLessThanOrEqual(PAIR_KEY_MAX);
+      expect(lay("hook_pair", got).fits, got).toBe(true);
+    }
+  });
+  it("leaves a line too long to set this way to the plain look", () => {
+    expect(designedLine("this is a very long line of words that keeps going well past what one bold lead and a key can hold")).toBeNull();
   });
 });

@@ -26,7 +26,7 @@ import { cleanEndCard, teachEdit } from "./teach";
 import { applyHouseStyle } from "./houseStyle";
 import { captionPages } from "./timeline";
 import { CLIPPER_STYLE } from "@/lib/clipper/captionLook";
-import { TEXT_PRESETS, presetForLine, presetForRole, presetInStyle, presetOf } from "@/lib/textPresets";
+import { TEXT_PRESETS, designedLine, presetForLine, presetForRole, presetInStyle, presetOf } from "@/lib/textPresets";
 import type { Edl, EdlBrief, TranscriptWord } from "./types";
 
 const clip = (id: string, position: number, words: TranscriptWord[] | null = null): ClipForEdl => ({ id, position, durationSec: 6, words, silences: null, medianLuma: 0.5, warmth: 0, brightness: "ok", contrastLevel: "ok", rmsDb: -20, audioLevel: "ok", hasSpeech: Boolean(words?.length) });
@@ -103,12 +103,18 @@ describe("the repro (A12): what a NEW cut from that brief gets", () => {
     expect(edl.style!.captions).toMatchObject({ font: edl.style!.font, textBox: "none", box: false });
     expect(resolveTheme(edl)!.typography).toMatchObject({ captionFont: edl.style!.font, captionTextBox: "none" });
   });
-  it("its one line is the brief's, word for word, drawn plain: no box, no italic, white with the soft shadow", () => {
+  // Until 2026-12-23 this line was drawn plain, with no italic (Noah's editor brief, 2026-11-29). Noah's word on
+  // 2026-12-23 made designed text the default for a line nobody gave a look: a bold lead over its key words in the
+  // italic serif. The words are still the brief's, letter for letter, and there is still no box.
+  it("its one line is the brief's, word for word, drawn as designed text: no box, white with the soft shadow, a bold lead over an italic serif key", () => {
     expect(edl.text.map((t) => t.text)).toEqual(["day 1 of 30"]);
+    expect(edl.text.map((t) => [t.presetId, t.designed])).toEqual([["hook_pair", true]]);
+    expect(designedLine("day 1 of 30")).toBe("day 1\nof 30");
     for (const t of edl.text) {
       const p = presetInStyle(presetOf(t), edl.style!.font, edl.style!.textBox, edl.style!.accent);
       expect(p.box.kind).toBe("shadow");
-      expect(p.font.italic).toBeFalsy();
+      expect(p.lead?.font.italic).toBeFalsy();
+      expect(p.font.italic).toBe(true);
       expect(p.color).toBe("#ffffff");
     }
   });
@@ -174,13 +180,17 @@ describe("stored cuts keep their fallbacks (A2, A3, A4, A6)", () => {
     expect(LEGACY_STYLE).toEqual({ font: "inter", accent: "#5b4bd6", textBox: "dark", captions: { position: "bottom", size: "m", box: true, uppercase: false, preset: "classic", highlight: "#ffd60a" } });
     expect(effectiveStyle({})).toEqual(LEGACY_STYLE);
   });
-  it("a stored line with no look keeps the look it renders with on save; a line SOCIA just wrote is plain (A4)", () => {
+  it("a stored line with no look keeps the look it renders with on save; a line SOCIA just wrote is designed text, plain only when too long (A4, changed 2026-12-23)", () => {
     const lines = [{ at: 0, end: 2, text: "the cleanest\nfade", role: "opening" }, { at: 5, end: 7, text: "Book today", role: "cta" }];
     const savedLines = validateEdl(raw(lines), clips).edl.text;
     expect(savedLines.map((t) => t.presetId)).toEqual([presetOf({ role: "opening" }).id, presetOf({ role: "cta" }).id]);
     expect(savedLines.map((t) => t.presetId)).toEqual([presetForRole("opening").id, "callout_box"]);
     const fresh = validateEdl(raw(lines), clips, { fresh: true }).edl.text;
-    expect(fresh.map((t) => t.presetId)).toEqual(["hook_title", "caption_bar"]);
+    expect(fresh.map((t) => t.presetId)).toEqual(["hook_pair", "hook_pair"]);
+    expect(fresh.every((t) => t.designed === true)).toBe(true);
+    expect(savedLines.some((t) => t.designed)).toBe(false);
+    const long = validateEdl(raw([{ at: 0, end: 3, text: "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", role: "opening" }]), clips, { fresh: true }).edl.text;
+    expect(long.map((t) => [t.presetId, t.designed])).toEqual([["caption_bar", undefined]]);
     expect(presetForLine("opening", "the cleanest\nfade").id).toBe("hook_title");
   });
   it("a stored partial style fills in the stored-data fallback, not the new default (A6)", () => {

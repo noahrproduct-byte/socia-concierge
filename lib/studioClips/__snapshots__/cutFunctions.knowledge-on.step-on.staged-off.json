@@ -612,7 +612,16 @@
             "out": 4.5,
             "role": "body",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           },
           {
             "id": "s3",
@@ -621,7 +630,16 @@
             "out": 7.8,
             "role": "ending",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           }
         ],
         "text": [
@@ -631,7 +649,8 @@
             "end": 2,
             "text": "the morning dish",
             "role": "opening",
-            "presetId": "hook_title"
+            "presetId": "hook_pair",
+            "designed": true
           }
         ],
         "captions": {
