@@ -16,6 +16,7 @@
 .wl-status { font-size: var(--fs-body); font-weight: 600; }
 .wl-status.is-needs_footage, .wl-status.is-failed { color: var(--warning-text); }
 .wl-status.is-ready_for_approval { color: var(--accent); }
+.wl-status.is-stuck { color: var(--warning-text); }
 .wl-status.is-scheduled, .wl-status.is-published { color: var(--success-text); }
 .wl-status.is-skipped { color: var(--ink-2); font-weight: 400; }
 .wl-shots { font-size: var(--fs-meta); color: var(--ink-2); }

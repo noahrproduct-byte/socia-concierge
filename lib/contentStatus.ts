@@ -20,7 +20,8 @@ export type ContentStatus =
   | "scheduled"
   | "published"
   | "skipped"
-  | "failed";
+  | "failed"
+  | "stuck";
 
 /** The word on the chip. */
 export const STATUS_LABEL: Record<ContentStatus, string> = {
@@ -32,6 +33,7 @@ export const STATUS_LABEL: Record<ContentStatus, string> = {
   published: "Published",
   skipped: "Skipped",
   failed: "Didn't go out",
+  stuck: "Not out yet",
 };
 
 /** How the post gets made: filmed by the person, animated by SOCIA, or made by the person's own Claude. */
@@ -86,6 +88,12 @@ export type StatusResult = {
 
 const LIVE: ItemState[] = ["scheduled", "publishing"];
 
+/** How long a post can sit in "publishing" after its time and still be going out; older is stuck, neither going out
+ *  nor out. One limit for every surface (Home's week, the next-post line, the plan post's own status). */
+export const PUBLISHING_FRESH = 6 * 3_600_000;
+export const isStuckPublishing = (state: string, at: string | null | undefined, now: Date): boolean =>
+  state === "publishing" && Boolean(at) && Date.parse(at as string) < now.getTime() - PUBLISHING_FRESH;
+
 export function kindOf(item: Pick<StatusItem, "animated" | "maker">): ContentKind {
   if (item.maker === "claude") return "claude";
   return item.animated ? "animated" : "film";
@@ -101,7 +109,9 @@ function furthest(a: StatusPost | null | undefined, b: StatusPost | null | undef
   return rank(b) > rank(a) ? b ?? null : a ?? null;
 }
 
-export function contentStatus(item: StatusItem, facts: StatusFacts = {}): StatusResult {
+/** `now`: when given, a Calendar post stuck in publishing (lib/contentStatus.ts PUBLISHING_FRESH) reads "stuck",
+ *  not "scheduled". Without it, publishing reads scheduled as before. */
+export function contentStatus(item: StatusItem, facts: StatusFacts = {}, now?: Date): StatusResult {
   const kind = kindOf(item);
   const beats = item.beats ?? [];
   const shots = beats.length ? progressOf(beats) : null;
@@ -111,6 +121,7 @@ export function contentStatus(item: StatusItem, facts: StatusFacts = {}): Status
 
   if (item.decision?.status === "rejected") return out("skipped");
   if (item.posted || post?.state === "published") return out("published");
+  if (post && now && isStuckPublishing(post.state, post.scheduledAt, now)) return out("stuck");
   if (post && LIVE.includes(post.state)) return out("scheduled");
   if (post?.state === "failed") return out("failed");
 
@@ -179,13 +190,15 @@ export function nextAction(r: StatusResult, opts: { now: Date; timeZone: string;
       // Marked edited outside SOCIA: the post (or the Calendar's empty draft for the idea) doesn't hold the video yet.
       if (r.why === "marked_edited" && !r.post?.hasMedia) return "Your video is ready. Build the post and pick a day.";
       if (!opts.canApprove && (r.post?.approval === "pending" || r.post?.readyAt)) return "Your video is waiting for approval.";
-      return "Your video is ready for review.";
+      return "Your video is ready for approval.";
     case "scheduled":
       return r.post?.scheduledAt ? `Your post is scheduled for ${whenWords(r.post.scheduledAt, opts.now, opts.timeZone)}.` : "Your post is scheduled.";
     case "published":
       return "Your post is out.";
     case "failed":
       return "This post didn't go out. Open it to try again.";
+    case "stuck":
+      return "This post hasn't gone out yet. Check it on the Calendar.";
     case "skipped":
       return "You skipped this one.";
   }

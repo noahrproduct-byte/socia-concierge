@@ -130,6 +130,7 @@ const TONE: Record<ContentStatus, PillTone> = {
   published: "positive",
   skipped: "outline",
   failed: "negative",
+  stuck: "warning",
 };
 /** The week's status marks, each named in the key. Two have no icon, a filled dot (ready) and an amber ring (needs
  *  footage); the rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
@@ -143,6 +144,7 @@ const DOT: Record<ContentStatus, Dot> = {
   published: "done",
   skipped: "off",
   failed: "fail",
+  stuck: "stuck",
 };
 const DOT_ICON: Partial<Record<Dot, typeof Check>> = { work: Clock, review: Eye, sched: CalendarClock, going: ArrowRight, stuck: Hourglass, draft: PenLine, done: Check, fail: X, off: Minus };
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -173,6 +175,7 @@ const STATUS_SENTENCE: Record<ContentStatus, string> = {
   published: "Today's post is out.",
   skipped: "You skipped today's post.",
   failed: "Today's post didn't go out.",
+  stuck: "Today's post hasn't gone out yet.",
 };
 /** A Calendar or Instagram post on the week (lib/homeWeek.ts), by its own status. */
 const CAL_DOT: Record<WeekExtraStatus, { dot: Dot; label: string }> = {
@@ -345,7 +348,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     if (lines.length) return lines.join(" ");
     if (live.length === 1) return STATUS_SENTENCE[live[0].status];
     // Several posts, none of them the person's to film or build now: say where each one is.
-    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for approval"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
+    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for approval"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"], ["stuck", "not out yet"]];
     const parts = [...new Set(where.map(([, w]) => w))].map((w) => {
       const n = live.filter((it) => where.some(([st, ww]) => ww === w && st === it.status)).length;
       if (!n) return null;

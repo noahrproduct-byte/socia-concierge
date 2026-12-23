@@ -255,7 +255,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const items = dated.map(({ date, plan, index, item }, k): ContentItem => {
     const { facts, cal, saved } = read[k];
     const project = projectOf(item);
-    const r = contentStatus(item, facts);
+    const r = contentStatus(item, facts, now);
     const shown = r.post === facts.calendar ? cal : saved;
     return {
       planId: plan.id,

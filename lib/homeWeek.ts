@@ -14,6 +14,7 @@
  * out on Instagram and failed on another platform is "failed" as a whole (lib/publishing/status.ts).
  * A skipped plan post keeps only its drafts: a Calendar post of it that is scheduled or went out anyway is shown.
  */
+import { PUBLISHING_FRESH, isStuckPublishing } from "./contentStatus";
 import type { ContentItem } from "./todayContent";
 
 export type WeekCalRow = { id: string; at: string; status: string; title: string; mediaId: string | null };
@@ -40,8 +41,6 @@ export function dayIn(at: string, timeZone: string): string {
     return at.slice(0, 10);
   }
 }
-/** How long a post can sit in "publishing" and still be going out now; older is stuck, not going out. */
-const PUBLISHING_FRESH = 6 * 3_600_000;
 /** Calendar posts going out in the coming three days, soonest first: scheduled ones, and any going out right now
  *  (a post turns "publishing" once its time has come). Drafts never go out, and a post already on Instagram (it has
  *  an Instagram id) is out, not going out. */
@@ -116,7 +115,7 @@ export function homeWeek(input: {
     // a partly published post as out), so it is never shown as "Didn't go out".
     const raw = r.mediaId ? "posted" : CAL_STATUS[r.status];
     // Past six hours a "publishing" post is stuck: never "Going out now" (the same limit goingOutSoon uses).
-    const status = raw === "publishing" && Date.parse(r.at) < now.getTime() - PUBLISHING_FRESH ? "stuck" : raw;
+    const status = raw === "publishing" && isStuckPublishing(r.status, r.at, now) ? "stuck" : raw;
     const date = dayIn(r.at, timeZone);
     if (!status || covered.has(r.id) || !inWeek(date)) continue;
     // Instagram's own list already has it (even when another platform failed); a post that went out anywhere else

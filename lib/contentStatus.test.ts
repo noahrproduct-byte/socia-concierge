@@ -84,18 +84,18 @@ describe("the six statuses, read from what is stored", () => {
   it("the editor's saved draft with the video makes it ready for approval, with no plan link on the draft", () => {
     const r = contentStatus({ built: { project: C3 } }, { calendar: null, buildPost: post({ hasMedia: true }) });
     expect(r.status).toBe("ready_for_approval");
-    expect(line(r)).toBe("Your video is ready for review.");
+    expect(line(r)).toBe("Your video is ready for approval.");
   });
 
   it("a Calendar draft without its video (an approved idea) says nothing about the making", () => {
     expect(contentStatus({ beats: shots(2) }, { calendar: post({ hasMedia: false }) }).status).toBe("needs_footage");
   });
 
-  it("a member sees 'waiting for approval' on a submitted video; an owner sees it is ready for review", () => {
+  it("a member sees 'waiting for approval' on a submitted video; an owner sees it is ready for approval", () => {
     const r = contentStatus({}, { calendar: post({ hasMedia: true, approval: "pending" }) });
     expect(r.status).toBe("ready_for_approval");
     expect(line(r, false)).toBe("Your video is waiting for approval.");
-    expect(line(r, true)).toBe("Your video is ready for review.");
+    expect(line(r, true)).toBe("Your video is ready for approval.");
   });
 
   it("sent back for changes (team approval or your-Claude review) is in creation again", () => {
@@ -111,6 +111,19 @@ describe("the six statuses, read from what is stored", () => {
     expect(r.status).toBe("ready_for_approval");
     expect(line(r)).toBe("Your video is ready. Build the post and pick a day.");
     expect(line(contentStatus(edited, { calendar: post({ hasMedia: false }) }))).toBe("Your video is ready. Build the post and pick a day.");
+  });
+
+  it("a post stuck in publishing more than six hours after its time reads Not out yet, never Scheduled", () => {
+    const stuck = { calendar: post({ state: "publishing", hasMedia: true, scheduledAt: "2026-12-20T09:00:00Z" }) };
+    const r = contentStatus({}, stuck, NOW);
+    expect(r.status).toBe("stuck");
+    expect(STATUS_LABEL[r.status]).toBe("Not out yet");
+    expect(line(r)).toBe("This post hasn't gone out yet. Check it on the Calendar.");
+    // Going out now (inside six hours), or read without a clock: still scheduled.
+    expect(contentStatus({}, { calendar: post({ state: "publishing", hasMedia: true, scheduledAt: "2026-12-21T13:00:00Z" }) }, NOW).status).toBe("scheduled");
+    expect(contentStatus({}, stuck).status).toBe("scheduled");
+    // Out is out: a published post is never stuck.
+    expect(contentStatus({ posted: true }, stuck, NOW).status).toBe("published");
   });
 
   it("scheduled says when, in the owner's zone", () => {

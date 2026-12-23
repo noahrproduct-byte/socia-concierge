@@ -1128,7 +1128,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
       {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
       {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf, new Date()))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
@@ -1195,7 +1195,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
-            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf);
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf, new Date());
             // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
             const whenOf = (k: number) => {
               const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
