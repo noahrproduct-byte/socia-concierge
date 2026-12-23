@@ -14,6 +14,7 @@ import { sanitizeRef } from "./trendSignals";
 import { cleanPlanReference } from "./planReferences";
 import { isFrameJob, isFramePath } from "./storyboardDraw";
 import { plainReason } from "./plainReason";
+import { citedFindings } from "./intel/findingUse";
 
 export type PlanItem = Deliverable["weeklyPlan"][number];
 
@@ -137,7 +138,7 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   return out.length >= 2 ? out : undefined;
 }
 
-/** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels. */
+/** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels; and F# for a stored finding (lib/intel/findingUse.ts), in brackets only, so "f1.8" isn't one. */
 const CITED = /\b[PR]\d{1,2}\b/g;
 
 /**
@@ -154,7 +155,7 @@ export function cleanEvidenceSplit(v: unknown, known?: Set<string>): EvidenceSpl
     const t = clip(l as string, 240);
     if (!t) return [];
     if (!known) return [t];
-    const ids = t.toUpperCase().match(CITED) ?? [];
+    const ids = [...(t.toUpperCase().match(CITED) ?? []), ...citedFindings(t)];
     return ids.length && ids.every((id) => known.has(id)) ? [t] : [];
   }).slice(0, 4);
   const reading = clip(o.reading as string, 400) ?? "";

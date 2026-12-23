@@ -190,7 +190,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
                 Open any row to see the reason.
               </h2>
               <p className="hm-lead">
-                The Dashboard&apos;s Today card on the example account: the few things worth doing today, each with the
+                The Today card on the Goals page of the example account: the few things worth doing today, each with the
                 numbers behind it.
               </p>
             </div>

@@ -649,10 +649,10 @@ const FEATURES: Feature[] = [
     name: "Daily recommendations",
     group: "Strategy",
     line: "The few things worth doing today.",
-    does: "Each morning the Dashboard's Today card lists the few things worth doing that day, each with the numbers behind it: what to post, a breakout to follow up, comments waiting.",
-    screen: "Dashboard: Today",
-    href: "/dashboard",
-    cta: "Open the Dashboard",
+    does: "Each morning the Today card on your Goals page lists the few things worth doing that day, each with the numbers behind it: what to post, a breakout to follow up, comments waiting.",
+    screen: "Goals: Today",
+    href: "/dashboard/goals",
+    cta: "Open your goals",
     gate: "daily_recommendations",
     icon: (
       <Icon>

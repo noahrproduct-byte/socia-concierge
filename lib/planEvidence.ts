@@ -19,7 +19,8 @@ import { activeFindings } from "./intel/insightStore";
 import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { reasonLabel } from "./planItems";
 import { experimentResults } from "./experimentsLoad";
-import { experimentsEvidence } from "./experiments";
+import { EXPERIMENTS_PRODUCER, experimentsEvidence } from "./experiments";
+import { OWN_FINDINGS_MAX, ownFindingsEvidence, pickPlanFindings, type FindingRef } from "./intel/findingUse";
 import { loadLessons } from "./growthEngine/store";
 import { lessonsEvidence } from "./growthEngine/lessons";
 import type { GrowthStrategy } from "./strategy";
@@ -48,6 +49,12 @@ export type Evidence = {
   outcomesBlock: string;
   /** Formats that lead across other accounts' posts in the niche (lib/nicheFormats.ts, from the insights store). */
   formatsBlock: string;
+  /** formatsBlock for the plan writer: each line starts with the id a post cites it by ("[F1]"); "" without one. */
+  formatsCitedBlock?: string;
+  /** The account's own stored findings (experiments, Overview) a post can build on, each with its id ("[F4]"); "" without one. */
+  learnedBlock?: string;
+  /** The stored findings behind the F# ids in formatsCitedBlock and learnedBlock (lib/intel/findingUse.ts). */
+  findings?: FindingRef[];
   /** What goes viral in the niche, from the Reels the niche scan studied (lib/nicheScan/playbook.ts playbookPrompt); "" without one. */
   playbookBlock?: string;
   /** What the person approved, turned down (and why) and added themselves in their recent plans. */
@@ -501,7 +508,14 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
 
   // Twice as many Reels as a plan shows, so there are still eight once the ones earlier plans used are left out.
   const trendsP = Promise.resolve(intel?.niche ?? null);
-  const formats = await activeFindings(supabase, userId, workspaceId, FORMATS_PRODUCER, 5);
+  // The stored findings the writer may cite by id (lib/intel/findingUse.ts): the niche formats, and the strongest of the account's own.
+  const [formats, expFindings, overviewFindings] = await Promise.all([
+    activeFindings(supabase, userId, workspaceId, FORMATS_PRODUCER, 5),
+    activeFindings(supabase, userId, workspaceId, EXPERIMENTS_PRODUCER, OWN_FINDINGS_MAX),
+    activeFindings(supabase, userId, workspaceId, "overview", 10),
+  ]);
+  const picked = pickPlanFindings(formats, [...expFindings, ...overviewFindings]);
+  const refOf = new Map(picked.refs.map((r) => [r.id, r.ref]));
   // What goes viral in the niche, from the Reels the niche scan studied (lib/nicheScan).
   const playbook = await playbookTextFor(supabase, userId, workspaceId).catch(() => "");
   let recentPlans: PlanRow[] = [];
@@ -566,6 +580,9 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     competitorsBlock: competitorsBlock_,
     outcomesBlock: outcomesBlock_,
     formatsBlock: formatsEvidence(formats),
+    formatsCitedBlock: formatsEvidence(picked.formats, picked.formats.map((f) => refOf.get(f.id) ?? "")),
+    learnedBlock: ownFindingsEvidence(picked.own, picked.own.map((f) => refOf.get(f.id) ?? "")),
+    findings: picked.refs,
     playbookBlock: playbook,
     // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
     decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
