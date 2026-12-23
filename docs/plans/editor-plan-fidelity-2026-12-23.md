@@ -71,6 +71,24 @@ repeats its "On screen:" line; never cut in the middle. Tests with the Salvo's s
 - [ ] 8. Tests, type check, lint, antiSlop and designBudget, full suite; lab browser check; qa; sentinel.
 - [ ] 9. PR; ask Noah to merge; real remake of the Salvo's script needs his go (credits).
 
+## Where this stopped (2026-12-23, disk full)
+
+The Mac's disk filled (about 0.1 GB free) and no command could run. Step 1 is committed (91503beb). Steps 2
+and 3 were written but the edit command never ran, so none of it is in the files. To redo:
+
+- `lib/assistant/editorBrief.ts`: add `scriptBeats(body)` (reads "N. A to Bs" heads and "On screen:" lines, quoted
+  lines split on "then"), `scriptSeconds`, `scriptGuide` (SOCIA's guidance: about N seconds, one part per beat,
+  every On screen line word for word inside its beat, one after the other, no other text, no other closing ask or
+  end card), `scriptCheckLines` (one check line per on-screen line plus the length).
+- `components/studio/QuickEdit.tsx` near line 457: when there is no plan and no reference and `scriptGuide(choice.prompt)`
+  is not null, drop ", 15 to 30 seconds" from `PICTURE_BRIEF` and put the script guide before it.
+- `lib/studioClips/requestCheckRun.ts`: new arg `scriptLines?: string[]`, appended to the plan lines.
+- `app/api/studio/builds/[id]/check/route.ts`: pass `scriptLines: scriptCheckLines(brief.prompt ?? brief.expanded)`.
+- Tests in `lib/assistant/editorBrief.test.ts` on the fixture: beats [0,4] [4,13] [13,23] [23,31] [31,38], line
+  counts 1, 2, 2, 1, 3, 38 seconds, and no beats found in words a person typed.
+
+Steps 4 to 9 not started.
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.

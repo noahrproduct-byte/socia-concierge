@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { editorPrompt, fitScript, isFilmedScript } from "./editorBrief";
+import { editorPrompt, fitScript, isFilmedScript, scriptBeats, scriptCheckLines, scriptGuide, scriptSeconds } from "./editorBrief";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 
 const body = `1. 0 to 2s
@@ -101,5 +101,44 @@ describe("fitScript", () => {
     const p = editorPrompt({ title: "Salvo's holiday gift and catering", body: salvo });
     expect(p.length).toBeLessThanOrEqual(PROMPT_MAX);
     expect(onScreen(p)).toEqual(onScreen(salvo));
+  });
+});
+
+describe("a timed script's beats", () => {
+  it("reads the Salvo's script: five beats, nine on-screen lines, 38 seconds", () => {
+    const beats = scriptBeats(salvo);
+    expect(beats.map((b) => [b.n, b.from, b.to])).toEqual([[1, 0, 4], [2, 4, 13], [3, 13, 23], [4, 23, 31], [5, 31, 38]]);
+    expect(beats.map((b) => b.lines.length)).toEqual([1, 2, 2, 1, 3]);
+    expect(beats[1].lines).toEqual(["Christmas Eve + Christmas Day", "Every guest gets a special holiday surprise 🎁"]);
+    expect(beats[3].lines).toEqual(["Need catering? There's still time."]);
+    expect(beats[4].lines[2]).toBe("Merry Christmas from our family to yours 🎄");
+    expect(scriptSeconds(salvo)).toBe(38);
+  });
+
+  it("reads the same beats from the script as fitted for the editor", () => {
+    expect(scriptBeats(fitScript(salvo, PROMPT_MAX)).map((b) => b.lines)).toEqual(scriptBeats(salvo).map((b) => b.lines));
+  });
+
+  it("gives the editor the script's length and line count as guidance", () => {
+    const g = scriptGuide(salvo) ?? "";
+    expect(g).toContain("about 38 seconds");
+    expect(g).toContain("5 beats");
+    expect(g).toContain("9 lines in all");
+    expect(g).not.toContain("15 to 30");
+  });
+
+  it("holds the cut to every on-screen line and the length", () => {
+    const lines = scriptCheckLines(salvo);
+    expect(lines.length).toBe(10);
+    expect(lines.some((l) => l.includes("Need catering? There's still time."))).toBe(true);
+    expect(lines.at(-1)).toContain("38 seconds");
+  });
+
+  it("finds no beats in words a person typed", () => {
+    const typed = "Make a fast reel of the pizza oven. On screen: say it is fresh. 1. start with the oven 2. end on the box";
+    expect(scriptBeats(typed)).toEqual([]);
+    expect(scriptSeconds(typed)).toBeNull();
+    expect(scriptGuide(typed)).toBeNull();
+    expect(scriptCheckLines(typed)).toEqual([]);
   });
 });

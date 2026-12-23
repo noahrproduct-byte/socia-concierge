@@ -103,6 +103,66 @@ export function editorPrompt(draft: { title: string; body: string }, opts: { app
   return `${intro}\n\nScript:\n${script}`.slice(0, PROMPT_MAX);
 }
 
+/** One beat of a filmed script as SOCIA writes it: its times and the lines it puts on screen, in order. */
+export type ScriptBeat = { n: number; from: number; to: number; lines: string[] };
+
+/** The separate lines of an "On screen:" entry: each quoted line ("A" then "B"), or the whole entry when it has no quotes. */
+function onScreenLines(text: string): string[] {
+  const quoted = [...text.matchAll(/["\u201c]([^"\u201c\u201d]{1,200})["\u201d]/g)].map((m) => m[1].trim()).filter(Boolean);
+  if (quoted.length) return quoted;
+  const one = text.replace(/\s+/g, " ").trim();
+  return one && !/^(none|no text|nothing)\.?$/i.test(one) ? [one] : [];
+}
+
+/**
+ * The beats of a filmed script in the format SOCIA's own writer gives it (lib/assistant/brief.ts full_script):
+ * "1. 0 to 4s", then "Film:", "On screen:", "Say:", "Transition:". Reads the format's fixed headings only, never
+ * free text: a text that is not such a script has no beats. Pure.
+ */
+export function scriptBeats(body: string | null | undefined): ScriptBeat[] {
+  const out: ScriptBeat[] = [];
+  let cur: ScriptBeat | null = null;
+  let inScreen = false;
+  for (const raw of (body ?? "").replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    const head = /^(\d{1,2})\.\s*(\d+(?:\.\d+)?)\s*(?:to|-|\u2013)\s*(\d+(?:\.\d+)?)\s*s\b/i.exec(line);
+    if (head) { cur = { n: Number(head[1]), from: Number(head[2]), to: Number(head[3]), lines: [] }; out.push(cur); inScreen = false; continue; }
+    if (/^(Caption|Sound|Your lines|Filming notes|Editing):/i.test(line)) { cur = null; inScreen = false; continue; }
+    if (!cur) continue;
+    const m = BEAT_LINE.exec(line);
+    if (m) { inScreen = /^on screen$/i.test(m[1]); if (inScreen) cur.lines.push(...onScreenLines(m[2])); continue; }
+    if (inScreen && line) cur.lines.push(...onScreenLines(line));
+  }
+  return out.filter((b) => b.to > b.from);
+}
+
+/** How long the script says the video is: the end of its last beat, in seconds. Null when the text is not a timed script. */
+export function scriptSeconds(body: string | null | undefined): number | null {
+  const beats = scriptBeats(body);
+  return beats.length >= 2 ? Math.round(Math.max(...beats.map((b) => b.to))) : null;
+}
+
+/**
+ * What SOCIA tells the editor when the brief is a timed script, as its own guidance: the script's length instead of
+ * the general "15 to 30 seconds", and every on-screen line, word for word, inside its beat. Null when the text is
+ * not a timed script with on-screen lines.
+ */
+export function scriptGuide(body: string | null | undefined): string | null {
+  const beats = scriptBeats(body);
+  const secs = scriptSeconds(body);
+  const count = beats.reduce((n, b) => n + b.lines.length, 0);
+  if (!secs || !count) return null;
+  return `This video follows a script with times. Make it about ${secs} seconds: one part for each of the script's ${beats.length} beats, in the script's order, each about as long as the script says. Put every "On screen" line on, word for word, inside its own beat (${count} lines in all); where a beat has more than one line, show them one after the other, each long enough to read, never two at once. Add no other text. The script's last lines are the ending: add no other closing ask or end card.`;
+}
+
+/** The script's on-screen lines as lines the finished cut is checked against (requestCheck.ts PlanCheck "plan"). */
+export function scriptCheckLines(body: string | null | undefined): string[] {
+  const beats = scriptBeats(body);
+  const secs = scriptSeconds(body);
+  const lines = beats.flatMap((b) => b.lines.map((l) => `Beat ${b.n} (${b.from} to ${b.to} s of the script): the text "${l}" is on screen, word for word, long enough to read`));
+  return lines.length && secs ? [...lines, `The video is about ${secs} seconds long, as the script says (a few seconds either way is fine)`] : lines;
+}
+
 /** Whether a draft is a script someone films (not a caption, hooks or a reply). */
 export const isFilmedScript = (d: { kind: string; body: string } | null | undefined): boolean =>
   Boolean(d && d.kind === "script" && /\b(Film|Say|On screen):/i.test(d.body));

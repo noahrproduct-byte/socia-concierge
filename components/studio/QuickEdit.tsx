@@ -26,6 +26,7 @@ import { editorAsks, unusableSpans } from "@/lib/studioClips/oneClip";
 import type { ClipCard } from "@/lib/studioClips/types";
 import { handedPlanFor } from "@/lib/studioClips/planHandoff";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
+import { scriptGuide } from "@/lib/assistant/editorBrief";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -454,7 +455,11 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setStep(choice.ref ? "Studying the reference and choosing the shots" : choice.voice ? "Choosing the shots and voicing the script" : "Choosing the shots");
       // The general guide for a cut from the picture, without its own length when a length or a reference sets it.
       // The general guide; with a production plan, the plan comes before it and sets the length.
-      const guide = choice.plan || choice.creative.durationSec || choice.ref ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
+      // A timed script in the box (Ask SOCIA's "Open in the editor") sets the length and its on-screen lines too:
+      // until 2026-12-23 a 38-second script was made as a 28-second video because this guide said 15 to 30.
+      const scripted = choice.plan || choice.ref ? null : scriptGuide(choice.prompt);
+      const general = choice.plan || choice.creative.durationSec || choice.ref || scripted ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
+      const guide = scripted ? `${scripted}\n\n${general}` : general;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
       const voiceLen = choice.voice ? voiceLengthAsk(choice.voice.notes, choice.creative.durationSec) : "";
       // Who said what goes separately (lib/studioClips/briefParts.ts): what the person typed; SOCIA's own version of it

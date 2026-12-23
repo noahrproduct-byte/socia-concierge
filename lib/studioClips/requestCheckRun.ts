@@ -13,7 +13,7 @@ import type { Edl } from "./types";
 
 export type Checked = { edl: Edl; changed: boolean; items: CheckItem[]; notes: string[] };
 
-export async function requestChecked(args: { ownerId: string; wsId: string | null; edl: Edl; clips: InstructClip[]; asked: string; reference?: boolean; plan?: CreativePlan | null }): Promise<Checked> {
+export async function requestChecked(args: { ownerId: string; wsId: string | null; edl: Edl; clips: InstructClip[]; asked: string; reference?: boolean; plan?: CreativePlan | null; /** lines of the script the cut was made from (lib/assistant/editorBrief.ts scriptCheckLines), checked as plan lines */ scriptLines?: string[] }): Promise<Checked> {
   const unchanged: Checked = { edl: args.edl, changed: false, items: [], notes: [] };
   if (!requestCheckOn()) return unchanged;
   try {
@@ -21,7 +21,9 @@ export async function requestChecked(args: { ownerId: string; wsId: string | nul
     const lessons = await lessonsFor(args.ownerId, args.wsId);
     // The plan the cut was made from, named as the cut description names clips ("Clip 3").
     const byId = new Map(args.clips.map((c) => [c.id, c]));
-    const plan = args.plan ? planLines(args.plan, (id) => { const c = byId.get(id); return c ? clipLabel(c.position) : null; }) : null;
+    const made = args.plan ? planLines(args.plan, (id) => { const c = byId.get(id); return c ? clipLabel(c.position) : null; }) : null;
+    // A script handed over from Ask SOCIA has no production plan: its on-screen lines and length are held the same way.
+    const plan = args.scriptLines?.length ? { chosen: made?.chosen ?? [], plan: [...(made?.plan ?? []), ...args.scriptLines] } : made;
     const hasPlan = Boolean(plan && (plan.chosen.length || plan.plan.length));
     if (!asked && !lessons.length && !hasPlan) return unchanged;
     const items = await checkCut(asked, lessons, describeCut(args.edl, args.clips), args.ownerId, Boolean(args.reference), hasPlan ? plan : null);
