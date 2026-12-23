@@ -1,57 +1,45 @@
 "use client";
 
-// The Overview, read in five seconds (Noah's brief, 2026-11-03; reordered by
-// the redesign brief the same day): one hero with the content score and
-// today's one sentence, the week as a strip, three numbers, the chart and your
-// best posts. Everything else (what's working, next actions, competitors,
-// goals, audience, platforms, video ideas, reposts, learning) waits behind
-// "More from your account", closed until the person opens it. Every number arrives computed on the
-// server from the account's own rows (lib/overview, lib/intel, lib/dailyRecs,
-// lib/contentScore); this file only lays it out. Longer reading sits behind
-// each card's Details. One component for every state: nothing connected,
-// other platforms only, and Instagram live. Nothing on it is a sample.
+// Home (Noah's brief, 2026-12-21): answers "What do I need to do today?" in five seconds, in at most two screens.
+// Greeting, today's video, your numbers and the one next best move, this week, what SOCIA has learned, and links to
+// everything else. Filming happens on its own page (/dashboard/film). Every number and title arrives from the server,
+// read from the account's own rows (lib/dashboardLoad.ts, lib/todayContent.ts); a value that is missing is left out,
+// never shown as zero. docs/plans/home-redesign-2026-12-21.md.
 
-import Opportunities from "@/components/intel/Opportunities";
 import type { Opportunity } from "@/lib/intel/opportunities";
+import type { InsightMetric } from "@/lib/intel/insight";
 import "@/app/(app)/dashboard/dashboard.css";
-import "@/app/(app)/dashboard/dashboard-motion.css";
-import "@/app/(app)/dashboard/dashboard-week.css";
+import "./home.css";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarDays, CheckCircle2, ChevronDown, CircleDot, FileText, Film, Image as ImageIcon, Images, Plus, Target, Zap } from "lucide-react";
-import OverviewChart from "@/components/ov/OverviewChart";
+import { ArrowRight, BarChart3, CalendarClock, Check, CheckCircle2, Clock, Eye, Flame, Hourglass, Minus, PenLine, Target, Upload, Users, Video, X } from "lucide-react";
+import YourTasks from "./YourTasks";
+import PlanRows from "./PlanRows";
+import { Details } from "./motion";
+import { LearningLines } from "./IntelSections";
 import ContentDrawer from "@/components/ov/ContentDrawer";
-import { InsightList } from "@/components/ov/Insights";
-import Mounted from "@/components/ov/Mounted";
-import DateRangeSelector from "@/components/DateRangeSelector";
-import AccountSwitcher from "@/components/AccountSwitcher";
-import UpdatedAgo from "@/components/UpdatedAgo";
-import TodayCard, { useTodaySummary, type TodayCardProps } from "@/components/TodayCard";
-import RepurposeCard from "@/components/RepurposeCard";
-import VideoIdeasCard from "@/components/VideoIdeasCard";
-import ViralNow from "./ViralNow";
-import Momentum from "@/components/dashboard/Momentum";
-import FilmingSessions from "@/components/filming/FilmingSessions";
-import ShareWins from "@/components/dashboard/ShareWins";
-import { ButtonLink, Card, CardHeader, Empty, PlatformMark, SegmentedControl, Skeleton, TableWrap, Unavailable, type Platform } from "@/components/system";
+import StyleAutoRead from "@/components/StyleAutoRead";
+import { ButtonLink, StatusPill, type PillTone } from "@/components/system";
+import type { TodayCardProps } from "@/components/TodayCard";
+import type { HomeWeek, WeekExtraStatus } from "@/lib/homeWeek";
 import type { Candidate } from "@/lib/repurpose";
 import type { RepostPick } from "@/lib/smartRepost";
 import type { PlatformSummary } from "@/lib/metrics/allPlatforms";
-import { fmtNum, audienceInsight, type Kpi, type Series, type Insight, type PostCard, type Focus, type Upcoming, type GoalTracker } from "@/lib/overview";
+import { fmtNum, type Kpi, type Series, type Insight, type PostCard, type Focus, type Upcoming, type GoalTracker } from "@/lib/overview";
 import type { CalPost } from "@/lib/audience";
-import { buildWeek, compareBars, describeDay, COMPETITOR_METRICS, type CalendarItem, type CompetitorMetric, type Competitors, type PlanDayItem, type WeekCover, type WeekDay } from "@/lib/overviewVisual";
-import { AngleSections, BriefingLines, GoalBars, GoalNotes, LearningLines, WorksBars, WorksNotes, type IntelData } from "./IntelSections";
-import { Bar, Details, Reveal, useMotionOk } from "./motion";
-import YourTasks from "./YourTasks";
-import type { FootageAccess } from "@/lib/planPermissions";
-import TodayPlan from "./TodayPlan";
-import type { TodayContent } from "@/lib/todayContent";
+import type { CalendarItem, Competitors, PlanDayItem, WeekCover } from "@/lib/overviewVisual";
+import type { IntelData } from "./IntelSections";
+import type { ContentItem, TodayContent } from "@/lib/todayContent";
+import { offersFootage, type FootageAccess } from "@/lib/planPermissions";
 import type { MyTask } from "@/lib/teamWork";
 import { POST_PARAM } from "@/lib/resultsLink";
 import type { PlanRow } from "@/lib/planStage";
-import PlanRows from "./PlanRows";
-import StyleAutoRead from "@/components/StyleAutoRead";
-
+import { postBuilderHref } from "@/lib/planStage";
+import { isPhotoPost, STATUS_LABEL, type ContentStatus } from "@/lib/contentStatus";
+import { plainReason } from "@/lib/plainReason";
+import { filmHref, metaOf, shortReason } from "@/lib/todayView";
+import { shotShares } from "@/lib/filmGuide";
+import type { Deliverable } from "@/lib/schema";
 
 export type ScoreData = { score: number; verdict: string; dims: { label: string; value: number; method: string }[]; sampleSize: number };
 
@@ -107,90 +95,191 @@ export type DashboardData = {
   todayPlan?: TodayContent | null;
   /** What a Member may film on today's posts, by plan; null for the owner and admins (lib/planPermissions.ts). */
   todayAccess?: Record<string, FootageAccess> | null;
+  /** This week's Calendar and Instagram posts that no plan post stands for, and what goes out next (lib/homeWeek.ts). */
+  homeWeek?: HomeWeek | null;
   /** The viewer may approve and schedule (owner or admin). */
   canApprove?: boolean;
   /** The latest plan's videos still on the way, for the "Your plan" rows; null when there are none. */
   plan?: { id: string; items: unknown[]; rows: PlanRow[] } | null;
   /** Growth opportunities from the accounts the brand learns from (lib/intel/opportunities.ts), best first. */
   opportunities?: Opportunity[];
+  /** The strongest active findings, with the latest plan's posts that cite each (lib/dashboardLoad.ts). */
+  learned?: Learned[];
 };
 
-type Metric = "views" | "engagement" | "followers";
-const KIND_ICON = { reel: Film, photo: ImageIcon, carousel: Images, story: CircleDot, post: FileText } as const;
-const STATUS_WORD = { posted: "Posted", scheduled: "Scheduled", planned: "Planned", draft: "Draft", failed: "Failed" } as const;
-/** The post's own cover on the week strip: its picture, or its video's opening
- *  frame. It sits over the kind icon, so a file that no longer loads leaves the icon. */
-function DayCover({ cover }: { cover: WeekCover }) {
-  const [gone, setGone] = useState(false);
-  if (gone) return null;
-  return cover.video ? (
-    <video className="dash-day-cover" src={`${cover.src}#t=0.1`} muted playsInline preload="metadata" tabIndex={-1} onError={() => setGone(true)} />
-  ) : (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img className="dash-day-cover" src={cover.src} alt="" loading="lazy" onError={() => setGone(true)} />
-  );
-}
+/** One finding for "What SOCIA has learned": its own words and numbers, and the plan posts it shaped (none: no line). */
+export type Learned = {
+  id: string;
+  title: string;
+  observation: string;
+  at: string;
+  metrics: InsightMetric[];
+  action: string | null;
+  usedFor: { title: string; day: string }[];
+};
 
-const TODO_ICON = [Zap, Target, CalendarDays] as const;
-/** Remembers on this device whether "More from your account" was left open. */
-const MORE_KEY = "socia-dash-more";
 
-/** Whether "More from your account" is open: closed by default, remembered per device. */
-function useMoreOpen(): [boolean, () => void] {
-  const [more, setMore] = useState(false);
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(MORE_KEY) === "1") setMore(true);
-    } catch {
-      /* storage blocked: stays closed */
-    }
-  }, []);
-  const toggle = () =>
-    setMore((v) => {
-      try {
-        localStorage.setItem(MORE_KEY, v ? "0" : "1");
-      } catch {
-        /* storage blocked: still toggles */
-      }
-      return !v;
-    });
-  return [more, toggle];
-}
+type PlanItem = Deliverable["weeklyPlan"][number];
 
-/** The browser's clock, after mount, so server (UTC) and client never disagree on "today". */
-function useClock() {
-  const [clock, setClock] = useState<Date | null>(null);
-  useEffect(() => setClock(new Date()), []);
-  return clock;
-}
+const TONE: Record<ContentStatus, PillTone> = {
+  needs_footage: "warning",
+  ready_to_create: "accent",
+  in_creation: "neutral",
+  ready_for_approval: "accent",
+  scheduled: "positive",
+  published: "positive",
+  skipped: "outline",
+  failed: "negative",
+};
+/** The week's status marks, each named in the key. Two have no icon, a filled dot (ready) and an amber ring (needs
+ *  footage); the rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
+type Dot = "need" | "ready" | "work" | "review" | "sched" | "going" | "stuck" | "draft" | "done" | "fail" | "off";
+const DOT: Record<ContentStatus, Dot> = {
+  needs_footage: "need",
+  ready_to_create: "ready",
+  in_creation: "work",
+  ready_for_approval: "review",
+  scheduled: "sched",
+  published: "done",
+  skipped: "off",
+  failed: "fail",
+};
+const DOT_ICON: Partial<Record<Dot, typeof Check>> = { work: Clock, review: Eye, sched: CalendarClock, going: ArrowRight, stuck: Hourglass, draft: PenLine, done: Check, fail: X, off: Minus };
+const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+const count = (n: number) => WORDS[n] ?? String(n);
+const weekday = (date: string, style: "short" | "long" = "short") => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: style, timeZone: "UTC" });
+const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+/** "Today", "Tomorrow" or "Dec 23", by the viewer's clock (as the old Home said it). */
 function dayLabel(when: Date, clock: Date) {
   const tomorrow = new Date(clock.getTime() + 86400000);
   if (when.toDateString() === clock.toDateString()) return "Today";
   if (when.toDateString() === tomorrow.toDateString()) return "Tomorrow";
   return when.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
-/** Morning, afternoon or evening by the viewer's own clock; null until mounted. */
-function partOfDay(clock: Date | null): string | null {
-  if (!clock) return null;
-  const h = clock.getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
 function agoDays(iso: string, clock: Date): string {
   const days = Math.floor((new Date(clock.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86400000);
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
+const endSentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for approval", sched: "Scheduled", going: "Going out now", stuck: "Not out yet", draft: "Draft", done: "Posted", fail: "Didn't go out", off: "Skipped" };
+/** Today's one post, when nothing about it is the person's to do now. */
+const STATUS_SENTENCE: Record<ContentStatus, string> = {
+  needs_footage: "Today's post still needs making.",
+  ready_to_create: "Today's post still needs making.",
+  in_creation: "Today's post is being made.",
+  ready_for_approval: "Today's post is ready for approval.",
+  scheduled: "Today's post is scheduled.",
+  published: "Today's post is out.",
+  skipped: "You skipped today's post.",
+  failed: "Today's post didn't go out.",
+};
+/** A Calendar or Instagram post on the week (lib/homeWeek.ts), by its own status. */
+const CAL_DOT: Record<WeekExtraStatus, { dot: Dot; label: string }> = {
+  draft: { dot: "draft", label: "Draft" },
+  scheduled: { dot: "sched", label: "Scheduled" },
+  publishing: { dot: "going", label: "Going out now" },
+  stuck: { dot: "stuck", label: "Not out yet" },
+  posted: { dot: "done", label: "Posted" },
+  failed: { dot: "fail", label: "Didn't go out" },
+};
 
-/** `look`: "dark" keeps the panel dark whatever the app's appearance is; "auto" follows the app. */
+/** A post the person films: a filmed, non-photo post with a shot list, still waiting for footage, and (for a Member on a
+ *  plan with hand-outs) one they were given (lib/planPermissions.ts offersFootage, the same rule a save keeps). */
+const toFilm = (it: ContentItem, beats: number, access?: Record<string, FootageAccess> | null) =>
+  it.kind === "film" && !isPhotoPost(it.format) && beats > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") &&
+  offersFootage(access ? access[it.planId] ?? { open: false, mine: [], others: [] } : null, it.id ?? undefined);
+
+/** Where a post's one link goes, for the statuses Home doesn't film itself. */
+function actionOf(it: ContentItem, item: PlanItem | undefined): { href: string; label: string } {
+  switch (it.status) {
+    case "needs_footage":
+    case "ready_to_create":
+      if (it.kind === "film" && isPhotoPost(it.format)) return item ? { href: postBuilderHref(it.planId, item), label: "Build the post" } : { href: "/plan", label: "Build the post" };
+      if (it.kind === "film" && (it.detail?.beats.length ?? it.shots?.total ?? 0) > 0) return { href: filmHref(it), label: "Start filming" };
+      if (it.kind === "film") return { href: "/plan", label: "Open in the Planner" };
+      return { href: "/plan", label: "Make it" };
+    case "in_creation": {
+      const project = item?.built?.project ?? item?.autopilot?.project ?? it.detail?.project;
+      return project ? { href: `/studio?mode=edit&project=${encodeURIComponent(project)}`, label: "Open in the editor" } : { href: "/plan", label: "Open in the Planner" };
+    }
+    case "ready_for_approval":
+      if (!it.postId && item) return { href: postBuilderHref(it.planId, item), label: "Build the post" };
+      return { href: "/plan/calendar", label: "Open on the Calendar" };
+    case "scheduled":
+    case "published":
+    case "failed":
+      return { href: "/plan/calendar", label: "Open on the Calendar" };
+    default:
+      return { href: "/plan", label: "Open in the Planner" };
+  }
+}
+
+/** The browser's clock, after mount, so server (UTC) and client never disagree on the time of day. */
+function useClock() {
+  const [clock, setClock] = useState<Date | null>(null);
+  useEffect(() => setClock(new Date()), []);
+  return clock;
+}
+const partOfDay = (clock: Date | null) => (!clock ? null : clock.getHours() < 12 ? "Good morning" : clock.getHours() < 18 ? "Good afternoon" : "Good evening");
+
+/** Weeks posting in a row, from the same streak the posting streak card counts (/api/perks); null until read or when off. */
+function useStreakWeeks(): number | null {
+  const [weeks, setWeeks] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/perks").then((r) => (r.ok ? r.json() : null)).then((j: { off?: boolean; posting?: { weeks: number } | null; streak?: { weeks: number } } | null) => {
+      if (!alive || !j || j.off) return;
+      const w = j.posting ? j.posting.weeks : j.streak?.weeks;
+      if (typeof w === "number") setWeeks(w);
+    }).catch(() => { /* left out */ });
+    return () => { alive = false; };
+  }, []);
+  return weeks;
+}
+
+const metricText = (m: InsightMetric) => {
+  const v = m.value!;
+  switch (m.unit) {
+    case "multiple": return `${v.toFixed(1)}x`;
+    case "percent": return `${Math.round(v * 10) / 10}%`;
+    case "per_week": return `${Math.round(v * 10) / 10} a week`;
+    case "hours": return `${Math.round(v)} hours`;
+    default: return fmtNum(Math.round(v));
+  }
+};
+
+/** The evidence for one learning: bars when it compares two or more numbers of one kind, else its one number. */
+function Evidence({ metrics }: { metrics: InsightMetric[] }) {
+  const same = metrics.length >= 2 && metrics.every((m) => (m.unit ?? "count") === (metrics[0].unit ?? "count"));
+  if (same) {
+    const max = Math.max(...metrics.map((m) => Math.abs(m.value!)), 1e-9);
+    return (
+      <ul className="s-hm-bars" aria-label="What it is based on">
+        {metrics.map((m) => (
+          <li key={m.label}>
+            <span>{m.label}</span>
+            <span className="s-hm-bar" aria-hidden><i style={{ width: `${Math.max(4, (Math.abs(m.value!) / max) * 100)}%` }} /></span>
+            <b>{metricText(m)}</b>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  const m = metrics[0];
+  return m ? <p className="s-hm-big"><b>{metricText(m)}</b><span>{m.label}</span></p> : null;
+}
+
 export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look?: "dark" | "auto" }) {
-  const connected = d.summaries.filter((s) => s.connected);
-  const nothingConnected = connected.length === 0;
   const clock = useClock();
-  const motionOk = useMotionOk();
-  const todayView = useTodaySummary(d.today.facts);
-  const [metric] = useState<Metric>(d.series?.views.provenance === "unavailable" ? "engagement" : "views");
-  const [compMetric, setCompMetric] = useState<CompetitorMetric>("engagement");
+  const streak = useStreakWeeks();
+  const t = d.todayPlan ?? null;
+  const items = useMemo(() => new Map((t?.plans ?? []).map((p) => [p.id, p.weeklyPlan])), [t]);
+  const itemOf = (it: ContentItem) => items.get(it.planId)?.find((x, j) => (it.id ? x.id === it.id : j === it.index));
+  const nothingConnected = !d.summaries.some((s) => s.connected);
+
+  // A published post in Plan links here (lib/resultsLink.ts): its breakdown opens over Home.
   const [open, setOpen] = useState<PostCard | null>(null);
-  // A published post in Plan links here (lib/resultsLink.ts): open its breakdown, or say why there isn't one.
   const [postMissing, setPostMissing] = useState(false);
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -201,549 +290,385 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     else setPostMissing(true);
     url.searchParams.delete(POST_PARAM);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [more, toggleMore] = useMoreOpen();
-  // The chart (in More) draws in once.
-  const [chartStill, setChartStill] = useState(true);
-  useEffect(() => { if (motionOk) setChartStill(false); }, [motionOk]);
-  const series = d.series?.[metric] ?? null;
 
-  // Timing is a client-side insight (viewer's time zone); it joins the list last.
-  const timing = useMemo(() => (clock ? audienceInsight(d.timed) : null), [d.timed, clock]);
-  const insights = useMemo(() => (timing ? [...d.insights, timing] : d.insights), [d.insights, timing]);
-
-  // ---- greeting ----------------------------------------------------------------
-  const part = partOfDay(clock);
-  const greeting = d.firstName ? `${part ?? "Welcome back"}, ${d.firstName}` : "Home";
-
-  // ---- today's one sentence: the account's real schedule and recommendations ---
-  const priority = (() => {
-    if (nothingConnected) {
-      return { title: "Connect a platform to see your numbers.", sub: "Instagram, Facebook, YouTube and TikTok each bring their own.", href: "/settings#accounts", cta: "Connect a platform" };
-    }
-    const rec = todayView?.summary.recs[0];
-    if (rec) return { title: `${rec.title}.`, sub: rec.detail, href: rec.href, cta: rec.cta };
-    if (!clock) return null;
-    const soon = d.upcoming.find((u) => new Date(u.at).getTime() - clock.getTime() < 3 * 86400000 && new Date(u.at).getTime() >= clock.getTime());
-    if (soon) {
-      const when = new Date(soon.at);
-      return {
-        title: `Your next post goes out ${/^(Today|Tomorrow)$/.test(dayLabel(when, clock)) ? dayLabel(when, clock).toLowerCase() : `on ${dayLabel(when, clock)}`} at ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}.`,
-        sub: `"${soon.title}"${d.upcoming.length > 1 ? `, then ${d.upcoming.length - 1} more scheduled.` : "."}`,
-        href: "/plan/calendar",
-        cta: "Open the Calendar",
-      };
-    }
-    return {
-      title: "Nothing is set to publish in the next 3 days.",
-      sub: d.lastPost ? `Your last ${d.lastPost.platform} post went out ${agoDays(d.lastPost.at, clock)}.` : "Schedule a post to keep your audience hearing from you.",
-      href: "/create",
-      cta: "Create a post",
-    };
+  // ---- today -----------------------------------------------------------------------------------------------------
+  const live = (t?.todayItems ?? []).filter((it) => it.status !== "skipped");
+  const beatsOf = (it: ContentItem) => itemOf(it)?.beats ?? it.detail?.beats ?? [];
+  const main = live.find((it) => toFilm(it, beatsOf(it).length, d.todayAccess)) ?? live[0] ?? null;
+  const also = live.filter((it) => it !== main);
+  // Who makes each of today's posts that still needs making: the person films or builds it, SOCIA animates it, or
+  // their own Claude makes it (lib/contentStatus.ts kinds). Posts already made or scheduled count in none.
+  const toMake = live.filter((it) => it.status === "needs_footage" || it.status === "ready_to_create");
+  // A filmed video is the person's when the plan is open to them or it was handed to them (lib/planPermissions.ts);
+  // one with no shot list yet is still theirs to film, from the Planner.
+  const isMine = (it: ContentItem) => offersFootage(d.todayAccess ? d.todayAccess[it.planId] ?? { open: false, mine: [], others: [] } : null, it.id ?? undefined);
+  const filmable = (it: ContentItem) => it.kind === "film" && !isPhotoPost(it.format);
+  // Handed to someone else on the team (lib/planPermissions.ts hand-outs): only then is a post "with your team".
+  const handedOn = (it: ContentItem) => { const a = d.todayAccess?.[it.planId]; return !!a && !a.open && !!it.id && a.others.some((x) => x.itemId === it.id); };
+  const filmN = toMake.filter((it) => filmable(it) && isMine(it)).length;
+  const buildN = toMake.filter((it) => it.kind === "film" && isPhotoPost(it.format) && isMine(it)).length;
+  const team = toMake.filter((it) => it.kind === "film" && !isMine(it) && handedOn(it));
+  const teamN = team.length;
+  const teamNoun = team.every((it) => isPhotoPost(it.format)) ? "post" : "video";
+  const sociaN = toMake.filter((it) => it.kind === "animated").length;
+  const claudeN = toMake.filter((it) => it.kind === "claude").length;
+  // The Calendar's next post in the coming three days, from the whole near-term Calendar (lib/homeWeek.ts goingOutSoon).
+  const nextOut = (() => {
+    const soon = d.homeWeek?.soon;
+    if (!clock || !soon) return null;
+    const when = new Date(soon.at);
+    const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+    const day = sameDay(when, clock) ? "today" : sameDay(when, new Date(clock.getTime() + 86400000)) ? "tomorrow" : `on ${when.toLocaleDateString("en-US", { weekday: "long" })}`;
+    return `Your next post goes out ${day} at ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}: ${endSentence(soon.title)}`;
   })();
+  const summary = (() => {
+    if (!t || nothingConnected) return null;
+    if (!t.hasPlan && !t.todayItems.length) {
+      const head = t.week.length ? "Your plan doesn't cover today." : "No plan for this week yet.";
+      return nextOut ? `${head} ${nextOut}` : head;
+    }
+    if (!live.length) {
+      if (t.todayItems.length) return t.todayItems.length === 1 ? "You skipped today's post." : "You skipped today's posts.";
+      const soon = t.upcoming.find((it) => it.status !== "skipped");
+      return soon ? `Nothing planned for today. Next up on ${weekday(soon.date, "long")}: ${endSentence(soon.title)}` : nextOut ? `Nothing planned for today. ${nextOut}` : "Nothing planned for today.";
+    }
+    const yours = filmN + buildN;
+    const lines = [
+      filmN > 0 && `${count(filmN)} ${filmN === 1 ? "video" : "videos"} to film today.`,
+      buildN > 0 && `${count(buildN)} ${buildN === 1 ? "post" : "posts"} to build${filmN ? "" : " today"}.`,
+      sociaN > 0 && (yours ? `SOCIA makes ${sociaN === 1 ? "the other one" : `the other ${count(sociaN).toLowerCase()}`} for you.` : `SOCIA makes ${sociaN === 1 ? "today's post" : `today's ${count(sociaN).toLowerCase()} posts`} for you.`),
+      claudeN > 0 && `Your Claude makes ${claudeN === 1 ? "one" : count(claudeN).toLowerCase()}.`,
+      teamN > 0 && `${count(teamN)} ${teamNoun}${teamN === 1 ? " is" : "s are"} with your team.`,
+    ].filter(Boolean);
+    if (lines.length) return lines.join(" ");
+    if (live.length === 1) return STATUS_SENTENCE[live[0].status];
+    // Several posts, none of them the person's to film or build now: say where each one is.
+    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for approval"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
+    const parts = [...new Set(where.map(([, w]) => w))].map((w) => {
+      const n = live.filter((it) => where.some(([st, ww]) => ww === w && st === it.status)).length;
+      if (!n) return null;
+      return `${count(n).toLowerCase()} ${w === "making" ? (n === 1 ? "still needs making" : "still need making") : w}`;
+    }).filter(Boolean);
+    return `Today's posts: ${parts.join(", ")}.`;
+  })();
+  const mainBeats = main ? beatsOf(main) : [];
+  const mainFilm = main ? toFilm(main, mainBeats.length, d.todayAccess) : false;
+  // A video handed to someone else on the team: the shots are there to read, not to film.
+  const mainAction = !main || mainFilm || (main.kind === "claude" && (main.status === "needs_footage" || main.status === "ready_to_create")) ? null
+    : main.kind === "film" && !isPhotoPost(main.format) && mainBeats.length > 0 && (main.status === "needs_footage" || main.status === "ready_to_create") ? { href: filmHref(main), label: "See the shots" }
+    : actionOf(main, itemOf(main));
+  const filmed = mainBeats.filter((b) => b.takes?.chosen).length;
+  const shares = shotShares(mainBeats);
+  const why = main?.detail ? shortReason(main.detail.observed.length ? plainReason(main.detail.observed[0]) : main.detail.reading ? plainReason(main.detail.reading) : "") : null;
+  /** One row under "Also today": SOCIA's and Claude's posts say who makes them; the rest get their own next step. */
+  const rowAction = (it: ContentItem): { href: string; label: string } | null => {
+    const making = it.status === "needs_footage" || it.status === "ready_to_create";
+    if (it.kind === "claude" && making) return null;
+    if (it.kind === "film" && !isPhotoPost(it.format) && making && beatsOf(it).length > 0 && !toFilm(it, beatsOf(it).length, d.todayAccess)) return { href: filmHref(it), label: "See the shots" };
+    if (it.kind === "animated" && (it.status === "needs_footage" || it.status === "ready_to_create")) return { href: "/plan", label: "Make it" };
+    return actionOf(it, itemOf(it));
+  };
+  const alsoAllSocia = also.length > 0 && also.every((it) => it.kind === "animated" && (it.status === "needs_footage" || it.status === "ready_to_create"));
 
+  // ---- the one next best move: never what the greeting or Today already asks for ---------------------------------
+  const move = d.intel.actions.find((a) => !(a.href === "/plan" && t && !t.hasPlan) && !(nothingConnected && a.href.startsWith("/settings#accounts"))) ?? null;
 
-  const last7 = d.series && d.series.views.provenance !== "unavailable" && d.series.views.current.length ? d.series.views.current.slice(-7) : null;
-  const max7 = Math.max(1, ...(last7 ?? []).map((pt) => pt.value ?? 0));
-  const byPost = d.series?.views.provenance === "publish_totals";
-  // Three things to do: today's one sentence first, then the findings.
-  const todo = [
-    ...(priority ? [{ title: priority.title.replace(/\.$/, ""), sub: priority.sub, href: priority.href, cta: priority.cta }] : []),
-    ...d.intel.actions.map((a) => ({ title: a.title, sub: a.reason, href: a.href, cta: "Open" })),
-  ].slice(0, 3);
+  // ---- numbers -------------------------------------------------------------------------------------------------------
+  // The same number the old Home's platform list showed (fmtNum of the platform's audience), Instagram first.
+  const fol = d.summaries.find((s) => s.connected && s.platform === "instagram" && s.audience != null) ?? d.summaries.find((s) => s.connected && s.audience != null);
+  const followers = fol ? { value: fol.audience!, label: `${fol.label} ${fol.audienceLabel || "audience"}` } : null;
+  const best = d.top[0]?.views ?? null;
+  const numbers = [
+    followers && { label: followers.label, value: fmtNum(followers.value) },
+    d.medianViews != null && { label: "Usual views per post", value: fmtNum(Math.round(d.medianViews)) },
+    best != null && { label: "Best post views", value: fmtNum(best) },
+    streak != null && streak > 0 && { label: streak === 1 ? "Week posting in a row" : "Weeks posting in a row", value: String(streak) },
+  ].filter(Boolean) as { label: string; value: string }[];
 
-  // ---- the week ------------------------------------------------------------------
-  const week: WeekDay[] | null = useMemo(() => (clock ? buildWeek({ now: clock, published: d.timed, calendar: d.calendar ?? [], plan: d.planWeek ?? null }) : null), [clock, d.timed, d.calendar, d.planWeek]);
+  // ---- the week ------------------------------------------------------------------------------------------------------
+  const days = t?.weekStart ? Array.from({ length: 7 }, (_, k) => addDays(t.weekStart, k)) : [];
+  const week = (t?.week ?? []).filter((it) => it.status !== "skipped");
+  const weekNoun = week.some((it) => isPhotoPost(it.format)) ? (week.length === 1 ? "post" : "posts") : week.length === 1 ? "video" : "videos";
+  const needFootage = week.filter((it) => it.status === "needs_footage").length;
+  // The Calendar's and Instagram's posts that no plan post stands for, each once (lib/homeWeek.ts, on the server).
+  const extras = (d.homeWeek?.extras ?? []).map((x) => ({ key: x.key, date: x.date, title: x.title, dot: CAL_DOT[x.status].dot, label: CAL_DOT[x.status].label, href: x.href }));
+  const scheduledN = extras.filter((x) => x.dot === "sched").length;
+  const weekDots = (Object.keys(LEGEND) as Dot[]).filter((k) => (t?.week ?? []).some((it) => DOT[it.status] === k) || extras.some((x) => x.dot === k));
+  // Nothing scheduled to go out in the coming three days, read from the whole Calendar (lib/homeWeek.ts).
+  const quiet = Boolean(d.homeWeek) && !d.homeWeek?.soon;
+  // The plan's coming posts the person hasn't skipped (the strip marks skipped ones Skipped, not as coming), and those
+  // still in this week, named the way the week's count names them (posts when any is a photo post).
+  const ahead = (t?.upcoming ?? []).filter((it) => it.status !== "skipped");
+  const aheadThisWeek = t ? ahead.filter((it) => it.date < addDays(t.weekStart, 7)) : [];
+  const aheadNoun = aheadThisWeek.some((it) => isPhotoPost(it.format)) ? (aheadThisWeek.length === 1 ? "post is" : "posts are") : aheadThisWeek.length === 1 ? "video is" : "videos are";
+  // The days themselves show when there is something on them to show; the plan line and what goes out next show anyway.
+  const showGrid = Boolean(t && days.length > 0 && (t.hasPlan || week.length > 0 || extras.length > 0));
+  const chipHref = (it: ContentItem) => (it.kind === "film" && !isPhotoPost(it.format) && (it.shots?.total ?? 0) > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") ? filmHref(it) : actionOf(it, itemOf(it)).href);
 
-  // ---- audience: what this account's own posts show --------------------------------
-  const formats = useMemo(() => {
-    const by = new Map<string, number[]>();
-    for (const p of d.posts) if (p.multiplier != null) by.set(p.format, [...(by.get(p.format) ?? []), p.multiplier]);
-    return [...by.entries()]
-      .filter(([, xs]) => xs.length >= 2)
-      .map(([f, xs]) => {
-        const s2 = [...xs].sort((a, b) => a - b);
-        const mid = Math.floor(s2.length / 2);
-        return { format: f, m: s2.length % 2 ? s2[mid] : (s2[mid - 1] + s2[mid]) / 2, n: xs.length };
-      })
-      .sort((a, b) => b.m - a.m)
-      .slice(0, 4);
-  }, [d.posts]);
-  const maxFormat = Math.max(1, ...formats.map((f) => f.m));
+  // ---- learned -------------------------------------------------------------------------------------------------------
+  const learned = (d.learned ?? []).filter((l) => !(move && l.action && l.action === move.title)).slice(0, 3);
+  const still = [d.intel.worksGap && `Which formats work. ${d.intel.worksGap}`, d.intel.anglesGap && `Which hooks work. ${d.intel.anglesGap}`].filter(Boolean) as string[];
+  const basis = d.intel.postsRead
+    ? `From your ${fmtNum(d.intel.postsRead)} ${d.intel.postsRead === 1 ? "post" : "posts"}${d.intel.nicheRead ? ` and ${fmtNum(d.intel.nicheRead.reels)} Reels by ${fmtNum(d.intel.nicheRead.accounts)} accounts in your niche` : ""}`
+    : null;
 
-  // ---- competitors: you and the top three on one measure -----------------------------
-  const comp = d.competitors;
-  const compRows = comp ? compareBars(comp, compMetric) : [];
-  const compMax = Math.max(1, ...compRows.map((r) => r.value));
-  const compSource = COMPETITOR_METRICS.find((m) => m.id === compMetric)!.source;
-
-  let i = 0;
-  const next = () => i++;
+  // Waits for the browser's clock, so it never shows one greeting and then another.
+  const greeting = clock ? (d.firstName ? `${partOfDay(clock)}, ${d.firstName}` : partOfDay(clock)) : null;
 
   return (
-    <div className={`dash-stack dash-hud${look === "dark" ? " dark" : ""}`} data-theme={look === "dark" ? "dark" : undefined}>
-      <header className="dash-head">
-        <div className="dash-hello">
-          <span className="dash-date">{clock ? clock.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : " "}</span>
-          <h1>{greeting}</h1>
-          {d.handle && <span className="dash-hud-sub">@{d.handle}</span>}
-        </div>
-        <div className="dash-head-actions">
-          {!nothingConnected && (
-            <Mounted fallback={<Skeleton variant="value" width={150} />}>
-              <AccountSwitcher />
-              <DateRangeSelector maxDays={d.maxDays} />
-            </Mounted>
-          )}
-          {/* One primary action per screen: the hero's. Nothing connected, the hero
-              already says "Connect a platform", so the header adds nothing. */}
-          {!nothingConnected && <ButtonLink href="/create"><Plus /> Create post</ButtonLink>}
-          <span className="dash-updated"><UpdatedAgo at={d.updatedAt ?? null} /></span>
-        </div>
-      </header>
-
-      {/* The account's video style is read in the background once it is connected (components/StyleAutoRead.tsx). */}
+    <div className={`s-hm${look === "dark" ? " dark" : ""}`} data-theme={look === "dark" ? "dark" : undefined}>
       {d.live && <StyleAutoRead />}
-      {postMissing && (
-        <p className="dash-notice" role="status">
-          SOCIA has no results for that post yet. They show here after the next sync, if it was posted from {d.handle ? `@${d.handle}` : "the connected account"}.
-        </p>
-      )}
-      {d.justConnected && (
-        <p className="dash-notice" role="status">
-          <CheckCircle2 aria-hidden />
-          Instagram connected{d.handle ? ` as @${d.handle}` : ""}. Your numbers fill in as SOCIA syncs; the first sync takes a minute.
-        </p>
-      )}
 
-      {/* ---- Today: what to post today, its shots, and what is coming up (lib/todayContent.ts). The numbers live on
-          Analytics, one link away (Noah 2026-12-20, D1). ---- */}
-      {d.todayPlan && <Reveal index={next()}><TodayPlan data={d.todayPlan} canApprove={d.canApprove ?? true} access={d.todayAccess ?? null} /></Reveal>}
-      {!d.todayPlan && <p className="dash-line"><Link href="/analytics" className="s-link">How your posts are doing</Link></p>}
+      {/* ---- greeting ---- */}
+      <header className="s-hm-hello">
+        <span className="s-hm-label">{clock ? clock.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : " "}</span>
+        <h1>{greeting ?? <span className="sr-only">Home</span>}{!greeting && " "}</h1>
+        {summary && <p>{summary}</p>}
+      </header>
+      {postMissing && <p className="s-hm-notice" role="status">SOCIA has no results for that post yet. They show here after the next sync, if it was posted from {d.handle ? `@${d.handle}` : "the connected account"}.</p>}
+      {d.justConnected && <p className="s-hm-notice" role="status"><CheckCircle2 aria-hidden /> Instagram connected{d.handle ? ` as @${d.handle}` : ""}. Your numbers fill in as SOCIA syncs; the first sync takes a minute.</p>}
 
-      {/* ---- 3. what to do next: three things, most useful first ---- */}
-      <div className="dash-sec">
-        <h2>What to do next</h2>
-        <span className="dash-sec-hint">Three things, most useful first</span>
-      </div>
-      <Reveal index={next()}>
-        {todo.length ? (
-          <ol className="dash-hud-todo">
-            {todo.map((t, k) => {
-              const Icon = TODO_ICON[k % TODO_ICON.length];
-              return (
-                <li key={`${t.href}-${k}`} className="dash-lift">
-                  <span className="dash-hud-todo-head"><i className={`is-${k}`} aria-hidden><Icon /></i><b>{t.title}</b></span>
-                  <p>{t.sub}</p>
-                  <ButtonLink href={t.href} size="sm" variant={k === 0 ? "primary" : undefined}>{t.cta}</ButtonLink>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <Empty>
-            <b>Nothing to act on yet.</b> Actions appear once SOCIA has findings from your posts.
-          </Empty>
-        )}
-        {!nothingConnected && (
-          <Details label="Details" openLabel="Less">
-            <BriefingLines b={d.intel.briefing} />
-            <div className="dash-nested"><TodayCard {...d.today} view={todayView} /></div>
-          </Details>
-        )}
-      </Reveal>
-
-      {/* ---- plan posts handed to you ---------------------------------------------- */}
-      {(d.tasks?.length ?? 0) > 0 && (
-        <Reveal index={next()}>
-          <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />
-        </Reveal>
-      )}
-
-      {/* ---- 4. this week: the calendar strip, then the filming session and each planned video ---- */}
-      <Reveal index={next()}>
-        <Card className="dash-lift">
-          <CardHeader title="This week" actions={<Link href="/plan/calendar" className="s-link">Calendar</Link>} />
-          {week ? (
-            <ol className="dash-strip" aria-label="This week">
-              {week.map((day) => (
-                <li key={day.date} className={`dash-day${day.isToday ? " is-today" : ""}${day.isPast ? " is-past" : ""}`}>
-                  <span className="s-sr">{describeDay(day)}</span>
-                  <span className="dash-day-head" aria-hidden><small>{day.label}</small><b>{day.dayNum}</b></span>
-                  <span className="dash-day-items" aria-hidden>
-                    {day.items.length ? day.items.map((it, k) => {
-                      const Icon = KIND_ICON[it.kind];
-                      return (
-                        <span key={k} className={`dash-day-item is-${it.status}`} title={`${it.title}: ${STATUS_WORD[it.status]}`}>
-                          <Icon />
-                          {it.cover && <DayCover cover={it.cover} />}
-                          <i />
-                        </span>
-                      );
-                    }) : day.isPast ? <span className="dash-day-none" /> : <Link href="/create" className="dash-day-add" aria-label={`Create a post for ${day.label} ${day.dayNum}`} tabIndex={-1}><Plus /></Link>}
-                  </span>
-                </li>
-              ))}
-            </ol>
+      <div className="s-hm-top">
+        {/* ---- today's video ---- */}
+        <section className="s-hm-card s-hm-today" aria-labelledby="s-hm-today-h">
+          {nothingConnected ? (
+            <div className="s-hm-empty">
+              <h2 id="s-hm-today-h">Connect a platform to start</h2>
+              <p>Instagram, Facebook, YouTube and TikTok each bring their own numbers. SOCIA plans your week from them.</p>
+              <ButtonLink href="/settings#accounts" variant="primary">Connect a platform</ButtonLink>
+            </div>
+          ) : !t ? (
+            <div className="s-hm-empty">
+              <h2 id="s-hm-today-h">Today&apos;s plan couldn&apos;t be read</h2>
+              <p>Your plan is safe. Open the Planner to see this week, or reload Home in a minute.</p>
+              <ButtonLink href="/plan" variant="primary">Open the Planner</ButtonLink>
+            </div>
+          ) : !main ? (
+            <div className="s-hm-empty">
+              <h2 id="s-hm-today-h">{t.hasPlan ? "Nothing to make today" : "Plan your week"}</h2>
+              <p>{!t.hasPlan ? "SOCIA plans what to post each day from your account, then tells you what to film."
+                : aheadThisWeek.length > 0 ? `Today is clear. This week's next ${aheadNoun} below.`
+                : ahead[0] ? `Today is clear. Your plan picks up on ${weekday(ahead[0].date, "long")}.` : "Today is clear."}</p>
+              {!t.hasPlan && <ButtonLink href="/plan" variant="primary">Make this week&apos;s plan</ButtonLink>}
+            </div>
           ) : (
-            <div className="dash-strip is-loading" aria-busy="true">{Array.from({ length: 7 }, (_, k) => <Skeleton key={k} variant="block" className="dash-day-skel" />)}</div>
-          )}
-          <ul className="dash-legend" aria-hidden>
-            <li className="is-posted"><i />Posted</li>
-            <li className="is-scheduled"><i />Scheduled</li>
-            <li className="is-planned"><i />Planned</li>
-            <li className="is-draft"><i />Draft</li>
-          </ul>
-          {d.focus ? (
-            <p className="dash-line"><Link href="/plan" className="s-link">Plan</Link>: {d.focus.headline}</p>
-          ) : (
-            !d.todayPlan && <p className="dash-line dash-line--empty">No plan yet. <Link href="/plan" className="s-link">Generate a Content Plan</Link></p>
-          )}
-          {(d.focus || d.upcoming.length > 0) && (
-            <Details label="Details" openLabel="Less">
-              {d.focus && (
-                <>
-                  {d.focus.outcomeLine && <p className="dash-note">So far: {d.focus.outcomeLine}</p>}
-                  <ul className="dash-notes">
-                    {d.focus.tiles.map((t, k) => <li key={k}><b>{t.title}</b> {t.detail}</li>)}
-                  </ul>
-                  <p className="dash-note">From your Content Plan of {new Date(d.focus.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, built on your performance, goals and competitors.</p>
-                </>
+            <>
+              <div className="s-hm-today-head">
+                <span className="s-hm-label" id="s-hm-today-h">Today&apos;s video</span>
+                <StatusPill tone={TONE[main.status]}>{STATUS_LABEL[main.status]}</StatusPill>
+              </div>
+              <h2 className="s-hm-today-title">{main.title}</h2>
+              {metaOf({ platform: main.platform, format: main.format, seconds: main.seconds, shots: mainBeats.length || null }) && (
+                <p className="s-hm-meta">{metaOf({ platform: main.platform, format: main.format, seconds: main.seconds, shots: mainBeats.length || null })}</p>
               )}
-              {d.upcoming.length > 0 && (
-                <>
-                  <span className="dash-mini-label">Next up</span>
-                  <ul className="dash-notes">
-                    {d.upcoming.map((u) => <li key={u.id}><b>{clock ? dayLabel(new Date(u.at), clock) : ""}</b> {u.title} <small>({u.format})</small></li>)}
-                  </ul>
-                </>
+              {why && <p className="s-hm-why"><b>Why this one:</b> {why}</p>}
+              {mainFilm && mainBeats.length > 0 && (
+                <div className="s-hm-shots">
+                  <ol className="s-hm-shotbar" aria-hidden>
+                    {mainBeats.map((b, k) => <li key={k} style={{ flexGrow: shares[k] }} className={b.takes?.chosen ? "is-filmed" : b.takes?.skipped ? "is-skipped" : undefined} />)}
+                  </ol>
+                  <p role="status">{filmed} of {mainBeats.length} shots filmed{mainBeats.some((b) => b.takes?.skipped) ? `, ${mainBeats.filter((b) => b.takes?.skipped).length} skipped` : ""}</p>
+                </div>
               )}
-            </Details>
-          )}
-        </Card>
-      </Reveal>
-
-      {/* The session being filmed today, or the next one (lib/filmingPlan.ts). Nothing when there is none. */}
-      <FilmingSessions where="dashboard" />
-
-      {/* Each planned video until it is posted or dropped: behind one disclosure so the week stays compact. */}
-      {/* Only when Today has no plan: Today is that list now, and two copies of one plan saving on one page would
-          overwrite each other's footage. */}
-      {d.plan && !d.todayPlan?.hasPlan && (
-        <Reveal index={next()}>
-          <Details label="Planned videos" openLabel="Hide planned videos">
-            <PlanRows planId={d.plan.id} items={d.plan.items} rows={d.plan.rows} />
-          </Details>
-        </Reveal>
-      )}
-
-      {/* ---- onboarding: a new account's first steps, and the posting streak (lib/perks); renders nothing when neither applies ---- */}
-      <Momentum />
-
-      {/* ---- more from your account: closed until opened -------------------------------- */}
-      <section className="dash-more" aria-labelledby="dash-more-title">
-        <button type="button" className="dash-more-toggle" aria-expanded={more} aria-controls="dash-more-body" onClick={toggleMore}>
-          <span className="dash-more-text">
-            <b id="dash-more-title">More from your account</b>
-            <small>Charts, top posts, competitors, goals, audience, platforms and ideas</small>
-          </span>
-          <ChevronDown aria-hidden />
-        </button>
-        {more && (
-          <div id="dash-more-body" className="dash-stack dash-more-body">
-            <Reveal index={next()} className="dash-duo">
-              <Card className="dash-lift">
-                {/* Instagram's own daily views when it serves them; otherwise each post's views on the day it went out, and a day with no post shows a dash, never 0. */}
-                <CardHeader title={byPost ? "Views by day posted" : "Views by day"} period="Last 7 days" />
-                {last7 ? (
-                  <ol className="dash-hud-days" aria-label={byPost ? "Each post's views on the day it went out, last 7 days" : "Views by day, last 7 days"}>
-                    {last7.map((pt) => {
-                      const v = pt.value ?? 0;
-                      const weekday = new Date(`${pt.day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+              {!mainFilm && main.next && main.next !== summary && <p className="s-hm-line">{main.next}</p>}
+              {main.kind === "claude" && !main.next && (main.status === "needs_footage" || main.status === "ready_to_create") && <p className="s-hm-line">Your own Claude makes this video. It waits for your review in SOCIA.</p>}
+              <div className="s-hm-actions">
+                {mainFilm ? (
+                  <>
+                    <ButtonLink href={filmHref(main)} variant="primary"><Video aria-hidden /> Start filming</ButtonLink>
+                    <ButtonLink href={filmHref(main, "all")} variant="secondary"><Upload aria-hidden /> Upload footage</ButtonLink>
+                  </>
+                ) : mainAction && <ButtonLink href={mainAction.href} variant="primary">{mainAction.label}</ButtonLink>}
+              </div>
+              {also.length > 0 && (
+                <div className="s-hm-also">
+                  <h3 className="s-hm-label">{alsoAllSocia ? "Also today · SOCIA makes these for you" : "Also today"}</h3>
+                  <ul>
+                    {also.map((it) => {
+                      const a = rowAction(it);
                       return (
-                        <li key={pt.day} className={v === max7 && max7 > 1 ? "is-top" : undefined} role="img" aria-label={pt.value == null ? `${weekday}: ${byPost ? "no post" : "no number from Instagram"}` : `${weekday}: ${fmtNum(v)} views`}>
-                          <small aria-hidden>{pt.value == null ? "\u2013" : fmtNum(v)}</small>
-                          <span className="dash-hud-daybar" aria-hidden><i style={{ height: `${Math.max(2, (v / max7) * 100)}%` }} /></span>
-                          <small aria-hidden>{new Date(`${pt.day}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "narrow", timeZone: "UTC" })}</small>
+                        <li key={`${it.planId}:${it.id ?? it.index}`}>
+                          <b>{it.title}</b>
+                          <span className="s-hm-muted">{it.kind === "claude" && (it.status === "needs_footage" || it.status === "ready_to_create") ? "Your Claude makes this" : it.label}</span>
+                          {a && <Link href={a.href} className="s-link">{a.label}</Link>}
                         </li>
                       );
                     })}
-                  </ol>
-                ) : (
-                  <Empty>
-                    <b>No daily views yet.</b> {nothingConnected ? "Connect Instagram to see views by day." : "Appears once SOCIA has synced Instagram's daily numbers."}
-                  </Empty>
-                )}
-              </Card>
-              <Card className="dash-lift">
-                <CardHeader title="Performance over time" period={series ? `${series.label}, ${d.rangeLabel.toLowerCase()}` : d.rangeLabel} />
-                {series && d.series ? (
-                  <>
-                    <OverviewChart series={series} showPrevious={false} height={200} compact still={chartStill} />
-                    {d.live && insights.length > 0 && (
-                      <Details label="What stands out" openLabel="Less">
-                        <InsightList insights={insights.slice(0, 3)} posts={d.posts} compact />
-                      </Details>
-                    )}
-                  </>
-                ) : (
-                  <Empty>
-                    <b>No series yet.</b> It fills in as SOCIA syncs your daily numbers.
-                  </Empty>
-                )}
-              </Card>
-            </Reveal>
-
-            {d.live && d.top.length > 0 && (
-              <Reveal index={next()} className="dash-duo">
-                <button type="button" className="dash-hud-best dash-lift" onClick={() => setOpen(d.top[0])} aria-label={`Best post: ${d.top[0].title}. Open the breakdown`}>
-                  <span className="dash-hud-best-media">
-                    {d.top[0].thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={d.top[0].thumb} alt="" loading="lazy" />
-                    ) : (
-                      <Film aria-hidden />
-                    )}
-                  </span>
-                  <span className="dash-hud-best-body">
-                    <span className="dash-hud-label">Best post</span>
-                    <b>{d.top[0].title}</b>
-                    <span className="dash-hud-best-nums">
-                      {d.top[0].views != null && <span><b>{fmtNum(d.top[0].views)}</b> views</span>}
-                      {d.top[0].likes != null && <span><b>{fmtNum(d.top[0].likes)}</b> likes</span>}
-                      {d.top[0].saves != null && <span><b>{fmtNum(d.top[0].saves)}</b> saves</span>}
-                    </span>
-                  </span>
-                </button>
-                <Card className="dash-lift">
-                  <CardHeader title="Next best" period={d.rangeLabel} actions={<Link href="/analytics#content" className="s-link">All</Link>} />
-                  <ul className="dash-top">
-                    {d.top.slice(1, 5).map((p) => (
-                      <li key={p.id}>
-                        <button type="button" className="dash-top-item" onClick={() => setOpen(p)} aria-label={`${p.title}: ${p.views != null ? `${fmtNum(p.views)} views` : `${fmtNum(p.engagements)} interactions`}. Open the breakdown`}>
-                          <span className="dash-top-media">
-                            {p.thumb ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={p.thumb} alt="" width={64} height={64} loading="lazy" />
-                            ) : (
-                              <Film aria-hidden />
-                            )}
-                          </span>
-                          <span className="dash-top-num"><b>{p.views != null ? fmtNum(p.views) : fmtNum(p.engagements)}</b><small>{p.views != null ? "views" : "interactions"}</small></span>
-                          {p.multiplier != null && <span className="dash-top-mult">{p.multiplier.toFixed(1)}x</span>}
-                        </button>
-                      </li>
-                    ))}
                   </ul>
-                </Card>
-              </Reveal>
-            )}
-
-            {/* ---- growth opportunities: what comparable accounts do that this one hasn't tried ---- */}
-            {d.opportunities && d.opportunities.length > 0 && (
-              <>
-                <div className="dash-sec">
-                  <h2>Growth opportunities</h2>
-                  <span className="dash-sec-hint">From the accounts you learn from</span>
                 </div>
-                <Reveal index={next()}>
-                  <Opportunities list={d.opportunities.slice(0, 3)} compact />
-                </Reveal>
-              </>
+              )}
+            </>
+          )}
+        </section>
+
+        {/* ---- right column: numbers and the one next best move ---- */}
+        <div className="s-hm-side">
+          <section className="s-hm-card" aria-labelledby="s-hm-num-h">
+            <div className="s-hm-card-head">
+              <h2 id="s-hm-num-h">Your numbers</h2>
+              <Link href="/analytics" className="s-link">Analytics</Link>
+            </div>
+            {numbers.length ? (
+              <dl className="s-hm-nums">
+                {numbers.map((n) => <div key={n.label}><dt>{n.label}</dt><dd>{n.value}</dd></div>)}
+              </dl>
+            ) : (
+              <p className="s-hm-muted">{nothingConnected ? "Your numbers show here once a platform is connected." : "Your numbers show here once SOCIA has read your posts."}</p>
             )}
+          </section>
+          {move && (
+            <section className="s-hm-card" aria-labelledby="s-hm-move-h">
+              <h2 id="s-hm-move-h" className="s-hm-label">Next best move</h2>
+              <p className="s-hm-move">{move.title.replace(/\.$/, "")}.</p>
+              <p className="s-hm-muted">{move.evidence ?? move.reason}</p>
+              <Link href={move.href} className="s-link">{move.from === "setup" ? "Do it now" : "Start"} <ArrowRight aria-hidden /></Link>
+            </section>
+          )}
+        </div>
+      </div>
 
+      {/* ---- plan posts someone handed to you: today's to-do as much as Today's video ---- */}
+      {(d.tasks?.length ?? 0) > 0 && <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />}
 
-            {/* ---- posts that beat the account's usual result, with an image to share (lib/share) ---- */}
-            <ShareWins />
-            {/* ---- going viral in the niche: real Reels that took off (Discover's, app/api/dashboard/viral) ---- */}
-            {!nothingConnected && (
-              <Reveal index={next()}>
-                <ViralNow />
-              </Reveal>
+      {/* ---- this week ---- */}
+      {!nothingConnected && (showGrid || d.focus || d.upcoming.length > 0 || quiet) && (
+        <section className="s-hm-card s-hm-week" aria-labelledby="s-hm-week-h">
+          <div className="s-hm-card-head">
+            <h2 id="s-hm-week-h">This week</h2>
+            <p className="s-hm-muted">{[
+              (week.length > 0 || t?.hasPlan) && `${week.length} ${weekNoun} planned`,
+              (week.length > 0 || t?.hasPlan) && `${needFootage} need${needFootage === 1 ? "s" : ""} footage`,
+              scheduledN > 0 && (week.length > 0 || t?.hasPlan ? `${scheduledN} more scheduled on the Calendar` : `${scheduledN} scheduled on the Calendar`),
+            ].filter(Boolean).join(" · ")}</p>
+            {/* Every mark the week shows, each with its icon, so no state is told by colour alone. */}
+            {weekDots.length > 0 && (
+              <ul className="s-hm-legend" aria-label="Key">
+                {weekDots.map((k) => { const Icon = DOT_ICON[k]; return <li key={k}><i className={`s-hm-dot is-${k}`} aria-hidden>{Icon && <Icon aria-hidden />}</i>{LEGEND[k]}</li>; })}
+              </ul>
             )}
-
-            {/* ---- you against competitors, and what's working ------------------------------ */}
-            <Reveal index={next()} className="dash-duo">
-              <Card className="dash-lift">
-                <CardHeader title="Competitors" actions={<Link href="/discover" className="s-link">All</Link>} />
-                {comp == null ? (
-                  <Empty>
-                    <b>Competitors couldn&apos;t be read right now.</b> Open Discover to see them.
-                  </Empty>
-                ) : compRows.length > 1 ? (
-                  <>
-                    <SegmentedControl
-                      className="dash-seg"
-                      label="Measure"
-                      value={compMetric}
-                      onChange={setCompMetric}
-                      options={COMPETITOR_METRICS.map((m) => ({ value: m.id, label: m.id === "engagement" ? "Per post" : "Followers" }))}
-                    />
-                    <ul className="dash-bars dash-comp" aria-label={`You against competitors, ${COMPETITOR_METRICS.find((m) => m.id === compMetric)!.label.toLowerCase()}`}>
-                      {compRows.map((r) => (
-                        <li key={r.handle} className={r.you ? "is-you" : undefined} role="img" aria-label={`${r.name}: ${fmtNum(Math.round(r.value))}`}>
-                          <span className="dash-bars-name dash-comp-who">
-                            {r.avatar ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={r.avatar} alt="" width={20} height={20} referrerPolicy="no-referrer" />
-                            ) : (
-                              <i aria-hidden>{r.name.replace(/^@/, "")[0]?.toUpperCase() ?? "?"}</i>
-                            )}
-                            <b>{r.name}</b>
-                          </span>
-                          <Bar share={r.value / compMax} tone={r.you ? "you" : "data"} />
-                          <b className="dash-bars-num">{fmtNum(Math.round(r.value))}</b>
+            <Link href="/plan/calendar" className="s-link">Open calendar</Link>
+          </div>
+          {showGrid && t && <div className="s-hm-week-scroll">
+            <ol className="s-hm-days">
+              {days.map((day) => {
+                const on = (t.week ?? []).filter((it) => it.date === day);
+                const more = extras.filter((x) => x.date === day);
+                const said = [...on.map((it) => `${it.title}, ${it.label}`), ...more.map((x) => `${x.title}, ${x.label}`)];
+                return (
+                  <li key={day} className={day === t.today ? "is-today" : day < t.today ? "is-past" : undefined} aria-label={`${weekday(day, "long")}${day === t.today ? ", today" : ""}: ${said.length ? said.join("; ") : "nothing planned"}`}>
+                    <span className="s-hm-day" aria-hidden><small>{weekday(day)}</small><b>{Number(day.slice(8))}</b></span>
+                    <ul>
+                      {on.map((it) => (
+                        <li key={`${it.planId}:${it.id ?? it.index}`}>
+                          <Link href={chipHref(it)} className={`s-hm-chip is-${DOT[it.status]}`} title={`${it.title}: ${it.label}`}>
+                            {(() => { const Icon = DOT_ICON[DOT[it.status]]; return <i className={`s-hm-dot is-${DOT[it.status]}`} aria-hidden>{Icon && <Icon aria-hidden />}</i>; })()}
+                            <span className="s-hm-chip-t">{it.title}</span>
+                            <span className="sr-only">, {it.label}</span>
+                          </Link>
+                        </li>
+                      ))}
+                      {more.map((x) => (
+                        <li key={x.key}>
+                          <Link href={x.href} className={`s-hm-chip is-${x.dot}`} title={`${x.title}: ${x.label}`}>
+                            {(() => { const Icon = DOT_ICON[x.dot]; return <i className={`s-hm-dot is-${x.dot}`} aria-hidden>{Icon && <Icon aria-hidden />}</i>; })()}
+                            <span className="s-hm-chip-t">{x.title}</span>
+                            <span className="sr-only">, {x.label}</span>
+                          </Link>
                         </li>
                       ))}
                     </ul>
-                    <Details label="Details" openLabel="Less"><p className="dash-note">{compSource}</p></Details>
-                  </>
-                ) : (
-                  <Empty action={<ButtonLink href="/discover" size="sm">Open Competitors</ButtonLink>}>
-                    <b>{comp.tracked ? "No public numbers read yet." : "No competitors tracked yet."}</b> {comp.tracked ? "Open Competitors to read their latest posts." : "Track accounts in your niche to compare them here."}
-                  </Empty>
-                )}
-              </Card>
-
-              <Card className="dash-lift">
-                <CardHeader title="What's working" />
-                {/* Formats when there is more than one to compare; hooks, topics and niche trends always. */}
-                {(d.intel.works.length > 0 || !d.intel.angles.length) && <WorksBars works={d.intel.works} gap={d.intel.worksGap} />}
-                <AngleSections intel={d.intel} />
-                {(d.intel.works.length > 0 || d.intel.angles.length > 0 || d.intel.nicheRead) && (
-                  <Details label="Details" openLabel="Less"><WorksNotes works={d.intel.works} themes={d.intel.themes} postsRead={d.intel.postsRead} nicheRead={d.intel.nicheRead} /></Details>
-                )}
-              </Card>
-            </Reveal>
-
-            {/* ---- goals and audience ---------------------------------------------------------- */}
-            <Reveal index={next()} className="dash-duo">
-              <Card className="dash-lift">
-                <CardHeader title="Goals" actions={<Link href="/settings#growth" className="s-link">Edit</Link>} />
-                <GoalBars goals={d.intel.goals} ready={d.intel.goalsReady} />
-                {d.intel.goals.length > 0 && <Details label="Details" openLabel="Less"><GoalNotes goals={d.intel.goals} /></Details>}
-              </Card>
-
-              <Card className="dash-lift">
-                <CardHeader title="Audience" actions={<Link href="/analytics#audience" className="s-link">All</Link>} />
-                {timing || formats.length ? (
-                  <div className="dash-aud">
-                    {timing && <p className="dash-line"><b>{timing.title}</b></p>}
-                    {formats.length > 0 && (
-                      <ul className="dash-bars" aria-label="Formats that land">
-                        {formats.map((f) => (
-                          <li key={f.format} role="img" aria-label={`${f.format}: ${f.m.toFixed(1)} times your median post, ${f.n} posts`}>
-                            <span className="dash-bars-name"><b>{f.format}</b></span>
-                            <Bar share={f.m / maxFormat} />
-                            <b className="dash-bars-num">{f.m.toFixed(1)}x</b>
-                          </li>
-                        ))}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>}
+          {/* The plan's own read of the week and what goes out next, as the old Home's strip carried them (lib/overview.ts). */}
+          {(d.focus || d.upcoming.length > 0 || quiet) && (
+            <div className="s-hm-focus">
+              {d.focus && <p><Link href="/plan" className="s-link">Plan</Link>: {d.focus.headline}</p>}
+              {quiet && <p>Nothing is set to publish in the next 3 days.{d.lastPost && clock ? ` Your last ${d.lastPost.platform} post went out ${agoDays(d.lastPost.at, clock)}.` : ""}</p>}
+              {(d.focus || d.upcoming.length > 0) && (
+                <Details label="Details" openLabel="Less">
+                  {d.focus && (
+                    <>
+                      {d.focus.outcomeLine && <p className="dash-note">So far: {d.focus.outcomeLine}</p>}
+                      <ul className="dash-notes">
+                        {d.focus.tiles.map((x, k) => <li key={k}><b>{x.title}</b> {x.detail}</li>)}
                       </ul>
-                    )}
-                    <Details label="Details" openLabel="Less">
-                      {timing && <p className="dash-note">{timing.body}</p>}
-                      {formats.length > 0 && <p className="dash-note">Median interactions per post by format, against your median post. Formats with two or more posts.</p>}
-                    </Details>
-                  </div>
-                ) : (
-                  <Empty>
-                    <b>Not enough posts yet.</b> Patterns appear after a few dated posts.
-                  </Empty>
-                )}
-              </Card>
-            </Reveal>
-
-            {/* ---- platforms -------------------------------------------------------------- */}
-            <Reveal index={next()}>
-              <Card className="dash-lift">
-                <CardHeader title="Platforms" period={d.rangeLabel} />
-                <ul className="dash-plats">
-                  {[...d.summaries].sort((a, b) => Number(b.connected) - Number(a.connected)).map((s) => (
-                    <li key={s.platform} className={s.connected ? "is-on" : undefined}>
-                      <PlatformMark platform={s.platform as Platform} brand={s.connected} />
-                      <span className="dash-plat-body">
-                        <b>{s.label}</b>
-                        {s.connected ? (
-                          <small>{s.audience != null ? `${fmtNum(s.audience)} ${s.audienceLabel || "audience"}` : "Connected"}</small>
-                        ) : (
-                          <ButtonLink href={s.platform === "instagram" ? d.connectHref : "/settings#accounts"} size="sm">Connect</ButtonLink>
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <Details label="All numbers" openLabel="Less">
-                  <TableWrap>
-                    <table className="s-table s-table--stack">
-                      <thead>
-                        <tr><th>Platform</th><th className="num">Posted</th><th className="num">Audience</th><th className="num">Views</th><th className="num">Engagement</th><th className="act" /></tr>
-                      </thead>
-                      <tbody>
-                        {d.summaries.map((s) => (
-                          <tr key={s.platform}>
-                            <td className="id"><b>{s.label}</b><span className="sub">{s.connected ? "Connected" : "Not connected"}</span></td>
-                            <td className="num key" data-label="Posted">{s.connected ? s.contentPublished != null ? fmtNum(s.contentPublished) : <Unavailable reason="Not reported for this period" compact /> : <Unavailable reason={`Connect ${s.label}`} compact />}</td>
-                            <td className="num" data-label="Audience">{s.connected ? s.audience != null ? fmtNum(s.audience) : <Unavailable reason="Not reported" compact /> : <Unavailable reason={`Connect ${s.label}`} compact />}</td>
-                            <td className="num" data-label="Views">{s.connected ? s.views != null ? fmtNum(s.views) : <Unavailable reason={s.viewsNote ?? "Not reported by the platform"} compact /> : <Unavailable reason={`Connect ${s.label}`} compact />}</td>
-                            <td className="num" data-label="Engagement">{s.connected ? s.engagement != null ? fmtNum(s.engagement) : <Unavailable reason="Not reported for this period" compact /> : <Unavailable reason={`Connect ${s.label}`} compact />}</td>
-                            <td className="act">{s.connected ? <Link href={`/analytics?platform=${s.platform}`} className="s-link">Analytics</Link> : null}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </TableWrap>
-                  <p className="dash-note">Each platform reports its own metrics. A dash means the platform did not report that number for this period, not zero.</p>
+                      <p className="dash-note">From your Content Plan of {new Date(d.focus.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, built on your performance, goals and competitors.</p>
+                    </>
+                  )}
+                  {d.upcoming.length > 0 && (
+                    <>
+                      <span className="dash-mini-label">Next up</span>
+                      <ul className="dash-notes">
+                        {d.upcoming.map((u) => <li key={u.id}><b>{clock ? dayLabel(new Date(u.at), clock) : ""}</b> {u.title} <small>({u.format}{u.status === "draft" ? ", draft" : ""})</small></li>)}
+                      </ul>
+                    </>
+                  )}
                 </Details>
-              </Card>
-            </Reveal>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
-            {/* ---- more: ideas, reposting, learning -------------------------------------------- */}
-            <Reveal index={next()} className="dash-trio">
-              {!nothingConnected && (
-                <Card className="dash-lift">
-                  <CardHeader title="Video ideas" />
-                  <p className="dash-line">Ideas in the theme of your own posts, with a shot plan.</p>
-                  <Details label="Open" openLabel="Close"><div className="dash-nested"><VideoIdeasCard /></div></Details>
-                </Card>
-              )}
-              {(d.reposts?.length ?? 0) > 0 && (
-                <Card className="dash-lift">
-                  <CardHeader title="Ready to post again" />
-                  <p className="dash-line">Your best posts old enough to share again. Each becomes a draft for you to approve.</p>
-                  <Details label="Open" openLabel="Close"><div className="dash-nested"><RepurposeCard candidates={d.reposts!} variant="again" /></div></Details>
-                </Card>
-              )}
-              {d.repurpose.length > 0 && (
-                <Card className="dash-lift">
-                  <CardHeader title="Worth posting again" />
-                  <ul className="dash-thumbs" aria-label="Posts worth reposting">
-                    {d.repurpose.slice(0, 4).map((c) => (
-                      <li key={c.key} title={c.title}>
-                        {c.thumb ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={c.thumb} alt={c.title} width={56} height={56} loading="lazy" />
-                        ) : (
-                          <span className="dash-thumb-ph" aria-label={c.title}>{c.kind === "video" ? <Film aria-hidden /> : <ImageIcon aria-hidden />}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  <Details label="Open" openLabel="Close"><div className="dash-nested"><RepurposeCard candidates={d.repurpose} /></div></Details>
-                </Card>
-              )}
-              <Card className="dash-lift">
-                <CardHeader title="This week's learning" period="Last 7 days" />
-                <LearningLines lines={d.intel.learning} storeReady={d.intel.storeReady} />
-              </Card>
-            </Reveal>
+      {/* ---- the latest plan's videos still on the way, when no plan covers today or later (as on the old Home) ---- */}
+      {d.plan && t && !t.hasPlan && !nothingConnected && (
+        <section className="s-hm-card s-hm-planned" aria-label="Planned videos">
+          <Details label="Planned videos" openLabel="Hide planned videos" size="md">
+            <PlanRows planId={d.plan.id} items={d.plan.items} rows={d.plan.rows} />
+          </Details>
+        </section>
+      )}
+
+      {/* ---- what SOCIA has learned ---- */}
+      {!nothingConnected && (
+        <section className="s-hm-learned" aria-labelledby="s-hm-learned-h">
+          <div className="s-hm-sec-head">
+            <h2 id="s-hm-learned-h">What SOCIA has learned</h2>
+            {basis && <p className="s-hm-muted">{basis}</p>}
           </div>
-        )}
-      </section>
+          {learned.length ? (
+            <ul className="s-hm-learn-cards">
+              {learned.map((l) => (
+                <li key={l.id} className="s-hm-card">
+                  <span className="s-hm-pill"><Check aria-hidden /> Learned {shortDate(l.at)}</span>
+                  <h3>{l.title}</h3>
+                  <Evidence metrics={l.metrics} />
+                  {l.usedFor.length > 0 && <p className="s-hm-used"><b>Now used for:</b> {l.usedFor.map((u) => `${u.title} (${u.day})`).join(", ")}</p>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="s-hm-muted">{d.intel.worksGap ?? "SOCIA hasn't found a pattern in your posts yet. It looks again after each new post."}</p>
+          )}
+          {d.intel.learning.length > 0 && (
+            <div className="s-hm-still">
+              <span className="s-hm-label">This week</span>
+              <LearningLines lines={d.intel.learning} storeReady={d.intel.storeReady} />
+            </div>
+          )}
+          {learned.length > 0 && still.length > 0 && (
+            <div className="s-hm-still">
+              <span className="s-hm-label">Still learning</span>
+              <ul>{still.map((x) => <li key={x}>{x}</li>)}</ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ---- more ---- */}
+      <nav className="s-hm-more" aria-label="More from your account">
+        <Link href="/analytics" className="s-hm-card"><BarChart3 aria-hidden /><b>Top posts and charts</b><span>Views, reach and your best posts over time.</span></Link>
+        <Link href="/discover#competitors" className="s-hm-card"><Users aria-hidden /><b>Competitors</b><span>How you compare with accounts you watch.</span></Link>
+        <Link href="/discover" className="s-hm-card"><Flame aria-hidden /><b>Viral in your niche</b><span>Reels taking off that you can learn from.</span></Link>
+        <Link href="/dashboard/goals" className="s-hm-card"><Target aria-hidden /><b>Goals and platforms</b><span>Your goals, accounts, streak and ideas.</span></Link>
+      </nav>
 
       <ContentDrawer post={open} posts={d.posts} baseline={d.baseline} medianViews={d.medianViews} onClose={() => setOpen(null)} />
     </div>
   );
 }
-

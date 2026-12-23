@@ -16,6 +16,7 @@ import { referenceFor, referenceNumbered } from "@/lib/planReferences";
 import { plainRead, postNames } from "./plainReason";
 import { planHeadline } from "@/lib/planHeadline";
 import { withItemIds } from "@/lib/planItems";
+import { mergeFindings } from "@/lib/intel/findingUse";
 import { requireUsage } from "@/lib/planGuard";
 import { scopeToWorkspace } from "@/lib/workspaces";
 import type { Ctx } from "@/lib/context";
@@ -269,11 +270,15 @@ async function writeDay(ctx: Ctx, planId: string, index: number): Promise<void> 
     const writes = (b.slots[index].writes ?? 0) + 1;
     const counted: PlanBuild = { ...b, slots: b.slots.map((x, i) => (i === index ? { ...x, writes } : x)) };
     if (!item) return { ...d, build: finishDay(counted, index, { error: error ?? "SOCIA couldn't write this post." }) };
-    const weeklyPlan = [...d.weeklyPlan.filter((p) => p.day !== slot.key), item];
+    // This day was written from its own evidence: its findings join the plan's, its F# ids renamed to match (lib/intel/findingUse.ts).
+    const shown = bundle?.evidence?.findings ?? [];
+    const merged = shown.length ? mergeFindings(d.findingsUsed, shown, item) : null;
+    const post = merged?.item ?? item;
+    const weeklyPlan = [...d.weeklyPlan.filter((p) => p.day !== slot.key), post];
     const order = new Map(b.slots.map((s, i) => [s.key, i]));
     weeklyPlan.sort((x, y) => (order.get(x.day) ?? 99) - (order.get(y.day) ?? 99));
     const evidenceUsed = d.evidenceUsed ? { ...d.evidenceUsed, references: weeklyPlan.filter((p) => p.ref).length } : d.evidenceUsed;
-    return { ...d, weeklyPlan, evidenceUsed, build: finishDay(counted, index, { itemId: item.id! }) };
+    return { ...d, weeklyPlan, evidenceUsed, ...(merged ? { findingsUsed: merged.findingsUsed } : {}), build: finishDay(counted, index, { itemId: item.id! }) };
   });
   const b = saved.data.build!;
   if (b.status === "done" && !b.audit && allWritten(b) && reviewingIndex(b) < 0) await writeWeekRead(ctx, planId, bundle);

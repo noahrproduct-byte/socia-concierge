@@ -145,6 +145,14 @@ describe("a plan post that cites an experiment's result", () => {
       [`Experiment ${ID} was supported (3 of 4 posts).`, "Experiment was supported (3 of 4 posts)."],
     ]) expect(of(wrote)).toBe(reads);
   });
+  it("counts a result cited as its stored finding too, only when that experiment is a lead", () => {
+    const findings = [{ ref: "F1", id: "x", fingerprint: "ig:overview:format:reel" }, { ref: "F2", id: "y", fingerprint: `experiment:${ID}:supported` }, { ref: "F3", id: "z", fingerprint: "experiment:emw1c21u01:not_supported" }];
+    const p = (l: string) => polishItem({ day: "Monday", concept: "c", hook: "h", format: "Reel", rationale: "", evidence: "", predictedPerformance: "", ...split(l) } as never, { ...evidence, findings } as Evidence);
+    expect(p("[F2] Faces first beat your median.")).toMatchObject({ builtOn: [ID], evidenceSplit: { observed: ["[F2] Faces first beat your median."] } });
+    expect(p("[F1] Reels beat your median.").builtOn).toBeUndefined();
+    expect(p("[F3] Long intros fell short.").builtOn).toBeUndefined();
+    expect(p(`[F2, ${ID}] Faces first led.`).evidenceSplit?.observed).toEqual(["[F2] Faces first led."]);
+  });
   it("ignores what the model writes under builtOn, and an id it wasn't shown", () => {
     const p = item({ ...split("[e5unknown] Supported."), builtOn: ["e5unknown"] });
     expect(p.builtOn).toBeUndefined();

@@ -337,7 +337,7 @@ Not yet: showing lessons in Manager's Experiments view beyond the finding store;
 1. **Which posts count.** A plan post is asked to name the evidence it stands on by id. When a regular post cites an
    experiment that was supported or had a version ahead, and isn't marked for testing again, the code puts that
    experiment's id on it (`weeklyPlan[].builtOn`, set in `polishItem`, never taken from the model). A test post never
-   has it. SOCIA doesn't guess from wording: a post that uses a lesson without citing it isn't counted.
+   has it. Citing the stored finding made of that experiment (`F#`, `lib/intel/findingUse.ts`) counts the same. SOCIA doesn't guess from wording: a post that uses a lesson without citing it isn't counted.
 2. **How it is judged.** `lib/growthEngine/since.ts`, in the daily refresh: posts from the last 10 plans made after the
    experiment ended, once each, not Trial Reels or collabs, read by `evaluateExperiment`, the one verdict rule, against
    the account's own median. So it takes three settled posts, and two weeks before low numbers count.

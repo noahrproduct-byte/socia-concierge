@@ -41,7 +41,7 @@ export function toolGroups(input: ToolsInput): ToolGroup[] {
       entries: [
         { name: "Content Plan", href: "/plan", need: { meter: "content_plan" }, what: `Writes ${posts} for the week from your goal, your own results and your niche, each with a hook, a storyboard, filming directions and the reason behind it.` },
         { name: "Calendar", href: "/plan/calendar", need: { feature: "scheduling" }, what: "Schedules the week so posts go out when your audience is there, and publishes them for you." },
-        { name: "Today", href: "/dashboard", need: { feature: "daily_recommendations" }, what: "One thing to do each day, from your plan and your latest numbers." },
+        { name: "Today", href: "/dashboard/goals", need: { feature: "daily_recommendations" }, what: "One thing to do each day, from your plan and your latest numbers." },
       ],
     },
     {
@@ -64,7 +64,7 @@ export function toolGroups(input: ToolsInput): ToolGroup[] {
         { name: "What's working", href: "/analytics", need: { feature: "deeper_insights" }, what: "Says what changed, what is working, what is missing and what to do next." },
         { name: "Best times to post", href: "/analytics", need: { feature: "posting_time_analysis" }, what: "Finds the days and hours your own posts have done best." },
         { name: "Weekly roundup", href: "/roundup", need: { feature: "weekly_trend_roundup" }, what: "A weekly read of your results and the trends in your niche." },
-        { name: "Breakout alerts", href: "/dashboard", need: { feature: "breakout_alerts" }, what: "Tells you when a post takes off past your usual numbers." },
+        { name: "Breakout alerts", href: "/dashboard/goals", need: { feature: "breakout_alerts" }, what: "Tells you when a post takes off past your usual numbers." },
       ],
     },
     {

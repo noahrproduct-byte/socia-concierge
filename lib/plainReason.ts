@@ -1,6 +1,6 @@
 // Words the customer reads, without the codes the model is given for its own bookkeeping: an experiment's id
 // ("emw1c21u00", lib/strategy.ts newId) and the numbers of cited posts ("[P13]" for the account's own, "[R2]" for a
-// niche Reel, lib/planEvidenceFormat.ts). Seen live in real plans, 2026-12-20. A code beside words that already name
+// niche Reel, lib/planEvidenceFormat.ts; "[F2]" for a stored finding, lib/intel/findingUse.ts). Seen live in real plans, 2026-12-20. A code beside words that already name
 // the post is dropped; one standing for the post becomes the post's own words, or "an earlier post". Safe to run
 // again on its own result. Pure and client-safe.
 import type { Deliverable } from "./schema";
@@ -13,8 +13,10 @@ const ALONE = new RegExp(`(?:\\b(?:the\\s+)?(?:running\\s+)?experiment\\s+)?${EX
 const NTH = /\b(?:part of )?a test in your strategy[,:;]?\s*\(?((?:test|post) \d+ of \d+)\)?/gi;
 
 const CODE = "[PR]\\d{1,2}";
+// A stored finding's id ("[F2]", lib/intel/findingUse.ts) is a code only in brackets: "F1" alone may be a car or a lens.
+const IN_BRACKETS = "[PRF]\\d{1,2}";
 const JOIN = "\\s*(?:,\\s*(?:and\\s+)?|and\\s+|&\\s*|to\\s+|-\\s*)";
-const BRACKETED = `\\[\\s*${CODE}(?:${JOIN}${CODE})*\\s*\\]`;
+const BRACKETED = `\\[\\s*${IN_BRACKETS}(?:${JOIN}${IN_BRACKETS})*\\s*\\]`;
 const seq = (unit: string) => `(?:${unit})(?:${JOIN}(?:${unit}))*`;
 const PATTERNS = [BRACKETED, `${BRACKETED}|\\b${CODE}\\b`].map((unit) => ({
   inParens: new RegExp(`\\s*\\(\\s*${seq(unit)}\\s*\\)`, "g"),
@@ -38,19 +40,19 @@ type Options = {
 };
 
 function named(ids: string[], names: Options["names"]): string {
-  const own = ids.filter((i) => i[0] === "P"), niche = ids.length - own.length;
+  const own = ids.filter((i) => i[0] === "P"), learned = ids.filter((i) => i[0] === "F").length, niche = ids.length - own.length - learned;
   if (ids.length === 1) {
     const title = names?.get(ids[0]);
-    return title ? `your post “${clipTitle(title)}”` : own.length ? "an earlier post" : "a Reel in your niche";
+    return title ? `your post “${clipTitle(title)}”` : own.length ? "an earlier post" : learned ? "a pattern SOCIA found" : "a Reel in your niche";
   }
-  return [own.length ? (own.length > 1 ? "earlier posts" : "an earlier post") : null, niche ? (niche > 1 ? "Reels in your niche" : "a Reel in your niche") : null].filter(Boolean).join(" and ");
+  return [own.length ? (own.length > 1 ? "earlier posts" : "an earlier post") : null, niche ? (niche > 1 ? "Reels in your niche" : "a Reel in your niche") : null, learned ? (learned > 1 ? "patterns SOCIA found" : "a pattern SOCIA found") : null].filter(Boolean).join(" and ");
 }
 
 const capital = (s: string) => s.replace(/^(\W*)([a-z])/, (_m, a: string, b: string) => a + b.toUpperCase());
 
 function withoutCodes(text: string, o: Options): string {
   const { inParens, run } = PATTERNS[o.bracketedOnly ? 0 : 1];
-  const idsOf = (s: string) => s.match(new RegExp(CODE, "g")) ?? [];
+  const idsOf = (s: string) => s.match(new RegExp(IN_BRACKETS, "g")) ?? [];
   const kept = (ids: string[]) => Boolean(o.keep && ids.every((i) => o.keep!.has(i)));
   let out = "", at = 0;
   const src = text.replace(inParens, (m) => (kept(idsOf(m)) ? m : ""));

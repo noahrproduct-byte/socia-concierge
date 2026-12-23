@@ -14,6 +14,7 @@ import { sanitizeRef } from "./trendSignals";
 import { cleanPlanReference } from "./planReferences";
 import { isFrameJob, isFramePath } from "./storyboardDraw";
 import { plainReason } from "./plainReason";
+import { citedFindings } from "./intel/findingUse";
 
 export type PlanItem = Deliverable["weeklyPlan"][number];
 
@@ -145,7 +146,7 @@ const NEEDS = /\b(?:from|per|in|of|by|with|and|or|see|on|to|than|like|both|as|fo
 
 /**
  * The line without those ids. In the form the evidence uses, in brackets in front, the bracket goes. Anything else a
- * bracket says stays, a post cited beside the id stays, and an id the sentence leans on becomes words.
+ * bracket says stays, a post or finding cited beside the id stays, and an id the sentence leans on becomes words.
  */
 function withoutResultIds(text: string, ids: readonly string[]): string {
   const id = new RegExp(`\\b(?:${ids.join("|")})\\b`, "gi"), has = (s: string) => s.search(id) >= 0;
@@ -154,7 +155,7 @@ function withoutResultIds(text: string, ids: readonly string[]): string {
     if (!has(m)) return m;
     const left = m.slice(1, -1).replace(id, "").replace(/,?\s*ended [A-Z][a-z]{2,8} \d{1,2}, \d{4}/g, "").replace(/^[\s,:;]+|[\s,:;]+$/g, "").replace(/(?:\s*,){2,}/g, ",");
     if (!/[\p{L}\p{N}]/u.test(left)) return stand(all.slice(0, at));
-    return m[0] === "[" && !/^\s*[PR]\d{1,2}(?:[\s,&]+(?:and\s+)?[PR]\d{1,2})*\s*$/i.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
+    return m[0] === "[" && !/^\s*[PRF]\d{1,2}(?:[\s,&]+(?:and\s+)?[PRF]\d{1,2})*\s*$/i.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
   });
   t = t.replace(id, (_m: string, at: number, all: string) => (/^\s*[:,-]/.test(all.slice(at + _m.length)) && !all.slice(0, at).trim() || /\bexperiment\s*$/i.test(all.slice(0, at)) ? "" : "one of your experiments"));
   t = t.replace(/\s+/g, " ").replace(/\s+([.,:;])/g, "$1").trim().replace(/^(?:[,:;.]\s*|[-\u2013\u2014]\s+)+/, "");
@@ -168,7 +169,7 @@ const cleanBuiltOn = (v: unknown, experiment: unknown): string[] | undefined => 
   return ids.length ? ids : undefined;
 };
 
-/** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels. */
+/** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels; and F# for a stored finding (lib/intel/findingUse.ts), in brackets only, so "f1.8" isn't one. */
 const CITED = /\b[PR]\d{1,2}\b/g;
 
 /**
@@ -188,7 +189,7 @@ export function cleanEvidenceSplit(v: unknown, known?: Set<string>, results?: re
     if (!raw) return [];
     if (!known) return [raw];
     const tests = resultsCited(raw, results ?? []), t = tests.length ? withoutResultIds(raw, tests) : raw;
-    const ids = t.toUpperCase().match(CITED) ?? [];
+    const ids = [...(t.toUpperCase().match(CITED) ?? []), ...citedFindings(t)];
     return t && ids.length + tests.length > 0 && ids.every((id) => known.has(id)) ? [t] : [];
   }).slice(0, 4);
   const reading = clip(o.reading as string, 400) ?? "";

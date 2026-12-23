@@ -4,6 +4,7 @@
 // checks happen in the callers; this only produces and stores the plan.
 import { patternsOf } from "./library/planPatterns";
 import { cleanEvidenceSplit, normalizePlanItem, resultsCited, withItemIds } from "./planItems";
+import { citedFindings } from "./intel/findingUse";
 import { planHeadline } from "./planHeadline";
 import { plainRead, plainReason, postNames } from "./plainReason";
 import { pickFilmRef, pickRef } from "./trendSignals";
@@ -71,7 +72,7 @@ export function parsePlanJson(text: string): unknown {
 export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evidence | null): Deliverable["weeklyPlan"][number] {
   const proven = evidence?.proven ?? [];
   const own = evidence?.ownPosts ?? [];
-  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id)]);
+  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id), ...(evidence?.findings ?? []).map((f) => f.ref)]);
   const cited = (p as { ownRefs?: unknown }).ownRefs;
   const ownPosts = Array.isArray(cited) ? own.filter((o) => cited.some((c) => typeof c === "string" && c.trim().toUpperCase() === o.id)).slice(0, 4) : [];
   const { ownRefs: _drop, ...rest } = p as typeof p & { ownRefs?: unknown };
@@ -100,7 +101,9 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   const split = ended && p.evidenceSplit?.basis === "experiment" ? { ...p.evidenceSplit, basis: "data" as const } : p.evidenceSplit;
   const lines = Array.isArray(p.evidenceSplit?.observed) ? p.evidenceSplit.observed.filter((l) => typeof l === "string").join("\n") : "";
   const leads = results.filter((r) => r.lead).map((r) => r.id);
-  const builtOn = leads.filter((id) => id === ended?.id || resultsCited(lines, [id]).length);
+  // An experiment's result may also be cited as the stored finding made of it (F#, lib/intel/findingUse.ts), whose fingerprint names it.
+  const cites = new Set(citedFindings(lines)), found = (evidence?.findings ?? []).filter((f) => cites.has(f.ref)).map((f) => f.fingerprint.split(":")).filter(([kind]) => kind === "experiment" || kind === "lesson").map(([, id]) => id);
+  const builtOn = leads.filter((id) => id === ended?.id || found.includes(id) || resultsCited(lines, [id]).length);
   return normalizePlanItem({ ...rest, builtOn: builtOn.length ? builtOn : undefined, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(split, known, results.map((r) => r.id)) });
 }
 
@@ -190,6 +193,8 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
   }
   // Record what the plan was built from, so the report and history can say so.
   if (evidence) data.evidenceUsed = { ...evidence.used, references: data.weeklyPlan.filter((p) => p.ref).length };
+  // The stored findings behind the F# ids its posts may cite, so Home can name the posts a finding shaped (lib/intel/findingUse.ts).
+  if (evidence?.findings?.length) data.findingsUsed = evidence.findings;
   return data;
 }
 

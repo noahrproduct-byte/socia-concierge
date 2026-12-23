@@ -271,8 +271,8 @@ export function formatInsights(doc: FormatsDoc): InsightDraft[] {
   }));
 }
 
-/** Leading formats from the store, as evidence lines for the plan writer and Ask SOCIA. */
-export function formatsEvidence(insights: { title: string; observation: string; explanations: { text: string }[]; recommendation: { action: string } | null }[]): string {
+/** Leading formats from the store, as evidence lines for the plan writer and Ask SOCIA; with `refs`, each line starts with the id a post cites it by ("[F1]", lib/intel/findingUse.ts). */
+export function formatsEvidence(insights: { title: string; observation: string; explanations: { text: string }[]; recommendation: { action: string } | null }[], refs?: string[]): string {
   if (!insights.length) return "";
-  return insights.slice(0, 5).map((i) => `- ${i.title}. ${i.observation} ${i.explanations[0]?.text ?? ""} Suggested: ${i.recommendation?.action ?? ""}`).join("\n");
+  return insights.slice(0, 5).map((i, k) => `- ${refs?.[k] ? `[${refs[k]}] ` : ""}${i.title}. ${i.observation} ${i.explanations[0]?.text ?? ""} Suggested: ${i.recommendation?.action ?? ""}`).join("\n");
 }
