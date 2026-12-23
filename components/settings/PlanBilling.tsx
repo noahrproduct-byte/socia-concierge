@@ -21,6 +21,8 @@ import ManageBillingButton from "./ManageBillingButton";
 import type { BillingInfo } from "@/lib/billing";
 import type { PlanConfig } from "@/lib/plans";
 import { isLaunchPrice } from "@/lib/launch";
+import { TRIAL_CREDITS } from "@/lib/trial";
+import { planCredits } from "@/lib/credits/config";
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -44,7 +46,12 @@ function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents?: number | null
   if (b.plan === "free") return b.status === "canceled" ? "Your subscription has ended. You're on Free." : null;
   if (b.status === "past_due") return `Your last payment failed. Update your card in Manage billing to keep ${cfg.name}.`;
   if (b.cancelAt) return `Cancels on ${fmtDay(b.cancelAt)}. You keep ${cfg.name} until then.`;
-  if (b.status === "trialing" && b.trialEnd) return `Free trial until ${fmtDay(b.trialEnd)}${amount ? `, then ${amount}` : ""}.`;
+  if (b.status === "trialing" && b.trialEnd) {
+    // The trial's smaller allowance (lib/trial.ts), said where the plan is shown.
+    const full = planCredits(b.plan, priceCents);
+    const credits = full > TRIAL_CREDITS ? ` The trial includes ${TRIAL_CREDITS.toLocaleString("en-US")} AI credits; the full ${full.toLocaleString("en-US")} arrive with your first payment.` : "";
+    return `Free trial until ${fmtDay(b.trialEnd)}${amount ? `, then ${amount}` : ""}. Cancel before then in Manage billing and nothing is charged.${credits}`;
+  }
   if (b.status === "active" && b.currentPeriodEnd) return `Renews on ${fmtDay(b.currentPeriodEnd)}${amount ? ` · ${amount}` : ""}.`;
   return null;
 }

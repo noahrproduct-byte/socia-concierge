@@ -5,6 +5,7 @@ import { SIGNUPS_OPEN, START_HREF, START_LABEL } from "@/lib/signups";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { PLANS, planRank, contactHref, type BillingInterval, type PlanId } from "@/lib/plans";
+import { TRIAL_CTA } from "@/lib/trial";
 
 // The button on a pricing card. Signed out it goes to sign-up; signed in it
 // starts a Stripe Checkout for the chosen plan, billed monthly or yearly. Someone
@@ -18,6 +19,7 @@ export default function PlanCta({
   checkout,
   highlighted = false,
   interval = "month",
+  trial = false,
 }: {
   plan: PlanId;
   currentPlan: PlanId | null;
@@ -28,6 +30,8 @@ export default function PlanCta({
   highlighted?: boolean;
   /** Which price the checkout charges. */
   interval?: BillingInterval;
+  /** This visitor can start the free trial on this plan (lib/trial.ts): the server adds it at checkout. */
+  trial?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
@@ -122,7 +126,7 @@ export default function PlanCta({
           aria-busy={busy || undefined}
         >
           {busy ? <Loader2 size={14} className="spin" /> : null}
-          {paidAlready ? `Switch to ${p.name}` : interval === "year" ? `${p.cta} yearly` : p.cta}
+          {paidAlready ? `Switch to ${p.name}` : trial ? TRIAL_CTA : interval === "year" ? `${p.cta} yearly` : p.cta}
           {!busy && <ArrowRight size={14} />}
         </button>
         {err && <small className="pr-cta-err" role="alert">{err}</small>}

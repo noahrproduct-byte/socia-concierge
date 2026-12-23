@@ -18,6 +18,7 @@ import { PLANS, formatPrice, nextPlan, pricingHref } from "./plans";
 import { bonusCapUsd } from "./referrals/core";
 import { BOOST_CAP_USD } from "./retention/core";
 import { PERK_CAP_USD } from "./perks/core";
+import { TRIAL_AI_CAP_USD } from "./trial";
 import { CREDIT_USD, MARGIN, MONTHLY_CREDITS, planCredits } from "./credits/config";
 
 /** USD per million input / output tokens, by model family. */
@@ -145,7 +146,9 @@ export function fullPriceCapUsd(ent: Pick<Entitlements, "plan" | "priceCents">):
  * a perk and full-price credits. The same figure the cost guard holds user work to (lib/costLedger/guard.ts). Pure.
  */
 export function capUsdFor(ent: Entitlements): number {
-  return (PLANS[ent.plan]?.aiSpendCapUsd ?? 0) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
+  // A free trial gets TRIAL_AI_CAP_USD in place of the plan's until its first payment (lib/trial.ts).
+  const plan = PLANS[ent.plan]?.aiSpendCapUsd ?? 0;
+  return (ent.trial ? Math.min(TRIAL_AI_CAP_USD, plan) : plan) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
 }
 
 /** This month's AI cost against the plan's ceiling; null when it can't be read (before ai-spend.sql). */
@@ -167,6 +170,14 @@ export async function spendState(ownerId: string, ent: Entitlements, now = new D
 /** The refusal shown when the month's AI is used up: when it comes back, and what's next. */
 export function overCapResponse(ent: Entitlements, now = new Date()): NextResponse {
   const back = nextMonthStart(now).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  // In a free trial the rest of the month's AI opens with the first payment, which may come before the 1st.
+  if (ent.trial) {
+    const paid = ent.trialEnd ? new Date(ent.trialEnd) : null;
+    const opens = paid && paid.getTime() < nextMonthStart(now).getTime()
+      ? `The full month's AI opens with your first payment on ${paid.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}`
+      : `It comes back on ${back}`;
+    return NextResponse.json({ error: `You've used the AI included in your ${PLANS[ent.plan]?.name ?? ""} trial. ${opens}.`, code: "ai_budget", upgrade: null }, { status: 429 });
+  }
   const up = nextPlan(ent.plan);
   const plan = PLANS[ent.plan]?.name ?? "your";
   const more = up ? ` ${PLANS[up].name} (${formatPrice(PLANS[up])} a month) includes more.` : " Need more? Contact us.";

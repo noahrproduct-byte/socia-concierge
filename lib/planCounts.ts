@@ -9,8 +9,8 @@ import { PLANS, isPlanId, type PlanId } from "./plans";
 
 /** A plan's count is shown only from this many paying accounts. */
 export const PROOF_MIN = 100;
-/** Subscription states that are paying (or about to): the same set the spend report counts. */
-const LIVE = ["active", "trialing", "past_due"];
+/** Subscription states that are paying. A free trial isn't counted: it hasn't paid (lib/trial.ts). */
+const LIVE = ["active", "past_due"];
 
 export type PlanCounts = Partial<Record<PlanId, number>>;
 

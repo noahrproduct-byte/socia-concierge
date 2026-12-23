@@ -44,4 +44,9 @@ describe("spend arithmetic", () => {
     expect(s.revenue?.monthly).toBeCloseTo(79.99 + PLANS.starter.priceMonthly, 2);
     expect(s.costShare).toBeGreaterThan(0);
   });
+  it("counts a free trial apart, never as revenue", () => {
+    const s = summarizeSpend({ ...base, subscriptions: [{ plan: "growth", cents: 3499 }, { plan: "growth", cents: 3499, trial: true }] });
+    expect(s.revenue).toMatchObject({ monthly: 34.99, subscriptions: 1, trials: 1 });
+    expect(s.revenue?.byPlan).toEqual([{ plan: "growth", count: 1, monthly: 34.99 }]);
+  });
 });

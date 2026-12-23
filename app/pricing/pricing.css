@@ -228,7 +228,7 @@
 .pr-was { display: flex; align-items: baseline; gap: 10px; min-height: 26px; margin-bottom: 6px; }
 .pr-was s { font-size: var(--hm-fs-lg); color: var(--hm-smoke); text-decoration-thickness: 1.5px; text-decoration-color: var(--hm-ash); font-variant-numeric: tabular-nums; }
 .pr-save-tag { font-size: 12px; font-weight: 600; color: var(--hm-gold); background: var(--hm-gold-tint); border-radius: var(--hm-r-badge); padding: 2px 8px; white-space: nowrap; }
-.pr-yearly-line { margin: -2px 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--so-dim); }
+.pr-yearly-line, .pr-trial { margin: -2px 0 12px; font-size: 12.5px; line-height: 1.5; color: var(--so-dim); }
 .pr-yearly-line b { color: var(--hm-ink); font-weight: 600; }
 
 /* The year side by side: twelve monthly payments against one yearly payment, drawn to scale. */

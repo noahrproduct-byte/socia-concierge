@@ -7,6 +7,7 @@ import { comingSoonFor } from "@/lib/pricingTable";
 import { proofLine, type PlanCounts } from "@/lib/planCounts";
 import PlanCta from "./PlanCta";
 import { LaunchKeep, LaunchWas } from "./Launch";
+import { trialOffered, trialTerms } from "@/lib/trial";
 
 // Four plan cards. Each card carries the handful of reasons someone picks that
 // plan, not the whole feature list (the comparison table below has that).
@@ -107,6 +108,7 @@ export default function PricingCards({
   interval = "month",
   yearly = false,
   counts = {},
+  trial = false,
 }: {
   currentPlan: PlanId | null;
   signedIn: boolean;
@@ -119,6 +121,8 @@ export default function PricingCards({
   yearly?: boolean;
   /** Paying accounts per plan (lib/planCounts.ts); a card says its count only once it is proof. */
   counts?: PlanCounts;
+  /** This visitor can still start the Growth free trial (lib/trial.ts); true signed out. */
+  trial?: boolean;
 }) {
   // The two sets of cards are both in the page (the switch shows one), so the yearly ids are kept apart.
   const sfx = interval === "year" ? "-yearly" : "";
@@ -130,6 +134,8 @@ export default function PricingCards({
         // Only what this plan adds over the one below, so the line stays short.
         const below = SALE_ORDER[SALE_ORDER.indexOf(id) - 1];
         const soon = comingSoonFor(id).filter((k) => !below || !PLANS[below].features[k]);
+        // Someone on a paid plan switches in Manage billing, which adds no trial.
+        const trialHere = trial && checkout && (currentPlan == null || currentPlan === "free") && trialOffered(id, interval);
         return (
           <article key={id} id={`plan-${id}${sfx}`} className={cls} aria-labelledby={`plan-${id}${sfx}-name`}>
             <div className="pr-card-head">
@@ -159,6 +165,7 @@ export default function PricingCards({
                   <span className="pr-price-per">/month</span>
                 </div>
                 <LaunchKeep plan={id} />
+                {trialHere && <p className="pr-trial">{trialTerms(formatPrice(p))}</p>}
                 {yearly && isPaidPlanId(id) && yearlySaving(id) > 0 && (
                   <p className="pr-yearly-line">Paying monthly costs <b>{money(yearlySaving(id))} more</b> a year. Yearly works out at {money(YEARLY_PER_MONTH[id])} a month.</p>
                 )}
@@ -167,7 +174,7 @@ export default function PricingCards({
             {proofLine(id, counts[id]) && <p className="pr-proof">{proofLine(id, counts[id])}</p>}
             <p className="pr-tagline">{p.tagline}</p>
             <p className="pr-audience">{p.audience}</p>
-            <PlanCta plan={id} currentPlan={currentPlan} signedIn={signedIn} checkout={checkout} highlighted={highlight === id} interval={interval} />
+            <PlanCta plan={id} currentPlan={currentPlan} signedIn={signedIn} checkout={checkout} highlighted={highlight === id} interval={interval} trial={trialHere} />
             {below && <p className="pr-everything">Everything in {PLANS[below].name}, plus:</p>}
             <ul className="pr-list">
               {highlightsFor(p, interval).filter((t): t is string => Boolean(t)).map((text) => (
