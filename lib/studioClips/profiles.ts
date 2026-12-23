@@ -262,5 +262,9 @@ export function styleDisagreement(pick: StylePick, genre: string | null | undefi
   return `SOCIA's read of the footage and its editing style disagree: the footage looks like ${EDIT_STYLES[seen].label.toLowerCase()}, and it was edited as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. If that is wrong, make it again in another style.`;
 }
 
-/** One line for the cut's notes. */
-export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. In that style: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)}${pick.unread ? ` The sound of ${pick.unread} clip${pick.unread === 1 ? "" : "s"} had not been transcribed when this was chosen.` : ""} Regenerate can make it again in another style.`;
+/**
+ * One line for the cut's notes. The summary is what the style aims for, not a count of what this cut has: until
+ * 2026-12-23 it read "In that style: ... the real sound of the work, one designed line of text" on a cut whose
+ * clips were all muted and that carried five lines.
+ */
+export const styleNote = (pick: StylePick) => `SOCIA edited this as ${EDIT_STYLES[pick.id].label.toLowerCase()} because ${pick.why}. That style goes for: ${EDIT_STYLES[pick.id].summary.charAt(0).toLowerCase()}${EDIT_STYLES[pick.id].summary.slice(1)}${pick.unread ? ` The sound of ${pick.unread} clip${pick.unread === 1 ? "" : "s"} had not been transcribed when this was chosen.` : ""} Regenerate can make it again in another style.`;
