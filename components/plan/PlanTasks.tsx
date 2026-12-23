@@ -194,9 +194,9 @@ export function PlanTeamSummary({ state, items, onOpen }: {
   const at = new Map(items.map((p, i) => [p.id, i]));
   const tasks = state.tasks.filter((t) => at.has(t.itemId));
   if (!tasks.length) return null;
+  // Only footage waiting for the owner shows here: who has what is on each post's row (Noah, 2026-12-23: important things only).
   const review = tasks.filter((t) => stageGroup(t.stage) === "review");
-  const todo = tasks.filter((t) => stageGroup(t.stage) === "unfinished");
-  const done = tasks.filter((t) => stageGroup(t.stage) === "done");
+  if (!review.length) return null;
   const line = (t: PlanTask) => {
     const i = at.get(t.itemId)!;
     const post = items[i];
@@ -212,17 +212,9 @@ export function PlanTeamSummary({ state, items, onOpen }: {
     );
   };
   return (
-    <section className="tw-summary" aria-label="Filming on this plan">
-      <h3 className="tw-sum-title">Filming on this plan</h3>
-      <p className="tw-sub-line">{review.length} waiting for your review, {todo.length} still to film, {done.length} approved or completed.</p>
-      {review.length > 0 && <ul className="tw-sum-list">{review.map(line)}</ul>}
-      {todo.length > 0 && <ul className="tw-sum-list">{todo.map(line)}</ul>}
-      {done.length > 0 && (
-        <details className="tw-sum-done">
-          <summary>Approved or completed ({done.length})</summary>
-          <ul className="tw-sum-list">{done.map(line)}</ul>
-        </details>
-      )}
+    <section className="tw-summary" aria-label="Footage waiting for your review">
+      <h3 className="tw-sum-title">{review.length === 1 ? "1 video waits" : `${review.length} videos wait`} for your review</h3>
+      <ul className="tw-sum-list">{review.map(line)}</ul>
     </section>
   );
 }

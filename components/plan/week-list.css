@@ -70,3 +70,6 @@
 .wl-who { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink-2); overflow-wrap: anywhere; }
 .wl-who.is-mine { color: var(--accent); font-weight: 600; }
 .wl-filter { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-2); }
+
+/* One-off ideas under the week, folded away (Noah, 2026-12-23: the week first). */
+.cpl-ideas-more { padding: var(--sp-3) var(--sp-4); }

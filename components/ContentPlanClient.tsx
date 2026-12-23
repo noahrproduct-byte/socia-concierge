@@ -99,7 +99,7 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { postOf, weekCounts, weekRows, whoHas } from "@/lib/plannerWeek";
+import { postOf, weekRows, whoHas } from "@/lib/plannerWeek";
 import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
@@ -354,12 +354,11 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
       {/* header */}
       <PageHeader
         title="Planner"
-        sub="Plan it, film it, edit it, post it."
         status={
           context.connected ? (
             <span className="ov-status">
               <i className="live" />
-              Account connected{context.syncedAgo ? ` · Updated ${context.syncedAgo}` : ""} · Uses your posts, competitors and audience
+              Account connected{context.syncedAgo ? ` · Updated ${context.syncedAgo}` : ""}
             </span>
           ) : (
             <span className="ov-status">
@@ -704,7 +703,12 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
             </div>
           )}
           {/* With a plan open, the week comes first and one-off ideas sit under it (docs/plans/planner-redesign.md). */}
-          {!videoWs && result && !loading ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
+          {!videoWs && result && !loading ? (
+            <details className="pl-more cpl-ideas-more">
+              <summary>Ideas for one more video</summary>
+              <ContentIdeas onMakeVideo={() => openVideoWs(null)} />
+            </details>
+          ) : null}
         </section>
       </div>
     </div>
@@ -1125,15 +1129,15 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           <StrategySection data={shown} strategy={strategy} goal={goal} />
         </TabPanel>
         <TabPanel value="week" keepMounted className="cpl-panel">
-      {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
-      {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
-      {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+      {/* The page shows the week and the next step only (Noah, 2026-12-23): filming sessions, the plan's reasoning and the
+          export sit under More about this plan; someone who can't change the plan gets one line instead of the summary. */}
+      {data.weeklyPlan?.length > 0 && !locked && (
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
           <Lock size={14} aria-hidden />
-          <span>The owner or an admin made this plan, so only they can change it.{!footageLocked ? " You can still film and add footage to its videos." : (team.state?.tasks ?? []).some((t) => t.assigneeId === me) ? " Add your footage to the videos and shots given to you." : " Nothing on it is given to you yet."}</span>
+          <span>{!footageLocked ? "Only the owner or an admin can change this plan. You can film and add footage." : (team.state?.tasks ?? []).some((t) => t.assigneeId === me) ? "Only the owner or an admin can change this plan. Film what was given to you." : "Only the owner or an admin can change this plan. Nothing is given to you yet."}</span>
         </p>
       )}
       {data.weeklyPlan?.length > 0 && team.state && <PlanTeamSummary state={team.state} items={data.weeklyPlan} onOpen={pickFocus} />}
@@ -1555,6 +1559,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         </TabPanel>
         <details className="pl-more">
           <summary>More about this plan</summary>
+          {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
+          {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
         <TabList className="cpl-tabs" aria-label="Plan sections">
           {PLAN_SECTIONS.map((t) => (
             <Tab key={t.id} value={t.id}>
@@ -1579,17 +1585,17 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         )}
       </div>
 
+      <div className="cpl-ractions">
+        <button className="cpl-export" onClick={() => window.print()} type="button">
+          <FileDown size={14} /> Export as PDF
+        </button>
+      </div>
         </details>
       </Tabs>
 
       {ask && (
         <AskDrawer open onClose={() => setAsk(null)} context={{ page: "plan", planId: planId ?? undefined, planDay: ask.day ?? undefined }} contextLabel={ask.day ? `Day: ${ask.day}` : `Plan for ${data.clientHandle}`} initialQuestion={ask.q} onProposal={onProposal} title="Ask SOCIA about this plan" />
       )}
-      <div className="cpl-ractions">
-        <button className="cpl-export" onClick={() => window.print()} type="button">
-          <FileDown size={14} /> Export as PDF
-        </button>
-      </div>
     </div>
   );
 }
