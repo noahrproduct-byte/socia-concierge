@@ -3,6 +3,10 @@
 // competitors it tracks or discovered, and the winning content it found. The
 // model reasons over these facts; it is told to cite nothing else.
 
+import { libraryReadOn } from "./library/flags";
+import { brandResultsBlock } from "./library/brandResultsFromPlans";
+import { patternDecisionsBlock } from "./library/brandDecisions";
+import { videoKeyOf } from "@/lib/videoObservations/keys";
 import { STYLE_LABEL, sanitizeMemory, styleKey, type Style } from "./discoverStyle";
 import type { IgMediaItem, IgSnapshot } from "./instagramSync";
 import { engagementOf, median, postsPerWeek } from "./metrics";
@@ -17,6 +21,8 @@ import { reasonLabel } from "./planItems";
 import { experimentResults } from "./experimentsLoad";
 import { EXPERIMENTS_PRODUCER, experimentsEvidence } from "./experiments";
 import { OWN_FINDINGS_MAX, ownFindingsEvidence, pickPlanFindings, type FindingRef } from "./intel/findingUse";
+import { loadLessons } from "./growthEngine/store";
+import { lessonsEvidence } from "./growthEngine/lessons";
 import type { GrowthStrategy } from "./strategy";
 import type { Deliverable } from "./schema";
 import { intelFor } from "./intel/profileLoad";
@@ -55,6 +61,8 @@ export type Evidence = {
   decisionsBlock: string;
   /** How the strategy's experiments are going: their test posts' results and verdicts. */
   experimentsBlock: string;
+  /** What finished experiments taught (growth engine stage 6); absent where it wasn't read. */
+  lessonsBlock?: string;
   /** Growth opportunities: what comparable accounts do that works and this one hasn't tried (lib/intel/opportunities.ts). */
   opportunitiesBlock?: string;
   /** Hook structures, topics and opening lines leading in the niche's recent Reels (lib/trendSignals.ts). */
@@ -397,8 +405,11 @@ export function decisionsBlock(plans: PlanRow[]): string {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
 
-/** A Reel's address without its query or trailing slash, so the same Reel matches however it was linked. */
-export const reelKey = (url: string) => url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
+/**
+ * One key per Reel however it was linked: the shared video key (`ig:<code>`, case kept, or `yt:<id>`), and for any
+ * other link its address without query or trailing slash. Research plan R0.4.
+ */
+export const reelKey = (url: string) => videoKeyOf(url) ?? url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").toLowerCase();
 
 /** The Reels earlier plans built a post on (each post's reference). Pure. */
 export function usedReelUrls(plans: { data: unknown }[]): Set<string> {
@@ -470,7 +481,7 @@ export async function planCompetitors(supabase: Supa, userId: string, workspaceI
 
 /** Everything the strategist may cite, read from the user's own rows. Each
  *  source is best-effort: a missing table simply contributes nothing. */
-export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnapshot | null, workspaceId?: string | null, opts: { targetPerWeek?: number | null;  outcomes?: PlanOutcome[]; strategy?: GrowthStrategy | null; location?: string | null; skip?: string[]; timeZone?: string | null; now?: Date; brandWorkspaceId?: string | null; discover?: unknown } = {}): Promise<Evidence> {
+export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnapshot | null, workspaceId?: string | null, opts: { targetPerWeek?: number | null;  outcomes?: PlanOutcome[]; strategy?: GrowthStrategy | null; location?: string | null; skip?: string[]; timeZone?: string | null; now?: Date; brandWorkspaceId?: string | null; /** The brand's workspace for lessons where brandWorkspaceId (which also turns on the Calendar read) isn't passed. */ lessonsWorkspaceId?: string | null; discover?: unknown } = {}): Promise<Evidence> {
   // Competitors the person unticked on the form, and accounts they removed on Discover, are left out of this plan entirely.
   const skip = new Set((opts.skip ?? []).map(handleKey).filter(Boolean));
   try {
@@ -522,6 +533,8 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   // What is already on the Calendar for the next two weeks (drafts and scheduled posts).
   // Read for the brand's own workspace only (the competitor scope above can be broader); a caller that doesn't name it skips both.
   const brandWs = opts.brandWorkspaceId;
+  // null is a brand with no workspace; undefined, a caller that didn't say.
+  const lessonsWs = opts.brandWorkspaceId !== undefined ? opts.brandWorkspaceId : opts.lessonsWorkspaceId;
   let calendar = "";
   if (brandWs !== undefined) try {
     const now = opts.now ?? new Date();
@@ -546,7 +559,10 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   const trendsBlock_ = trendsEvidence(trends);
   const igSnaps = await loadIgSnaps(supabase, userId, [...tracked, ...accounts].filter((x) => x.platform === "instagram" && x.handle).map((x) => x.handle!));
   const competitorsBlock_ = competitorsBlock(accounts, tracked, winning, igSnaps);
-  const outcomesBlock_ = outcomesBlock(opts.outcomes ?? []);
+  // With LIBRARY_READ on, the outcomes also say what the account's own posts show per pattern
+  // (lib/library/brandResultsFromPlans.ts): its posts only, "associated", never causal. Off: as before.
+  const ownPatterns = libraryReadOn() ? brandResultsBlock(opts.outcomes ?? [], new Date()) : "";
+  const outcomesBlock_ = [outcomesBlock(opts.outcomes ?? []), ownPatterns].filter(Boolean).join("\n\n");
   const outcomeItems = (opts.outcomes ?? []).filter((o) => o.summary.onCalendar > 0).slice(0, 2).reduce((n, o) => n + o.items.length, 0);
   const trackedKeys = new Set(tracked.map((t) => handleKey(t.handle)));
   // How each Reel's account makes its videos, from the brand's Discover reads (lib/discoverStyle.ts): a
@@ -568,8 +584,11 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     learnedBlock: ownFindingsEvidence(picked.own, picked.own.map((f) => refOf.get(f.id) ?? "")),
     findings: picked.refs,
     playbookBlock: playbook,
-    decisionsBlock: decisionsBlock(recentPlans),
+    // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
+    decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
     experimentsBlock: experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => [])),
+    // For the brand's own workspace (lessons are kept under it), never the competitor scope; a caller that names neither gets none.
+    lessonsBlock: lessonsWs === undefined ? "" : lessonsEvidence((await loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date())) ?? []),
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.

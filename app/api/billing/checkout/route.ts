@@ -8,6 +8,7 @@ import { recordEvent } from "@/lib/planGuard";
 import { supporterPromotionCode } from "@/lib/waitlist/discount";
 import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
+import { TRIAL_DAYS, trialEligible, trialOffered } from "@/lib/trial";
 
 export const runtime = "nodejs";
 
@@ -86,6 +87,8 @@ export async function POST(req: Request) {
     const portal = await stripe.billingPortal.sessions.create({ customer, return_url: `${origin}/settings#plan` });
     return NextResponse.json({ url: portal.url, portal: true });
   }
+  // The Growth trial (lib/trial.ts): a first subscription only, by the profile and by Stripe.
+  const trial = trialOffered(plan, interval) && trialEligible({ hasSubscription: billing.hasSubscription, trialEnd: billing.trialEnd, stripeSubscriptions: existing ? existing.data.length : null }, true);
   // During the 50% launch offer no other discount is added on top (Noah, 2026-12-20): no code box,
   // and the waitlist's 25% (worth less than the launch price) waits until the offer ends.
   const offer = launchOn();
@@ -100,14 +103,16 @@ export async function POST(req: Request) {
       customer,
       client_reference_id: user.id,
       line_items: [{ price, quantity: 1 }],
-      // No free trial (Noah, 2026-11-03): the price on the pricing page. After the
-      // launch offer a person may enter a promotion code from SOCIA's videos at
-      // checkout; codes, their discount and their end date are set in Stripe.
+      // The card is always collected, trial or not (Noah, 2026-12-22): a Growth trial
+      // bills the price on the pricing page after day 7 unless it is cancelled first.
+      // After the launch offer a person may enter a promotion code from SOCIA's
+      // videos at checkout; codes, their discount and their end date are set in Stripe.
       payment_method_collection: "always",
       // A page opened during the launch offer stops taking payment when the offer ends (lib/launch.ts).
       ...(closesAt ? { expires_at: closesAt } : {}),
       subscription_data: {
-        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}) },
+        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}), ...(trial ? { trial: `${TRIAL_DAYS}d` } : {}) },
+        ...(trial ? { trial_period_days: TRIAL_DAYS } : {}),
       },
       // Promotion codes work on monthly and yearly plans (Umar, 2026-11-21; monthly only
       // before, Noah 2026-11-17). A percent-off code comes off the whole first payment, so
@@ -130,6 +135,6 @@ export async function POST(req: Request) {
   }
   if (!session.url) return NextResponse.json({ error: "Stripe did not return a checkout page. Try again." }, { status: 502 });
 
-  recordEvent(supabase, user.id, "checkout_started", { plan, interval });
-  return NextResponse.json({ url: session.url });
+  recordEvent(supabase, user.id, "checkout_started", { plan, interval, trial });
+  return NextResponse.json({ url: session.url, trial });
 }

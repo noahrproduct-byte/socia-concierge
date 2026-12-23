@@ -27,7 +27,8 @@ import { judgeTrending, nicheHandlesFrom, trendNicheOf } from "@/lib/discoverInt
 import { recentPool, trendingFor } from "@/lib/discoverTrending";
 import { rankNiche } from "@/lib/trendNiche";
 import { reelKey } from "@/lib/discoverStyle";
-import { reelFrames } from "@/lib/nicheScan/frames";
+import { framesFailedText, readReelFrames } from "@/lib/nicheScan/frames";
+import { freshFor } from "@/lib/nicheScan/freshVideo";
 import { TREND_LIMITS } from "@/lib/trendWatchLimits";
 import { WATCH_SCHEMA, WATCH_SYSTEM, formatKey, pickToWatch, sanitizeWatch, watchInput, type Watch } from "@/lib/trendWatch";
 import type { FeedReel } from "@/lib/discoverFeed";
@@ -231,8 +232,9 @@ async function watchOne(svc: Svc, ownerId: string, r: FeedReel, key: string, pri
   const fail = (error: string, cost = 0, model: string | null = null) =>
     svc.from("reel_watches").update({ status: "failed", error: error.slice(0, 300), cost_micros: prior + cost, model, watched_at: new Date().toISOString() }).eq("reel_key", key).then(() => false);
   try {
-    const frames = await reelFrames({ platform: r.platform, url: r.url, video: r.video ?? null }, WATCH_TIMES);
-    if (!frames.length) return await fail("Video frames couldn't be read.");
+    const read = await readReelFrames({ platform: r.platform, url: r.url, video: r.video ?? null }, WATCH_TIMES, { fresh: freshFor(r) });
+    const frames = read.frames;
+    if (!frames.length) return await fail(framesFailedText(read.failure));
     const images = frames.map((f) => ({ type: "image", source: { type: "base64", media_type: f.media_type, data: f.data } }));
     const text = watchInput(frames.map((f) => f.at), await knownFormats(svc, now));
     const model = modelFor("trend_watch");

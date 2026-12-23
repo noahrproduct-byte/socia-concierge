@@ -30,8 +30,14 @@ export type WeekNumber = {
   waiting: boolean;
   /** Another account's post: never compared. */
   collab?: true;
+  /** Instagram Reels, from the same reading as `value`: average watch time (ms) and 3-second skip rate (%). */
+  watchMs?: number | null; skipRate?: number | null;
 };
-export type VersionResult = { key: VersionKey; label: string; does: string; planned: number; published: number; measured: number; typical: number | null };
+/**
+ * `watchMs`/`skipRate`: the typical of each, only when every counted post of the version has it. Shown beside the
+ * main number, never part of the call: a verdict on them would need its own thresholds, tested as MIN_PER_VERSION was.
+ */
+export type VersionResult = { key: VersionKey; label: string; does: string; planned: number; published: number; measured: number; typical: number | null; watchMs: number | null; skipRate: number | null };
 export type VersionsRead = { platform: Platform | null; trial: boolean; number: "interactions" | "views"; results: VersionResult[]; ahead: VersionKey | null };
 
 export const numberOn = (p: Platform | null): "interactions" | "views" => (p === "youtube" || p === "tiktok" ? "views" : "interactions");
@@ -59,18 +65,24 @@ function poolOf(rows: Row[], keys: VersionKey[]): Pool | null {
 /** `ended`: the customer stopped it or marked it done, so nothing more will be planned for it. */
 export function evaluateVersions(rows: Row[], versions: ExperimentVersion[], ended = false): ExperimentResult {
   const keys = versions.map((v) => v.key), pool = poolOf(rows, keys), number = numberOn(pool?.platform ?? null);
+  const counted: { key: VersionKey; w: WeekNumber }[] = [];
   const tests: ExperimentTest[] = rows.map(({ test, weeks }) => {
     const base = { ...test, multiplier: null, early: false };
     if (test.state !== "published") return base;
     const w = weeks.find((x) => !x.collab && x.platform === pool?.platform && x.trial === pool?.trial);
     if (!w || !keys.includes(test.version as VersionKey)) return { ...base, uncounted: true as const };
-    if (w.value != null) return { ...base, platform: w.platform, week: w.value };
+    if (w.value != null) { counted.push({ key: test.version as VersionKey, w }); return { ...base, platform: w.platform, week: w.value }; }
     return w.waiting ? { ...base, platform: w.platform, early: true } : { ...base, platform: w.platform, uncounted: true as const };
   });
   const of = (k: VersionKey) => tests.filter((t) => t.version === k);
+  const besides = (k: VersionKey, f: "watchMs" | "skipRate"): number | null => {
+    const xs = counted.filter((c) => c.key === k).map((c) => c.w[f]);
+    return xs.length && xs.every((x): x is number => typeof x === "number") ? median(xs as number[]) : null;
+  };
   const numbers = (k: VersionKey) => of(k).flatMap((t) => (t.week != null ? [t.week] : []));
   const results: VersionResult[] = versions.map((v) => ({
     ...v, planned: of(v.key).length, published: of(v.key).filter((t) => t.state === "published").length, measured: numbers(v.key).length, typical: median(numbers(v.key)),
+    watchMs: besides(v.key, "watchMs"), skipRate: besides(v.key, "skipRate"),
   }));
   const leads = (a: VersionResult, b: VersionResult) => a.typical! >= MIN_TYPICAL && a.typical! >= LEAD_AT * b.typical! && clearlyHigher(numbers(a.key), numbers(b.key), LEAD_Z);
   const least = Math.min(...results.map((r) => r.measured)), measured = results.reduce((s, r) => s + r.measured, 0);
@@ -87,15 +99,27 @@ export function evaluateVersions(rows: Row[], versions: ExperimentVersion[], end
     return { ...base, verdict: "too_early", interpretation: `${measured ? `A week after posting${on}, SOCIA has numbers for ${counts}. It needs ${MIN_PER_VERSION} of each.` : tests.length ? "No test post has a number from a week after posting yet." : "No post has tested it yet."}${missed}`, nextAction: nextPosts(results, tests, ended) };
   }
   const typical = and(results.map((r) => `${f(r.typical!)} for "${r.label}" (${n(r.measured, "post")})`));
+  const also = alsoRead(results, number);
   const head = `Typical ${number} a week after posting${on}: ${typical}.`;
   if (ahead) {
     const sure = least >= CONFIRM_PER_VERSION;
-    return { ...base, verdict: "ahead", interpretation: `${head} "${ahead.label}" is ahead by more than these posts vary. Other things changed too, so it's a hint, not proof.${missed}`, nextAction: sure ? `Use "${ahead.label}" in your regular posts.` : ended ? `Lean towards "${ahead.label}". It ended before SOCIA could see whether it holds.` : `Lean towards "${ahead.label}", and post ${CONFIRM_PER_VERSION - least} more of each to see whether it holds.` };
+    return { ...base, verdict: "ahead", interpretation: `${head} "${ahead.label}" is ahead by more than these posts vary. Other things changed too, so it's a hint, not proof.${also}${missed}`, nextAction: sure ? `Use "${ahead.label}" in your regular posts.` : ended ? `Lean towards "${ahead.label}". It ended before SOCIA could see whether it holds.` : `Lean towards "${ahead.label}", and post ${CONFIRM_PER_VERSION - least} more of each to see whether it holds.` };
   }
   const small = Math.max(...results.map((r) => r.typical!)) < MIN_TYPICAL;
   const [top, next] = results.map((r) => r.typical!).sort((a, b) => b - a);
   const why = small ? "The numbers are too small to compare." : top < LEAD_AT * next ? "There's little between them." : "The posts vary too much to call one better.";
-  return { ...base, verdict: "level", interpretation: `${head} ${why}${missed}`, nextAction: least < LEVEL_PER_VERSION && !ended ? "Post two more of each before deciding." : "Use whichever is easier to make, and test something else next." };
+  return { ...base, verdict: "level", interpretation: `${head} ${why}${also}${missed}`, nextAction: least < LEVEL_PER_VERSION && !ended ? "Post two more of each before deciding." : "Use whichever is easier to make, and test something else next." };
+}
+
+/** Watch time and skip rate beside the main number, only when every version has them; never part of the call. */
+export function alsoRead(results: VersionResult[], number: string): string {
+  const all = (f: "watchMs" | "skipRate") => results.length > 1 && results.every((r) => r[f] != null);
+  const sec = (ms: number) => `${(Math.round(ms / 100) / 10).toFixed(1)} seconds`, pct = (p: number) => `${Math.round(p)}%`;
+  const parts = [
+    all("watchMs") ? `a typical view lasted ${and(results.map((r) => `${sec(r.watchMs!)} on "${r.label}"`))}` : null,
+    all("skipRate") ? `typically ${and(results.map((r) => `${pct(r.skipRate!)} of viewers of "${r.label}"`))} scrolled away within 3 seconds` : null,
+  ].filter(Boolean);
+  return parts.length ? ` Also, ${parts.join("; ")}. The call is on ${number} only.` : "";
 }
 
 /** What each version still needs: the week to pass, the posts waiting to go out, then new ones. */

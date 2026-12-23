@@ -9,6 +9,7 @@ import { monthKey } from "./aiSpend";
 import { PLANS, isPlanId, type PlanId } from "./plans";
 import type { SpendFacts } from "./spendCore";
 import { loadGuardFacts } from "./costLedger/admin";
+import { TRIAL_AI_CAP_USD, inTrial } from "./trial";
 
 const LIVE = ["active", "trialing", "past_due"];
 
@@ -45,13 +46,14 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
   if (rows) {
     const top = rows.slice(0, 8);
     const ids = top.map((r) => r.user_id);
-    const { data: plans } = ids.length ? await svc.from("profiles").select("user_id, plan").in("user_id", ids) : { data: [] };
+    const { data: plans } = ids.length ? await svc.from("profiles").select("user_id, plan, subscription_status").in("user_id", ids) : { data: [] };
     const planOf = new Map((plans ?? []).map((p) => [(p as { user_id: string }).user_id, (p as { plan: string }).plan]));
+    const trialing = new Set((plans ?? []).filter((p) => inTrial((p as { subscription_status?: string | null }).subscription_status)).map((p) => (p as { user_id: string }).user_id));
     topAccounts = await Promise.all(top.map(async (r) => {
       const raw = planOf.get(r.user_id);
       const plan: PlanId = isPlanId(raw) ? raw : "free";
       const { data } = await svc.auth.admin.getUserById(r.user_id).catch(() => ({ data: null }));
-      return { userId: r.user_id, email: data?.user?.email ?? null, plan, micros: Number(r.micro_usd || 0), capUsd: PLANS[plan].aiSpendCapUsd };
+      return { userId: r.user_id, email: data?.user?.email ?? null, plan, micros: Number(r.micro_usd || 0), capUsd: trialing.has(r.user_id) ? Math.min(TRIAL_AI_CAP_USD, PLANS[plan].aiSpendCapUsd) : PLANS[plan].aiSpendCapUsd };
     }));
   }
 
@@ -61,9 +63,9 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
     return { at: row.finished_at ?? row.created_at, usd: Number.isFinite(q) && q > 0 ? q : 0, model: row.model };
   });
 
-  const subscriptions = subs.error ? null : ((subs.data ?? []) as { plan: string; subscription_price_cents?: number | null }[])
+  const subscriptions = subs.error ? null : ((subs.data ?? []) as { plan: string; subscription_status?: string | null; subscription_price_cents?: number | null }[])
     .filter((s) => isPlanId(s.plan) && s.plan !== "free")
-    .map((s) => ({ plan: s.plan as PlanId, cents: typeof s.subscription_price_cents === "number" ? s.subscription_price_cents : null }));
+    .map((s) => ({ plan: s.plan as PlanId, cents: typeof s.subscription_price_cents === "number" ? s.subscription_price_cents : null, ...(inTrial(s.subscription_status) ? { trial: true } : {}) }));
 
   const lastAlarms = alarms.error ? null : ((alarms.data ?? []) as { platform: string | null; detected_at: string }[]).map((a) => ({ provider: a.platform ?? "unknown", at: a.detected_at }));
 

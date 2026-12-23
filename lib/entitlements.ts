@@ -41,6 +41,7 @@ import { createServiceClient } from "./supabase/service";
 import { bonusLive, withBonus } from "./referrals/core";
 import { boostLive } from "./retention/core";
 import { perkLive } from "./perks/core";
+import { inTrial } from "./trial";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -160,6 +161,10 @@ export type Entitlements = {
   plan: PlanId;
   /** What the subscriber pays a month, in cents, as Stripe last reported (supabase/subscription-price.sql). Null when unknown or not paying. */
   priceCents?: number | null;
+  /** The subscription is in its free trial (lib/trial.ts): a smaller AI ceiling and credits until the first payment. */
+  trial?: boolean;
+  /** When the trial ends and the first payment is due, ISO; null when not in a trial. */
+  trialEnd?: string | null;
   /** Defaults merged with any database overrides. */
   config: PlanConfig;
   /** The monthly period. Most meters run on it; kept as `period` for older call sites. */
@@ -175,17 +180,25 @@ export function meterPeriod(ent: Entitlements, meter: MeterKey): UsagePeriod {
   return ent.periods[METER_PERIOD[meter]];
 }
 
-async function readProfilePlan(supabase: Supa, userId: string): Promise<{ plan: PlanId; overrides: unknown; priceCents?: number | null }> {
+async function readProfilePlan(supabase: Supa, userId: string): Promise<{ plan: PlanId; overrides: unknown; priceCents?: number | null; trial?: boolean; trialEnd?: string | null }> {
   // The price paid arrives with supabase/subscription-price.sql; until then this first select errors and the next one runs.
   try {
     const { data, error } = await supabase
       .from("profiles")
-      .select("plan, entitlement_overrides, subscription_price_cents")
+      .select("plan, entitlement_overrides, subscription_price_cents, subscription_status, trial_end")
       .eq("user_id", userId)
       .maybeSingle();
     if (!error) {
-      const cents = (data as { subscription_price_cents?: unknown } | null)?.subscription_price_cents;
-      return { plan: normalizePlan(data?.plan), overrides: data?.entitlement_overrides ?? null, priceCents: typeof cents === "number" ? cents : null };
+      const r = data as { subscription_price_cents?: unknown; subscription_status?: unknown; trial_end?: unknown } | null;
+      const cents = r?.subscription_price_cents;
+      const trial = inTrial(typeof r?.subscription_status === "string" ? r.subscription_status : null);
+      return {
+        plan: normalizePlan(data?.plan),
+        overrides: data?.entitlement_overrides ?? null,
+        priceCents: typeof cents === "number" ? cents : null,
+        trial,
+        trialEnd: trial && typeof r?.trial_end === "string" ? r.trial_end : null,
+      };
     }
   } catch {
     /* fall through */
@@ -241,7 +254,7 @@ async function readReferralBonus(supabase: Supa, userId: string): Promise<{ acti
 }
 
 async function getEntitlementsImpl(supabase: Supa, userId: string, now: Date = new Date()): Promise<Entitlements> {
-  const [{ plan, overrides: userOverrides, priceCents }, saved] = await Promise.all([readProfilePlan(supabase, userId), readReferralBonus(supabase, userId)]);
+  const [{ plan, overrides: userOverrides, priceCents, trial, trialEnd }, saved] = await Promise.all([readProfilePlan(supabase, userId), readReferralBonus(supabase, userId)]);
   const planOverrides = await readPlanOverrides(supabase, plan);
   // Invitations that count right now add a little allowance on top of the plan's (lib/referrals/core.ts).
   const invites = bonusLive(saved, now);
@@ -258,7 +271,7 @@ async function getEntitlementsImpl(supabase: Supa, userId: string, now: Date = n
   const perk = perkLive(saved?.perkUntil, now);
   const config = withBonus(resolveConfig(plan, planOverrides, userOverrides), invites);
   const periods = currentPeriods(now);
-  return { userId, plan, priceCents: priceCents ?? null, config, period: periods.month, periods, source: "profile", invites, invitePending: saved?.pending === true, boost, perk };
+  return { userId, plan, priceCents: priceCents ?? null, ...(trial ? { trial: true, trialEnd: trialEnd ?? null } : {}), config, period: periods.month, periods, source: "profile", invites, invitePending: saved?.pending === true, boost, perk };
 }
 
 // ---------------------------------------------------------------------------

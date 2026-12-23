@@ -45,7 +45,7 @@ export function ideasUserMessage(profile: IdeasProfile, evidence: Evidence | nul
     `Account: ${profile?.niche ?? "niche not set"}${profile?.brand_detail?.location ? `, ${profile.brand_detail.location}` : ""}${profile?.goals ? `; goal: ${profile.goals}` : ""}.`,
     brandContext(profile?.brand_detail) || "",
   ].filter(Boolean).join("\n");
-  const ev = evidence ? [evidence.postsBlock, evidence.provenBlock ? `Proven Reels in the niche (build on these):\n${evidence.provenBlock}` : "", evidence.formatsBlock, evidence.playbookBlock ?? "", evidence.trendsBlock ? `Trending in the niche now:\n${evidence.trendsBlock}` : "", evidence.decisionsBlock, evidence.outcomesBlock].filter(Boolean).join("\n\n") : "";
+  const ev = evidence ? [evidence.postsBlock, evidence.provenBlock ? `Proven Reels in the niche (build on these):\n${evidence.provenBlock}` : "", evidence.formatsBlock, evidence.playbookBlock ?? "", evidence.trendsBlock ? `Trending in the niche now:\n${evidence.trendsBlock}` : "", evidence.decisionsBlock, evidence.lessonsBlock ? `What finished experiments taught (build on what worked, skip what didn't; "worth testing again" may no longer hold):\n${evidence.lessonsBlock}` : "", evidence.outcomesBlock].filter(Boolean).join("\n\n") : "";
   const task = `Write ${IDEA_COUNT} video ideas in these styles, spread across them: ${styles.map((s) => STYLE_NOTE[s]).join("; ")}.${about ? `\nThe person wants them to be about: ${about}` : ""}`;
   return [brand, ev ? `# What SOCIA holds about this account\n${ev}` : "# What SOCIA holds about this account\nNo synced posts yet.", `# Task\n${task}`].join("\n\n");
 }

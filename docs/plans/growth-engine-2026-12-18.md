@@ -154,15 +154,15 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
 - [x] **2. Experiment design and tracking.** The two tables; every test post knows its version; versions compared with
       each other at the same age. Tested on made-up data and on past posts before any new post. Merged and the SQL run
       2026-12-20.
-- [ ] **3. Creative versions.** One concept into two or three versions that differ in one thing, through the existing
+- [x] **3. Creative versions.** Merged 2026-12-21 (PR #642, 10a752e2); first real AI run still needs Noah's word. One concept into two or three versions that differ in one thing, through the existing
       writer and editor. A check refuses near-identical versions. Costs AI credits. Built for filmed posts (section 7a)
       on branch growth-engine-stage-3, not merged: it has not passed independent review yet. No real AI run yet, which
       needs Noah's word.
-- [ ] **4. Test publishing.** Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
+- [x] **4. Test publishing.** Steps 1 to 3 merged 2026-12-21 (PR #649, d5cb3b5b); signed-in browser check of the composer line and the first real test post still need Noah. Trial Reels on Instagram; normal posts, labelled as normal, elsewhere. First real test on a
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
-- [ ] **6. Lasting learning.** Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
+- [ ] **6. Lasting learning.** (first slice built, section 7d) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
       stops holding is marked and tested again.
 - [ ] **7. Autonomy and controls.** The three levels, the limits, pause, notices.
 - [ ] **8. In SOCIA Manager.** Start, approve, pause and change a test from the conversation.
@@ -253,6 +253,86 @@ post as today, and the first real test still needs Noah's word for each post (se
 Decision taken without Noah (overnight rules, safest option): Trial Reel is the default for versions only, never for
 the original post, and it can be turned off. Autonomy levels by plan wait for stage 7; the plan's suggestion stands
 (Suggest wherever Manager is, "Help me test" from Growth, "Run tests for me" on Pro and up).
+
+### 7c. Stage 5: collection and comparison (planned 2026-12-21, built 2026-12-21 on `growth-engine-stage-5`)
+
+Built: steps 1, 3, 4 and 5 below. `reelOnlyMetrics` (lib/instagramSync.ts) asks Reels only for watch time and skip
+rate; skip rate is asked by default because the real-account check passed, and `IG_SKIP_RATE=0` turns it off (decision
+taken without Noah, the plan said off by default before the check). `reelDayRows` keeps both; `recordReelHistory`
+and the experiments reader (`reelWeeks`) fall back to the old columns until `supabase/reel-watch-time.sql` has run
+(owed by Noah). `evaluateVersions` returns `watchMs`/`skipRate` per version and `alsoRead` adds one sentence after the
+call, only when every counted post of every version has the number. The verdict is unchanged.
+
+Checked on main 2026-12-21, already true, nothing to build:
+- Trial Reels are kept apart. `evaluateVersions` (`lib/experimentVersions.ts`) compares versions only inside one pool:
+  one platform, and Trial Reels only with Trial Reels; collab posts never count. The loader
+  (`lib/experimentsLoad.ts`) reads SOCIA's own Trial Reel record (`trialReelsByMedia`, from the Instagram
+  destination's `settings.trial`, which the stage 4 composer sets) in strict mode, so an unreadable record fails the
+  read instead of counting a Trial Reel as a normal post. "Your usual" leaves trials out too (`lib/postResults.ts`).
+- Limit noted: `trialReelsByMedia` looks at the first 300 media ids. Experiments are far below that; raise or page it
+  if one account ever has more test posts than that.
+- Known gap: a Trial Reel the person later shares to followers in the Instagram app still reads as a trial (SOCIA
+  cannot see that). Said in the UI already ("Only SOCIA's own record").
+
+To build:
+1. **Request watch time for Reels only.** In `lib/instagramSync.ts`, for media with `media_product_type` REELS, add
+   `ig_reels_avg_watch_time` (documented) to the per-post insights call; the post list now asks for
+   `media_product_type`, without which no post reads as a Reel (review 1 found it missing). `fetchInsights` already drops a metric
+   Instagram rejects and keeps the rest, so a refusal costs one retry and nothing else. Skip rate
+   (`reels_skip_rate`) is marked in development in Meta's docs: it has its own switch, on by default since a real
+   account returned it (step 2), `IG_SKIP_RATE=0` turns it off. A refusal naming no metric drops the last asked, one
+   per try, so the Reel-only numbers go first and the usual five are kept as before. Absent means unknown, never zero.
+2. **Check on a real account before relying on it.** One read-only sync of Noah's own test account
+   (@salvoshermitage) with the new metric, logging only which metric names came back and whether values are numbers.
+   Needs Noah's word: it uses a stored token on production data, even though it reads only.
+   **Done 2026-12-21 on Noah's word** (GET only, nothing written), after Noah reconnected the account (the old tokens
+   had been invalidated by Meta; the cached profile was last read 2026-12-14). On 4 Reels from 2026-12-03 to 12-17:
+   `ig_reels_avg_watch_time` came back a number in milliseconds (4,817 to 9,741), `reels_skip_rate` a percentage
+   (32.4 to 56.1) and `ig_reels_video_view_total_time` milliseconds. On a feed post all three are refused with
+   "does not support ... for this media product type", so ask only for Reels. Skip rate works here but Meta still
+   marks it in development: keep it behind its own switch, and show it only when it came back.
+3. **Keep it per day.** `reel_history` has no column for it: `supabase/reel-watch-time.sql` adds
+   `avg_watch_time_ms` (nullable). Noah runs it; the writer (`lib/reelHistory.ts`) tolerates the column missing, as it
+   tolerates the table missing today.
+4. **Compare by it as a second number, never instead of the main one.** `evaluateVersions` keeps its verdict on
+   interactions or views; watch time is shown beside each version ("held people 6.1 s on average") only when every
+   version in the pool has it at the same age. Its own verdict would need its own thresholds and simulation, as the
+   4-posts rule did (section 3), so that waits.
+5. **Tests:** the insights request for Reels and not for photos; a rejected metric keeps the others; the row writer
+   with and without the column; the comparison hiding watch time when one version lacks it.
+
+### 7d. Stage 6: lasting learning (first slice built 2026-12-22 on `growth-engine-stage-6`)
+
+What existed: experiments the strategy holds are read live from recent plans and already reach the plan writer, Ask
+SOCIA and the finding store (`experimentsEvidence`, `experimentInsights`). Once the strategy drops one, or its plans
+roll off, that lesson was lost, though `growth_experiments` keeps its question, versions, status and verdict.
+
+Built (`lib/growthEngine/lessons.ts`, `loadLessons` in `lib/growthEngine/store.ts`):
+1. **Lessons from ended experiments.** Rows with a kept verdict that are not running (an experiment the strategy still
+   lists as done or stopped counts, so it survives its plans rolling off), one plain line each from the stored verdict
+   only (no second rule), with its caveats ("a small sample", "a hint, not proof") and a next step by verdict
+   (`lessonAction`): what wasn't supported is never "use it". Writers get the newest 8; the finding store keeps all.
+2. **Into the writers.** `Evidence.lessonsBlock` goes to the plan writer (manual and the weekly job Autopilot uses) and
+   the idea writer; Ask SOCIA gets it on the plan, Home and global pages. Prompts: build on what worked, don't repeat
+   what wasn't supported.
+3. **Into the finding store.** Producer `experiment_lessons`, fingerprint `lesson:<id>:<verdict>[:recheck]`, stored in
+   the daily intel run only when the strategy was read, and never on a failed read (null), so kept lessons are not
+   marked as no longer showing.
+4. **Stops holding, tested again.** A lesson that faded, or ended over 90 days ago, is marked "Worth testing again" and
+   points to starting it again as a new experiment in the strategy: only the strategy's experiments are measured, so
+   the writers are told never to plan a post as a test of a lesson (review 1: such posts would never be judged).
+5. **Members.** Read with the service role for the owner and workspace the server resolved, as hand-outs are, since a
+   Member's own client cannot see the owner's rows.
+
+Lessons are read for the brand's own workspace (brandWorkspaceId, or lessonsWorkspaceId from the idea writer), never
+the competitor scope. Any failed read, a missing table or schema-cache error included, is null and stores nothing.
+Known overlap: a done experiment whose plans are still recent appears both live and as a lesson, with the same verdict.
+
+6. **Autopilot's discovery** (built 2026-12-22, `growth-engine-stage-6b`): the newest 4 lessons join its `learned`
+   input (`lessonsForAutopilot`), as leads from small tests, never a reason to propose a video as a test.
+
+Not yet: comparing a lesson with the account's regular posts since, to spot it stopping without a new test; showing
+lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
 
 ## 8. Decisions for Noah
 

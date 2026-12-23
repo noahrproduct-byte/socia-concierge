@@ -185,6 +185,12 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
     parts.push(`Follow each experiment's next step: plan the missing test posts for one still too early or mixed, build a supported one into the week as a regular post, and don't test a running experiment that isn't supported again unless something about it changes. Never present a result as more certain than it says.`);
   }
 
+  if (evidence?.lessonsBlock) {
+    parts.push(`\n# What finished experiments taught`);
+    parts.push(evidence.lessonsBlock);
+    parts.push(`These are leads from small tests, not proof: follow each line's next step. Build on what was supported or ahead, don't repeat what wasn't supported, and don't rely on a line marked "Worth testing again". Never plan a post as a test of one of these (only the strategy's experiments are measured) and never call one proven.`);
+  }
+
   if (evidence?.decisionsBlock) {
     parts.push(`\n# What the person approved, turned down and added`);
     parts.push(evidence.decisionsBlock);

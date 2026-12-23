@@ -20,7 +20,16 @@ const DAY = 86_400_000;
 export type ReelDayRow = {
   user_id: string; ig_user_id: string; media_id: string; day: string; posted_at: string;
   views: number | null; reach: number | null; likes: number | null; comments: number | null; saved: number | null; shares: number | null;
+  /** Average watch time in milliseconds, and the 3-second skip rate in percent (supabase/reel-watch-time.sql). */
+  avg_watch_time_ms?: number | null; skip_rate?: number | null;
 };
+
+/** The columns supabase/reel-watch-time.sql adds: written only once it has run. */
+export const WATCH_COLUMNS = ["avg_watch_time_ms", "skip_rate"] as const;
+/** The database doesn't have the watch-time columns yet (PostgREST on write, Postgres on read). */
+export const watchColumnsMissing = (e: unknown): boolean =>
+  /avg_watch_time_ms|skip_rate/.test(String((e as { message?: string })?.message ?? "")) && /PGRST204|42703|does not exist|Could not find/i.test(`${(e as { code?: string })?.code ?? ""} ${(e as { message?: string })?.message ?? ""}`);
+const rate = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 10) / 10 : null);
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
 
@@ -35,6 +44,7 @@ export function reelDayRows(userId: string, igUserId: string, media: IgMediaItem
       user_id: userId, ig_user_id: igUserId, media_id: m.id, day, posted_at: new Date(at).toISOString(),
       views: num(m.insights?.views), reach: num(m.insights?.reach), likes: num(m.like_count), comments: num(m.comments_count),
       saved: num(m.insights?.saved), shares: num(m.insights?.shares),
+      avg_watch_time_ms: num(m.insights?.ig_reels_avg_watch_time), skip_rate: rate(m.insights?.reels_skip_rate),
     };
     // A day with nothing reported is not an observation.
     return row.views == null && row.reach == null && row.likes == null ? [] : [row];
@@ -47,7 +57,10 @@ export async function recordReelHistory(supabase: Supa, userId: string, igUserId
   const rows = reelDayRows(userId, igUserId, media, now);
   if (!rows.length) return 0;
   try {
-    const { error } = await supabase.from("reel_history").upsert(rows, { onConflict: "user_id,ig_user_id,media_id,day", ignoreDuplicates: true });
+    const put = (r: ReelDayRow[]) => supabase.from("reel_history").upsert(r, { onConflict: "user_id,ig_user_id,media_id,day", ignoreDuplicates: true });
+    let { error } = await put(rows);
+    // Before supabase/reel-watch-time.sql has run, the rest of the day's numbers are still kept.
+    if (error && watchColumnsMissing(error)) ({ error } = await put(rows.map(({ avg_watch_time_ms: _w, skip_rate: _s, ...r }) => r)));
     return error ? 0 : rows.length;
   } catch {
     return 0; // the table arrives with supabase/reel-history.sql

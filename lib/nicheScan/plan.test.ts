@@ -3,10 +3,10 @@ import { initialState, mergeReels, nextBatch, nextPhase, pickReels, progressView
 import type { TrendingReel } from "../trendSignals";
 
 const NOW = new Date("2026-11-12T12:00:00Z");
-const reel = (i: number, account: string, multiplier: number | null, views: number | null = null): TrendingReel => ({
+const reel = (i: number, account: string, multiplier: number | null, views: number | null = null, basis: TrendingReel["basis"] = "views"): TrendingReel => ({
   url: `https://www.instagram.com/reel/${account}${i}/`, platform: "instagram", accountName: account, accountHandle: account, accountAvatar: null,
   title: `caption ${i}\nmore`, thumb: `https://scontent.cdninstagram.com/${i}.jpg`, publishedAt: "2026-11-01T10:00:00Z",
-  views, likes: 100, comments: 5, multiplier, basis: "likes and comments", format: "Reel",
+  views, likes: 100, comments: 5, multiplier, basis, format: "Reel",
 });
 
 describe("niche scan phases", () => {
@@ -53,6 +53,12 @@ describe("picking what to study", () => {
     expect(weak.filter((w) => w.account === "f").length).toBeLessThanOrEqual(2);
     // Ids are unique and in order.
     expect(picked.map((p) => p.id)).toEqual(picked.map((_, i) => `R${i + 1}`));
+  });
+  it("still studies Reels ranked on likes alone, but never as proven (R0.3)", () => {
+    const likesOnly = [reel(1, "a", 4, null, "likes and comments"), reel(2, "b", 3, null, "likes and comments")];
+    const picked = pickReels(likesOnly, "full");
+    expect(picked.map((p) => p.account)).toEqual(["a", "b"]);
+    expect(picked.some((p) => p.proven)).toBe(false);
   });
   it("studies fewer on the small scan", () => {
     expect(pickReels(reels, "lite").filter((p) => !p.weak).length).toBeLessThanOrEqual(SCAN_SIZES.lite.watch);

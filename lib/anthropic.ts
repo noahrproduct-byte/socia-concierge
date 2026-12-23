@@ -1,17 +1,21 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { watchedAnthropicFetch } from "./providerAlarm";
+import { openAiBridge } from "./ai/openaiBridge";
 import { markCall } from "./ai/callMeta";
 import { watchCall } from "./studioTrace/record";
 import { wellFormed } from "./wellFormed";
 import { guardClaudeCall, guardedFetch } from "./costLedger/claude";
 import { timerOf } from "./ai/callTimeout";
-import { DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, effortFor as taskEffortFor, isTask, taskModel, type Effort as TaskEffort, type TaskId } from "./ai/tasks";
+import { claudeOnly, DEFAULT_FAST_MODEL, DEFAULT_MAIN_MODEL, effortFor as taskEffortFor, isTask, taskModel, type Effort as TaskEffort, type TaskId } from "./ai/tasks";
 
 // Reads ANTHROPIC_API_KEY from the environment. Every answer passes through a
 // watcher that tells the admins when SOCIA's credit balance runs out (lib/providerAlarm.ts),
 // and every request through the cost guard (lib/costLedger/claude.ts): a streamed call a
-// caller makes itself is reserved and settled there, per request.
-export const anthropic = new Anthropic({ fetch: guardedFetch(watchedAnthropicFetch()) });
+// caller makes itself is reserved and settled there, per request. Under both sits the door to OpenAI
+// (lib/ai/openaiBridge.ts): a task that SOCIA_MODEL_OVERRIDES moves to a gpt-* model is answered there and handed
+// back in Claude's shape, and by the Claude model of the same tier whenever OpenAI can't. With no override, nothing
+// goes to OpenAI.
+export const anthropic = new Anthropic({ fetch: guardedFetch(watchedAnthropicFetch(openAiBridge())) });
 
 /** The most output a retried call may ask for. */
 export const RETRY_MAX_TOKENS = 32_000;
@@ -103,7 +107,7 @@ export { callTimeout } from "./ai/callTimeout";
 // Opus 5.5 is the default: it succeeds Opus 5 at a lower price. The
 // deliverable quality is the whole product, so we don't downgrade for cost
 // here. Override with ANTHROPIC_MODEL if needed.
-export const MODEL = process.env.ANTHROPIC_MODEL || DEFAULT_MAIN_MODEL;
+export const MODEL = claudeOnly(process.env.ANTHROPIC_MODEL || undefined, DEFAULT_MAIN_MODEL);
 
 export type Effort = TaskEffort;
 /**
@@ -118,7 +122,7 @@ export const effortFor: (model: string, effort?: Effort) => { effort?: Effort } 
 
 // A cheaper, faster model for high-volume, well-bounded work (per-clip
 // summaries in Build from Clips). Override with ANTHROPIC_MODEL_FAST.
-export const FAST_MODEL = process.env.ANTHROPIC_MODEL_FAST || DEFAULT_FAST_MODEL;
+export const FAST_MODEL = claudeOnly(process.env.ANTHROPIC_MODEL_FAST || undefined, DEFAULT_FAST_MODEL);
 
 /**
  * Which model a task runs on. Every task, with its tier, effort, limit and

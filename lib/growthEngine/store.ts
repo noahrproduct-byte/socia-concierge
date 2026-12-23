@@ -8,6 +8,7 @@ import { MIN_PER_VERSION, numberOn } from "../experimentVersions";
 import type { Platform } from "../publishing/types";
 import { isExperimentId, type GrowthStrategy, type StrategyExperiment, type VersionKey } from "../strategy";
 import { createServiceClient } from "../supabase/service";
+import { lessonsFrom, type Lesson, type LessonRow } from "./lessons";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -53,6 +54,27 @@ export async function weekNumbers(client: Supa, ownerId: string, externalIds: st
     if (typeof r.day7?.value === "number") out.set(`${r.platform}:${r.external_post_id}`, r.day7.value);
   }
   return out;
+}
+
+/**
+ * What this brand's finished experiments taught (lib/growthEngine/lessons.ts), minus the ones its strategy still holds,
+ * which are read live. `ownerId` and `wsId` must come from the server's context (lib/context.ts): the rows are read with
+ * the service role, so a Member of the workspace gets the owner's lessons (their own client can't see those rows), and
+ * `client` is used only where there is no service role. null when the read failed, so no caller takes it for "none".
+ */
+export async function loadLessons(client: Supa, ownerId: string, wsId: string | null, strategy: GrowthStrategy | null | undefined, now = new Date(), svc: Supa = createServiceClient(), keep?: number): Promise<Lesson[] | null> {
+  try {
+    const { data, error } = await exactBrand((svc ?? client).from("growth_experiments").select("id, experiment_id, hypothesis, status, versions, result, closed_at, updated_at").eq("user_id", ownerId), wsId)
+      .not("result", "is", null).order("updated_at", { ascending: false }).limit(50);
+    // Any error, a missing table or a schema cache being reloaded included, is "unknown": never "none".
+    if (error) return null;
+    // Only a running experiment is read live (lib/experimentsLoad.ts); one the strategy still lists as done or stopped
+    // is a lesson too, or it would be lost once its plans roll off.
+    const running = new Set((strategy?.experiments ?? []).flatMap((e) => (e.id && (e.status ?? "running") === "running" ? [e.id] : [])));
+    return lessonsFrom((data ?? []) as LessonRow[], running, now, keep);
+  } catch {
+    return null;
+  }
 }
 
 /** Questions this brand has tested before, including ones its strategy no longer holds. One no post ever tried isn't among them. */

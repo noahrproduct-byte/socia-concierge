@@ -16,8 +16,8 @@ export type SpendFacts = {
   topAccounts: { userId: string; email: string | null; plan: PlanId; micros: number; capUsd: number }[] | null;
   /** AI Studio generations finished this month: when, the provider's quoted price, the model. Null: not readable. */
   generations: { at: string; usd: number; model: string }[] | null;
-  /** Live paid subscriptions: plan and what each pays a month, in cents. Null: not readable. */
-  subscriptions: { plan: PlanId; cents: number | null }[] | null;
+  /** Live paid subscriptions: plan and what each pays a month, in cents; `trial` while in a free trial (no payment yet). Null: not readable. */
+  subscriptions: { plan: PlanId; cents: number | null; trial?: boolean }[] | null;
   /** The last balance alarm, if any (lib/providerAlarm.ts). */
   lastAlarms: { provider: string; at: string }[] | null;
   /**
@@ -55,7 +55,8 @@ export const paymentFees = (cents: number): number => Math.round(cents * 0.071 +
 export type SpendSummary = {
   ai: { month: number; forecast: number; lastMonth: number | null; calls: number | null; reload: number } | null;
   higgsfield: { month: number; forecast: number; count: number; reload: number; days: { day: string; usd: number; count: number }[]; models: { model: string; usd: number; count: number }[] } | null;
-  revenue: { monthly: number; afterFees: number; subscriptions: number; byPlan: { plan: PlanId; count: number; monthly: number }[] } | null;
+  /** From paying subscriptions only; `trials` counts those in a free trial, which pay nothing yet. */
+  revenue: { monthly: number; afterFees: number; subscriptions: number; trials: number; byPlan: { plan: PlanId; count: number; monthly: number }[] } | null;
   /** AI forecast (both lines) as a share of revenue after fees; null when either side is unknown or there's no revenue. */
   costShare: number | null;
   topAccounts: SpendFacts["topAccounts"];
@@ -91,16 +92,19 @@ export function summarizeSpend(f: SpendFacts): SpendSummary {
   })();
 
   const revenue = f.subscriptions == null ? null : (() => {
-    const cents = f.subscriptions.map((s) => s.cents ?? Math.round(PLANS[s.plan].priceMonthly * 100));
+    // A free trial pays nothing until it ends: it is counted apart, never as revenue (lib/trial.ts).
+    const paying = f.subscriptions.filter((s) => !s.trial);
+    const trials = f.subscriptions.length - paying.length;
+    const cents = paying.map((s) => s.cents ?? Math.round(PLANS[s.plan].priceMonthly * 100));
     const monthly = cents.reduce((a, c) => a + c, 0) / 100;
     const afterFees = cents.reduce((a, c) => a + c - paymentFees(c), 0) / 100;
     const plans = new Map<PlanId, { count: number; monthly: number }>();
-    f.subscriptions.forEach((s, i) => {
+    paying.forEach((s, i) => {
       const p = plans.get(s.plan) ?? { count: 0, monthly: 0 };
       plans.set(s.plan, { count: p.count + 1, monthly: p.monthly + cents[i] / 100 });
     });
     const byPlan = [...plans.entries()].map(([plan, v]) => ({ plan, ...v })).sort((a, b) => b.monthly - a.monthly);
-    return { monthly, afterFees, subscriptions: f.subscriptions.length, byPlan };
+    return { monthly, afterFees, subscriptions: paying.length, trials, byPlan };
   })();
 
   const costShare = ai && higgsfield && revenue && revenue.afterFees > 0 ? (ai.forecast + higgsfield.forecast) / revenue.afterFees : null;

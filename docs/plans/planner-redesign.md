@@ -28,7 +28,7 @@ What a person sees today, top to bottom:
 | Two status vocabularies: the Planner chip (lib/planStage.ts) against Home's six words (lib/contentStatus.ts), plus "approved" in the summary | PlanSummary, pf-card, TodayPlan |
 | Editing notes, goal, evidence and filming all inside the same card | pf-card |
 | The plan appears twice (the week, and "Your plan" below) | ContentPlanClient + dash-plan |
-| No assignee anywhere | team assignments are PR #646 (other session, open) |
+| No assignee anywhere | team assignments: PR #646 merged; the week list shows who has each video (phase 4) |
 
 Useful and kept: the per-shot what, how and script (AI filming instructions); Guided Creation's upload per shot, takes, play and Move; Approve plan; the editor hand-off; the Calendar link; Ask SOCIA; the audit, strategy and competitor tabs.
 
@@ -56,7 +56,12 @@ Useful and kept: the per-shot what, how and script (AI filming instructions); Gu
 1. **Week overview and list** (no backend change): counts, one action, post rows with the shared statuses, the chip strip gone, and a row opening the existing post card. Status: built (commit 0c9dc0fe).
 2. **Video page**: the new order, Guided Creation's stepper as the filming area, the three views folded into All shots, and editing and evidence collapsed. Status: built (09915a2e): Guided Creation is the one filming view, the storyboard, timeline and shot list fold under All shots, Mark as filmed is on each shot. The sticky bottom action bar: built on planner-redesign-2 (the post's next step sits in a bar at the bottom of the open post on phones, above the app's tab bar).
 3. **Mobile pass**: bottom action bar and checks at four widths. Status: checked at 320, 375, 390, 430 and 1024 px in the lab with no page-wide horizontal scroll; the bottom bar is built on planner-redesign-2.
-4. **Teams**: Your tasks and the assign controls, on #646's data. Waits for #646. Status: blocked on #646.
+4. **Teams**: on #646's data (merged f5f706c9). Status: built on branch planner-teams, sentinel passed after one round of fixes.
+   - #646 already gives the assign controls on each post and shot, the owner's "Filming on this plan" overview, and Home's "Your assigned tasks", so phase 4 adds only what the week list lacked.
+   - Each row shows who has the video (lib/plannerWeek.ts whoHas: the whole video's person, then "N shots to X", "You" for the viewer). It uses the open post's shot rule (sameShot) and leaves out finished tasks.
+   - A teammate who can't hand out work, and has something given to them, sees "Given to you (n)" and "All posts (n)". It opens on their posts, the open post always stays listed, and the card's arrows walk the posts shown.
+   - Dev check: /dev/plan-lab?film=1&team=owner or &team=member.
+   - Not tested signed in with a real team. Needs supabase/team-assignments.sql run for shot tasks and stages.
 5. **Checks**: tests, types, lint, browser on desktop and phone, screenshots, regressions in upload, editor, Calendar and approval. Status: to do.
 
 ## Fixed on planner-redesign-2

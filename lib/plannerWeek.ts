@@ -4,6 +4,7 @@
 import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusFacts, type StatusPost, type StatusResult } from "./contentStatus";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
+import { sameShot, shortName, type Person, type PlanTask } from "./teamWork";
 
 export type WeekRow = {
   index: number;
@@ -65,4 +66,33 @@ export function mostUrgent(rows: WeekRow[]): WeekRow | null {
     if (r) return r;
   }
   return null;
+}
+
+/**
+ * Who has a planned video, for its row (team assignments, lib/teamWork.ts): the person with the whole video, and how
+ * many shots are handed to others. "You" for the viewer. Counts only what the open post counts: unfinished tasks, and
+ * shot tasks whose shot is still the one handed out (sameShot). Null when nothing on it is handed out. Pure.
+ */
+export function whoHas(
+  tasks: Pick<PlanTask, "itemId" | "shot" | "shotLabel" | "assigneeId" | "status">[],
+  people: Person[],
+  item: { id?: string; beats?: { label?: unknown; show?: unknown }[] } | null | undefined,
+): { text: string; mine: boolean } | null {
+  const itemId = item?.id;
+  if (!itemId) return null;
+  const on = tasks.filter((t) => t.itemId === itemId && t.status !== "done" && (t.shot < 0 || sameShot(item?.beats, t.shot, t.shotLabel)));
+  if (!on.length) return null;
+  const name = (id: string) => {
+    const p = people.find((x) => x.userId === id);
+    return p ? (p.isYou ? "You" : shortName(p.label)) : "Someone who left";
+  };
+  const me = people.find((p) => p.isYou)?.userId ?? null;
+  const whole = on.find((t) => t.shot < 0);
+  const shots = on.filter((t) => t.shot >= 0 && (!whole || t.assigneeId !== whole.assigneeId));
+  const mine = Boolean(me && on.some((t) => t.assigneeId === me));
+  const names = [...new Set(shots.map((t) => name(t.assigneeId)))].map((n) => (n === "You" ? "you" : n));
+  const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const shotText = shots.length ? `${shots.length} shot${shots.length === 1 ? "" : "s"} to ${list}` : "";
+  const text = whole ? `${name(whole.assigneeId)}${shotText ? `, ${shotText}` : ""}` : shotText;
+  return { text, mine };
 }
