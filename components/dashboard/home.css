@@ -361,7 +361,7 @@
   background: transparent;
   box-shadow: inset 0 0 0 2px var(--warning);
 }
-/* The marks with an icon (in work, for approval, scheduled, draft, done, failed, skipped): a 12px disc with the icon cut out of it. */
+/* The marks with an icon (in work, for approval, scheduled, going out now, not out yet, draft, done, failed, skipped): a 12px disc with the icon cut out of it. */
 .s-hm-dot.is-work,
 .s-hm-dot.is-review,
 .s-hm-dot.is-sched,

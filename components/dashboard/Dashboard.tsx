@@ -131,8 +131,8 @@ const TONE: Record<ContentStatus, PillTone> = {
   skipped: "outline",
   failed: "negative",
 };
-/** The week's status marks. The two the legend names are a filled dot (ready) and an amber ring (needs footage); the
- *  rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
+/** The week's status marks, each named in the key. Two have no icon, a filled dot (ready) and an amber ring (needs
+ *  footage); the rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
 type Dot = "need" | "ready" | "work" | "review" | "sched" | "going" | "stuck" | "draft" | "done" | "fail" | "off";
 const DOT: Record<ContentStatus, Dot> = {
   needs_footage: "need",
