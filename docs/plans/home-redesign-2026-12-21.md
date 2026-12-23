@@ -106,3 +106,11 @@ Fixes in 04ef2b21 (local, not pushed). tsc 0, eslint clean, 258 related tests (1
 - [x] Stuck publishing rows counted as going out: six-hour limit.
 - [x] Skipped plan post hid its Instagram-out post; captionless names beyond the 200-row read; stale comment; key label matches chips.
 - [ ] Review round 7: waits on Noah.
+
+## Review round 7 (2026-12-22): qa passed, sentinel failed on one item, fixed, re-check passed
+
+- [x] A post stuck in publishing showed "Going out now" and counted as scheduled: now "Not out yet" (c3348bef).
+- [x] A post already on Instagram was named as the next to go out; clear-day noun; key entry for Going out now; greeting says ready for approval.
+- [x] Targeted sentinel re-check of c3348bef: pass.
+- [ ] Follow-up: a plan post whose own Calendar entry is stuck in publishing still reads Scheduled (lib/contentStatus.ts treats publishing as live).
+- [ ] Follow-up: the per-post line "Your video is ready for review." vs the key's "Ready for approval" (shared with the team feature's name).
