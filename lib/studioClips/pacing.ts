@@ -43,6 +43,8 @@ export const PACING = {
   readPerCharSec: 0.045,
   readMinSec: 1,
   readMaxSec: 4,
+  /** The longest a line SOCIA placed stays up: left on long after it is read, it is no longer looked at. */
+  holdMaxSec: 6,
   /** a lead-in of silence longer than this, before the first word, is skipped */
   leadInSec: 0.4,
   /** how much silence a cut keeps after its last sound */
@@ -156,6 +158,10 @@ export function applyPacing(edl: Edl, clips: ClipForEdl[], /** a silence that sh
     if (t.role === "opening" && at > PACING.openingTextBySec) at = 0.2;
     if (end - at < need) end = r2(Math.min(total, at + need));
     if (end - at < need) at = r2(Math.max(0, end - need));
+    // A line SOCIA placed is not left up far past its reading time (a 24-character line stayed 10.3 s on 2026-12-23).
+    // The person's own timing and a line that follows its spoken words are theirs.
+    const most = Math.max(PACING.holdMaxSec, need * 1.5);
+    if (!t.byPerson && !t.onWords && end - at > most) end = r2(at + most);
     if (at !== t.at || end !== t.end) changes.push({ segmentId: t.id, what: `“${t.text}” shows from ${at.toFixed(1)}s to ${end.toFixed(1)}s so it can be read.` });
     return at !== t.at || end !== t.end ? { ...t, at, end } : t;
   });
