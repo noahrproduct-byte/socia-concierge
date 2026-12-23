@@ -334,6 +334,7 @@ describe("designedLine", () => {
     ["If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", null],
     ["Wait for the cheese pull", "Wait for the\ncheese pull"],
     ["Fresh out of the oven", "Fresh out of\nthe oven"],
+    ["See you at 6 🕕", "See you\nat 6 🕕"],
     ["I tried it", "I tried it"],
     ["So good 😍", "So good 😍"],
     ["We're closed Dec. 25", "We're closed\nDec. 25"],

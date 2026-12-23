@@ -324,6 +324,8 @@ export function designedLine(text: string): string | null {
   for (let i = Math.max(1, first); i >= 1; i--) {
     const [lead, key] = at(i);
     if (charCount(key) > PAIR_KEY_MAX) break;
+    // A key of one figure and an emoji ("6 🕕") takes the word before it.
+    if (!whole(key)) continue;
     if (charCount(lead) > PAIR_LEAD_MAX) continue;
     // A lead of a letter or two ("I", "So"): the short line is set whole in the serif instead.
     if (!whole(lead)) break;

@@ -230,6 +230,13 @@ Fixes written and tested after the fail, NOT reviewed (head of the branch, "WIP 
 - C: `numberedPick.ts` uses `MAX_TEXT_LAYERS`.
 - D: not done.
 
+qa's second round also FAILED at 69e2a19e, on one item: `designedLine("See you at 6 🕕")` left a key of one figure
+("6 🕕"). Its other five checks passed (type check, lint, 1,877 targeted tests, the script helpers, nine lines
+through a cut and a save, Tell SOCIA's lines). Fixed and tested after the fail, not reviewed: the key takes the
+word before it. qa also listed breaks that read a little off and are left: "Ask Dr. / Lee about it", "We do / it
+all", "Is it just me or is / it hot"; and an 81-character edit is still shortened at a whole word by the older
+`fitLine` rule.
+
 A third review round needs Noah's word.
 
 ## Risks
