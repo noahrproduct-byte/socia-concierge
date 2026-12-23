@@ -160,7 +160,9 @@ export function scriptCheckLines(body: string | null | undefined): string[] {
   const beats = scriptBeats(body);
   const secs = scriptSeconds(body);
   const lines = beats.flatMap((b) => b.lines.map((l) => `Beat ${b.n} (${b.from} to ${b.to} s of the script): the text "${l}" is on screen, word for word, long enough to read`));
-  return lines.length && secs ? [...lines, `The video is about ${secs} seconds long, as the script says (a few seconds either way is fine)`] : lines;
+  if (!lines.length) return [];
+  const ending = "The video ends on the script's last on-screen line: no other closing ask and no ending card";
+  return secs ? [...lines, ending, `The video is about ${secs} seconds long, as the script says (a few seconds either way is fine)`] : [...lines, ending];
 }
 
 /** Whether a draft is a script someone films (not a caption, hooks or a reply). */

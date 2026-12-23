@@ -129,7 +129,8 @@ describe("a timed script's beats", () => {
 
   it("holds the cut to every on-screen line and the length", () => {
     const lines = scriptCheckLines(salvo);
-    expect(lines.length).toBe(10);
+    expect(lines.length).toBe(11);
+    expect(lines.some((l) => l.includes("no ending card"))).toBe(true);
     expect(lines.some((l) => l.includes("Need catering? There's still time."))).toBe(true);
     expect(lines.at(-1)).toContain("38 seconds");
   });
