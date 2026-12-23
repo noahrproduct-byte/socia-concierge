@@ -53,7 +53,9 @@ repeats its "On screen:" line; never cut in the middle. Tests with the Salvo's s
 
 ## Steps
 
-- [ ] 1. Trace how the script reached the editor and remove the cut: a handed script or plan is carried whole.
+- [x] 1. (done: `fitScript` in `lib/assistant/editorBrief.ts`, used by the Ask SOCIA link, the Studio page and
+      `editorPrompt`; fixture `lib/assistant/fixtures/salvo-holiday-script.txt` is Noah's pasted script; 9 tests pass)
+      Trace how the script reached the editor and remove the cut: a handed script or plan is carried whole.
       Where length must be bounded, shorten Film and Transition lines first; never drop an On screen line.
 - [ ] 2. The script's On screen lines are required: all of them, in order, word for word, each inside its beat.
       Check after the cut and repair or say why (the existing "carried out or answered with why" rule). The script
