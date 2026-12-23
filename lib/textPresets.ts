@@ -279,6 +279,10 @@ export function asHookPair(text: string): string | null {
 /** The longest bold lead and italic serif key a designed line carries, in characters (an emoji is one). */
 export const PAIR_LEAD_MAX = 26;
 export const PAIR_KEY_MAX = 30;
+/** The most characters a designed line may have: a full lead, a space, a full key. */
+export const DESIGNED_MAX = PAIR_LEAD_MAX + 1 + PAIR_KEY_MAX;
+/** The fewest letters and figures either part of a designed line may have. */
+export const PAIR_PART_MIN = 3;
 
 /**
  * A line SOCIA wrote, set as designed text: a bold lead and the key words big in the italic serif below it (the
@@ -304,11 +308,15 @@ export function designedLine(text: string): string | null {
   const ok = (lead: string, key: string) => charCount(lead) <= PAIR_LEAD_MAX && charCount(key) <= PAIR_KEY_MAX;
   const bare = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
   const at = (i: number) => [words.slice(0, i).join(" "), words.slice(i).join(" ")] as const;
+  // Neither part may be a scrap: "I" over "tried it", or "We're closed Dec." over "25", reads as a mistake.
+  const whole = (part: string) => charCount(bare(part)) >= PAIR_PART_MIN;
   // A break the words themselves offer: after a sentence end or a comma, or before "+" or "&". The last one wins.
+  // A full stop before a figure ("Dec. 25", "No. 1") is not a sentence end.
   for (let i = words.length - 1; i >= 1; i--) {
     if (!/[.!?,]$/.test(words[i - 1]) && !/^[+&]$/.test(words[i])) continue;
+    if (/\.$/.test(words[i - 1]) && /^\p{N}/u.test(words[i])) continue;
     const [lead, key] = at(i);
-    if (ok(lead, key)) return `${lead}\n${key}`;
+    if (ok(lead, key) && whole(lead) && whole(key)) return `${lead}\n${key}`;
   }
   // Otherwise before the last word (the last two when it is a short word or an emoji: "cheese pull", not "pull"),
   // moving words down until the lead fits.
@@ -316,13 +324,20 @@ export function designedLine(text: string): string | null {
   for (let i = Math.max(1, first); i >= 1; i--) {
     const [lead, key] = at(i);
     if (charCount(key) > PAIR_KEY_MAX) break;
-    if (charCount(lead) <= PAIR_LEAD_MAX) return `${lead}\n${key}`;
+    if (charCount(lead) > PAIR_LEAD_MAX) continue;
+    // A lead of a letter or two ("I", "So"): the short line is set whole in the serif instead.
+    if (!whole(lead)) break;
+    return `${lead}\n${key}`;
   }
-  return null;
+  return charCount(t) <= PAIR_KEY_MAX ? t : null;
 }
 
-/** How many lines of text one video may carry. */
-export const MAX_TEXT_LAYERS = 5;
+/**
+ * How many lines of text one video may carry. Five until 2026-12-23: a five-beat script with nine on-screen lines
+ * (Ask SOCIA's holiday script for Salvo's) lost its last four without a word. How many lines a cut should have is
+ * the editor's decision (the brief, the script); this is only the most a video holds.
+ */
+export const MAX_TEXT_LAYERS = 12;
 
 export const isTextPresetId = (v: unknown): v is TextPresetId => typeof v === "string" && (TEXT_PRESET_IDS as string[]).includes(v);
 export const isTextSlot = (v: unknown): v is TextSlot => v === "top" || v === "middle" || v === "bottom";

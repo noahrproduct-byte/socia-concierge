@@ -7,7 +7,7 @@ import { finishedRepair, buildPlayerData, clipRows } from "@/lib/studioClips/ser
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
-import { scriptCheckLines } from "@/lib/assistant/editorBrief";
+import { scriptChecksFor } from "@/lib/assistant/editorBrief";
 import type { Edl } from "@/lib/studioClips/types";
 import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 
@@ -44,7 +44,7 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
     if (!body.edl.segments.every((s) => known.has(s.clipId))) return NextResponse.json({ error: "That cut uses footage that is no longer in this project. Reload the editor." }, { status: 409 });
     recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, projectId: data.build.projectId, buildId: id });
     cutReceived(body.edl, { asked });
-    const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known), scriptLines: scriptCheckLines(data.build.edl?.brief?.prompt ?? data.build.edl?.brief?.expanded) });
+    const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known), scriptLines: scriptChecksFor(data.build.edl?.brief) });
     cutAfter("Request check", checked.edl, { items: checked.items, notes: checked.notes });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.

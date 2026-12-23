@@ -11,7 +11,7 @@ import { headByShot, roomText, type ClipHead } from "./heads";
 import { afterEdit } from "./director";
 import { finalTimeIn, formatStopwatch, typedTime } from "./stopwatch";
 import { z } from "zod";
-import { TEXT_PRESETS, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
+import { TEXT_PRESETS, designedLine, fitLine, isTextPresetId, presetForLine, presetForRole, type TextPresetId } from "@/lib/textPresets";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, FONTS, LEGACY_STYLE, captionBoxOf, captionFontOf, autoPlace, ownPlace, preferPlace, type CaptionAnimation, type CaptionPosition, type CaptionStyleId, type EdlStyle, type FontId } from "./style";
 import { heldPlaces, toldPlace } from "./placeShots";
 import { REGENERATE_OPTIONS, TRANSITIONS, clipLabel, type Edl, type EdlSegment, type EdlText, type EndCard, type RegenerateDirective, type TransitionKind } from "./types";
@@ -348,11 +348,14 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         const role = op.role ?? (out.text.some((t) => t.role === "opening") ? "mid" : "opening");
         const presetId = role === "opening" && out.theme?.id ? (THEMES.find((t) => t.id === out.theme!.id)?.typography.titlePreset as TextPresetId | undefined) : undefined;
         const preset = presetId && isTextPresetId(presetId) ? TEXT_PRESETS[presetId] : presetForLine(role);
-        const fit = fitLine(op.text.trim(), preset);
+        // A new line is designed text when its words can be set that way and no theme gives the line another look
+        // (edl.ts does the same for a fresh cut); the words stay as given.
+        const designed = (!presetId || presetId === "hook_title") && designedLine(op.text) !== null;
+        const fit = designed ? { text: op.text.trim(), preset: TEXT_PRESETS.hook_pair, slot: undefined, shortened: false } : fitLine(op.text.trim(), preset);
         const total = cutSpans(out).at(-1)?.end ?? 0;
         const at = r2(clamp(op.atSec ?? 0, 0, Math.max(0, total - 0.5)));
         const end = r2(clamp(op.endSec ?? at + 2.5, at + 0.5, Math.max(at + 0.5, total)));
-        const line: EdlText = { id: `t${Date.now().toString(36)}${out.text.length}`, at, end, text: fit.text, role, presetId: fit.preset.id, ...(op.slot ? { slot: op.slot } : fit.slot ? { slot: fit.slot } : {}), ...(fit.shortened ? { shortened: true as const } : {}) };
+        const line: EdlText = { id: `t${Date.now().toString(36)}${out.text.length}`, at, end, text: fit.text, role, presetId: fit.preset.id, ...(op.slot ? { slot: op.slot } : fit.slot ? { slot: fit.slot } : {}), ...(fit.shortened ? { shortened: true as const } : {}), ...(designed ? { designed: true as const } : {}) };
         out = { ...out, text: [...out.text, line].sort((a, b) => a.at - b.at) };
         done.push(`added the line "${fit.text.replace(/\n/g, " / ")}" at ${at.toFixed(1)}-${end.toFixed(1)}s${fit.shortened ? " (shortened to fit)" : ""}`);
         break;
@@ -361,7 +364,9 @@ export function applyOps(edl: Edl, ops: EditOp[], clips: InstructClip[], audio: 
         const i = op.index - 1; const t = out.text[i];
         if (!t) { skipped.push(`there is no line ${op.index} (the cut has ${out.text.length})`); break; }
         const next: EdlText = { ...t };
-        if (op.text) { const fit = fitLine(op.text.trim(), isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : presetForRole(t.role)); next.text = fit.text; next.presetId = fit.preset.id; if (fit.shortened) next.shortened = true; else delete next.shortened; }
+        // A designed line stays designed when its new words can still be set that way; otherwise it takes the look its words fit.
+        if (op.text && t.designed && t.presetId === "hook_pair" && designedLine(op.text) !== null) { next.text = op.text.trim(); delete next.shortened; }
+        else if (op.text) { const fit = fitLine(op.text.trim(), isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : presetForRole(t.role)); next.text = fit.text; next.presetId = fit.preset.id; delete next.designed; if (fit.shortened) next.shortened = true; else delete next.shortened; }
         if (op.atSec != null) next.at = r2(Math.max(0, op.atSec));
         if (op.endSec != null) next.end = r2(Math.max(next.at + 0.5, op.endSec));
         if (next.end <= next.at) next.end = r2(next.at + 2);

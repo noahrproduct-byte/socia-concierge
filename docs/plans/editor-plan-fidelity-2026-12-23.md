@@ -173,6 +173,41 @@ Committed as WIP so nothing is lost. Each group must be read, not blindly regene
   could be shown as two designed moments, which needs the model or the script writer to split it. No real
   remake has been run (credits). Sentinel and qa reviews, PR.
 
+## Review round 1, 2026-12-23: sentinel FAIL, qa FAIL (first fail for each)
+
+Sentinel's blocker and how it was fixed:
+
+- A cut held at most five text lines (`MAX_TEXT_LAYERS`), so the script's nine could never all be on it, and a
+  repair that added the missing ones lost them at the next save. The most is now 12. How many lines a cut should
+  have is still the editor's decision (the editing prompt says 0, 1 or 2 without a script); 12 is only what a
+  video can hold. Test: the nine Salvo's lines through `validateEdl` (fresh) and `revalidateEdl`.
+
+Should-fix, all fixed:
+
+- A length the person chose stands: `scriptGuide(body, { length: false })` gives the beats and the lines without
+  the seconds, and the check has no length line.
+- The check holds the cut only to what the editor was told (`scriptChecksFor`): nothing when the stored guidance
+  does not start with the script guide (a reference or a production plan set the video).
+- The check finds the script in `prompt`, or in `expanded` when the person's own words are in `prompt`.
+- Editing a designed line in the text panel no longer cuts it at 34 characters (`DESIGNED_MAX` 57), and the hint
+  under it says what a designed line does.
+- Tell SOCIA's `text_add` makes designed text when the words allow and no theme sets another look; `text_edit`
+  keeps a designed line designed when its new words still fit; `newCut.ts` restores a quoted line as designed.
+
+qa's findings, fixed: one numbered line with times is not a script (two beats needed, in every helper);
+`designedLine` no longer leaves a scrap on either side ("I" over "tried it", "Dec." over "25").
+
+Left, with the reason:
+
+- `designedLine` joins a third typed line onto the second: the Hook Pair has two parts; the words are kept.
+- `quietOnly` reads the transcript, the only sign of speech at that step; a muted shot with background talk only
+  misses a 3.5% push-in.
+- The editing prompt (`analysis.ts:516`) still tells the model lines are set with "no italic, no script face".
+  It is the main cut prompt, recorded in nine files, and rewording it wants a real run to judge: put to Noah
+  together with the pinned knowledge entry.
+- Full-suite failures in both reviewers' runs were 5 s time limits on a machine at load 100+, in files this branch
+  does not touch; each passed alone.
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.

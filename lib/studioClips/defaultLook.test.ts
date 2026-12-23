@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { scriptBeats } from "@/lib/assistant/editorBrief";
 // The clean default for on-screen text (Noah's editor brief, 2026-11-29, sections 3, 4, 9, 10 and acceptance test
 // 12), under the ruling on PR #439: new defaults apply to newly built cuts only; a stored cut renders and saves
 // exactly as before. Proved on the build pipeline's pure steps, starting from the cut on the live site that showed
@@ -668,3 +671,28 @@ describe("the Text background control shows only where it changes something (sto
     for (const textBox of ["plain", "none", "outline", "light"] as const) expect(liveTypeLook({ textBox, accent: "#5b4bd6", themePill: false, themeRule: true, follow: false }).fill).toBe(LIVE_TYPE_PILL);
   });
 });
+
+// Sentinel, 2026-12-23: the script's nine on-screen lines were asked for and five were kept (MAX_TEXT_LAYERS was 5),
+// so "Need catering?" and the three closing lines never reached the video, and a repair that added them lost them
+// again at the next save.
+describe("a script's on-screen lines all reach the cut and stay", () => {
+  const body = readFileSync(join(process.cwd(), "lib/assistant/fixtures/salvo-holiday-script.txt"), "utf8");
+  const said = scriptBeats(body).flatMap((b) => b.lines);
+  const nine = said.map((text, i) => ({ at: i * 1.6, end: i * 1.6 + 1.5, text, role: i === 0 ? "opening" : "mid" }));
+  it("all nine are kept, word for word, on a new cut and through a save", () => {
+    expect(said).toHaveLength(9);
+    const fresh = validateEdl(raw(nine), clips, { fresh: true }).edl;
+    expect(fresh.text.map((t) => t.text)).toEqual(said);
+    expect(fresh.text.every((t) => !t.shortened)).toBe(true);
+    const saved = revalidateEdl(fresh, clips).edl;
+    expect(saved.text.map((t) => t.text)).toEqual(said);
+    expect(saved.text.map((t) => [t.presetId, t.designed])).toEqual(fresh.text.map((t) => [t.presetId, t.designed]));
+  });
+  it("eight are designed text and the long opening line keeps the plain look", () => {
+    const fresh = validateEdl(raw(nine), clips, { fresh: true }).edl;
+    expect(fresh.text.filter((t) => t.designed).length).toBe(8);
+    expect(fresh.text[0]).toMatchObject({ presetId: "caption_bar" });
+    expect(fresh.text[0].designed).toBeUndefined();
+  });
+});
+

@@ -16,6 +16,7 @@ import { resolveTheme } from "./themes/apply";
 import { briefQuotedLines, keepBriefWords } from "./briefIntent";
 import { timeline } from "./timeline";
 import { END_CARD_SEC } from "./teach";
+import { designedLine } from "@/lib/textPresets";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -46,7 +47,7 @@ export function keepPersonLines(edl: Edl, raw: { at?: number; end?: number; text
     const at = r2(Math.min(Math.max(0, r.at ?? 0), Math.max(0, total - 0.5)));
     const room = cardAt - at >= 0.5 ? cardAt : total;
     const end = r2(Math.min(Math.max(at + 0.5, r.end ?? at + 2.5), Math.max(at + 0.5, room)));
-    back.push({ id: `tp${i + 1}`, at, end, text: r.text.trim(), role: r.role === "opening" || r.role === "cta" ? r.role : "mid", presetId: r.role === "opening" ? "hook_title" : "caption_bar" });
+    back.push({ id: `tp${i + 1}`, at, end, text: r.text.trim(), role: r.role === "opening" || r.role === "cta" ? r.role : "mid", ...(designedLine(r.text) !== null ? { presetId: "hook_pair" as const, designed: true as const } : { presetId: r.role === "opening" ? ("hook_title" as const) : ("caption_bar" as const) }) });
   });
   const changed = back.length > 0 || text.some((t, k) => t.text !== edl.text[k].text);
   if (!changed) return edl;

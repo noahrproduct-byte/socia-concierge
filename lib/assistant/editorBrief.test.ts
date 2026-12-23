@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { editorPrompt, fitScript, isFilmedScript, scriptBeats, scriptCheckLines, scriptGuide, scriptSeconds } from "./editorBrief";
+import { SCRIPT_GUIDE_MARK, editorPrompt, fitScript, isFilmedScript, scriptBeats, scriptCheckLines, scriptChecksFor, scriptGuide, scriptSeconds } from "./editorBrief";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 
 const body = `1. 0 to 2s
@@ -141,5 +141,34 @@ describe("a timed script's beats", () => {
     expect(scriptSeconds(typed)).toBeNull();
     expect(scriptGuide(typed)).toBeNull();
     expect(scriptCheckLines(typed)).toEqual([]);
+  });
+  it("one numbered line with times is not a script: no beats, no guidance, no checks", () => {
+    const one = '1. 0 to 4s\nOn screen: "Hi"';
+    expect(scriptBeats(one)).toEqual([]);
+    expect(scriptSeconds(one)).toBeNull();
+    expect(scriptGuide(one)).toBeNull();
+    expect(scriptCheckLines(one)).toEqual([]);
+  });
+  it("a length the person chose stands: the script sets the beats and the lines, not the seconds", () => {
+    const g = scriptGuide(salvo, { length: false })!;
+    expect(g.startsWith(SCRIPT_GUIDE_MARK)).toBe(true);
+    expect(g).not.toMatch(/about 38 seconds/);
+    expect(g).toMatch(/5 beats/);
+    expect(g).toMatch(/9 lines in all/);
+    expect(scriptCheckLines(salvo, { length: false }).some((l) => /38 seconds/.test(l))).toBe(false);
+    expect(scriptCheckLines(salvo, { length: false })).toHaveLength(10);
+  });
+  it("the cut is checked only against what the editor was told", () => {
+    const guide = `${scriptGuide(salvo)}\n\nThe general guide.`;
+    // The script was the guidance: every line, the ending and the length.
+    expect(scriptChecksFor({ prompt: salvo, guide })).toHaveLength(11);
+    // The person's own words in `prompt`, the script in SOCIA's fuller version of them.
+    expect(scriptChecksFor({ prompt: "make it feel warm", expanded: salvo, guide })).toHaveLength(11);
+    // A length the person chose: no length line.
+    expect(scriptChecksFor({ prompt: salvo, guide: scriptGuide(salvo, { length: false }) })).toHaveLength(10);
+    // A reference or a production plan set the video: the script was never the guidance, so nothing is checked.
+    expect(scriptChecksFor({ prompt: salvo, guide: "The general guide." })).toEqual([]);
+    expect(scriptChecksFor({ prompt: salvo })).toEqual([]);
+    expect(scriptChecksFor(null)).toEqual([]);
   });
 });

@@ -133,7 +133,10 @@ export function scriptBeats(body: string | null | undefined): ScriptBeat[] {
     if (m) { inScreen = /^on screen$/i.test(m[1]); if (inScreen) cur.lines.push(...onScreenLines(m[2])); continue; }
     if (inScreen && line) cur.lines.push(...onScreenLines(line));
   }
-  return out.filter((b) => b.to > b.from);
+  // One numbered line with times is not a script: a person's own "1. 0 to 4s" in a typed request is left to the
+  // model to read, and adds no guidance and no checks.
+  const beats = out.filter((b) => b.to > b.from);
+  return beats.length >= 2 ? beats : [];
 }
 
 /** How long the script says the video is: the end of its last beat, in seconds. Null when the text is not a timed script. */
@@ -147,22 +150,42 @@ export function scriptSeconds(body: string | null | undefined): number | null {
  * the general "15 to 30 seconds", and every on-screen line, word for word, inside its beat. Null when the text is
  * not a timed script with on-screen lines.
  */
-export function scriptGuide(body: string | null | undefined): string | null {
+/** How SOCIA's script guidance starts: the mark the check reads to know the editor was told to follow the script. */
+export const SCRIPT_GUIDE_MARK = "This video follows a script with times.";
+
+export function scriptGuide(body: string | null | undefined, opts: { /** false when the person chose a length themselves: theirs stands */ length?: boolean } = {}): string | null {
   const beats = scriptBeats(body);
   const secs = scriptSeconds(body);
   const count = beats.reduce((n, b) => n + b.lines.length, 0);
   if (!secs || !count) return null;
-  return `This video follows a script with times. Make it about ${secs} seconds: one part for each of the script's ${beats.length} beats, in the script's order, each about as long as the script says. Put every "On screen" line on, word for word, inside its own beat (${count} lines in all); where a beat has more than one line, show them one after the other, each long enough to read, never two at once. Add no other text. The script's last lines are the ending: add no other closing ask or end card.`;
+  const parts = opts.length === false
+    ? `Make one part for each of the script's ${beats.length} beats, in the script's order, sharing the length the person chose in the script's proportions.`
+    : `Make it about ${secs} seconds: one part for each of the script's ${beats.length} beats, in the script's order, each about as long as the script says.`;
+  return `${SCRIPT_GUIDE_MARK} ${parts} Put every "On screen" line on, word for word, inside its own beat (${count} lines in all); where a beat has more than one line, show them one after the other, each long enough to read, never two at once. Add no other text. The script's last lines are the ending: add no other closing ask or end card.`;
 }
 
 /** The script's on-screen lines as lines the finished cut is checked against (requestCheck.ts PlanCheck "plan"). */
-export function scriptCheckLines(body: string | null | undefined): string[] {
+export function scriptCheckLines(body: string | null | undefined, opts: { length?: boolean } = {}): string[] {
   const beats = scriptBeats(body);
   const secs = scriptSeconds(body);
   const lines = beats.flatMap((b) => b.lines.map((l) => `Beat ${b.n} (${b.from} to ${b.to} s of the script): the text "${l}" is on screen, word for word, long enough to read`));
   if (!lines.length) return [];
   const ending = "The video ends on the script's last on-screen line: no other closing ask and no ending card";
-  return secs ? [...lines, ending, `The video is about ${secs} seconds long, as the script says (a few seconds either way is fine)`] : [...lines, ending];
+  return secs && opts.length !== false ? [...lines, ending, `The video is about ${secs} seconds long, as the script says (a few seconds either way is fine)`] : [...lines, ending];
+}
+
+/**
+ * The script lines a finished cut is checked against, from the cut's own brief. Only what the editor was told:
+ * nothing when the guidance did not carry the script (a production plan or a reference set the video instead), and
+ * no length when the person chose one. The script is the text in the box when the cut was made: the person's own
+ * words, or SOCIA's fuller version of them when the prompt helper wrote it.
+ */
+export function scriptChecksFor(brief: { prompt?: string | null; expanded?: string | null; guide?: string | null } | null | undefined): string[] {
+  const guide = brief?.guide?.trim() ?? "";
+  if (!guide.startsWith(SCRIPT_GUIDE_MARK)) return [];
+  const opts = { length: /^This video follows a script with times\. Make it about \d+ seconds/.test(guide) };
+  const own = scriptCheckLines(brief?.prompt, opts);
+  return own.length ? own : scriptCheckLines(brief?.expanded, opts);
 }
 
 /** Whether a draft is a script someone films (not a caption, hooks or a reply). */
