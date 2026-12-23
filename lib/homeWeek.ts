@@ -18,7 +18,8 @@ import type { ContentItem } from "./todayContent";
 
 export type WeekCalRow = { id: string; at: string; status: string; title: string; mediaId: string | null };
 export type WeekTimed = { id: string; t: string; format: string };
-export type WeekExtraStatus = "posted" | "scheduled" | "publishing" | "draft" | "failed";
+/** "stuck": still marked publishing more than six hours after its time, so it is neither going out now nor out. */
+export type WeekExtraStatus = "posted" | "scheduled" | "publishing" | "stuck" | "draft" | "failed";
 export type WeekExtra = { key: string; date: string; title: string; status: WeekExtraStatus; href: string };
 export type HomeWeek = {
   /** Posts this week that no plan post stands for, by day. */
@@ -42,11 +43,13 @@ export function dayIn(at: string, timeZone: string): string {
 /** How long a post can sit in "publishing" and still be going out now; older is stuck, not going out. */
 const PUBLISHING_FRESH = 6 * 3_600_000;
 /** Calendar posts going out in the coming three days, soonest first: scheduled ones, and any going out right now
- *  (a post turns "publishing" once its time has come). Drafts never go out. */
-export function goingOutSoon<T extends { at: string; status: string }>(calendar: T[], now: Date): T[] {
+ *  (a post turns "publishing" once its time has come). Drafts never go out, and a post already on Instagram (it has
+ *  an Instagram id) is out, not going out. */
+export function goingOutSoon<T extends { at: string; status: string; mediaId?: string | null }>(calendar: T[], now: Date): T[] {
   const t = now.getTime();
   return calendar
     .filter((r) => {
+      if (r.mediaId) return false;
       const at = Date.parse(r.at);
       if (r.status === "publishing") return at >= t - PUBLISHING_FRESH && at - t < 3 * DAY;
       return r.status === "scheduled" && at >= t && at - t < 3 * DAY;
@@ -111,7 +114,9 @@ export function homeWeek(input: {
   for (const r of live) {
     // A post with an Instagram id went out on Instagram even when another platform failed (lib/planOutcomes.ts reads
     // a partly published post as out), so it is never shown as "Didn't go out".
-    const status = r.mediaId ? "posted" : CAL_STATUS[r.status];
+    const raw = r.mediaId ? "posted" : CAL_STATUS[r.status];
+    // Past six hours a "publishing" post is stuck: never "Going out now" (the same limit goingOutSoon uses).
+    const status = raw === "publishing" && Date.parse(r.at) < now.getTime() - PUBLISHING_FRESH ? "stuck" : raw;
     const date = dayIn(r.at, timeZone);
     if (!status || covered.has(r.id) || !inWeek(date)) continue;
     // Instagram's own list already has it (even when another platform failed); a post that went out anywhere else

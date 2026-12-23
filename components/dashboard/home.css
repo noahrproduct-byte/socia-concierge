@@ -365,6 +365,8 @@
 .s-hm-dot.is-work,
 .s-hm-dot.is-review,
 .s-hm-dot.is-sched,
+.s-hm-dot.is-going,
+.s-hm-dot.is-stuck,
 .s-hm-dot.is-draft,
 .s-hm-dot.is-done,
 .s-hm-dot.is-fail,
@@ -377,6 +379,8 @@
 .s-hm-dot.is-work svg,
 .s-hm-dot.is-review svg,
 .s-hm-dot.is-sched svg,
+.s-hm-dot.is-going svg,
+.s-hm-dot.is-stuck svg,
 .s-hm-dot.is-draft svg,
 .s-hm-dot.is-done svg,
 .s-hm-dot.is-fail svg,
@@ -393,6 +397,13 @@
 }
 .s-hm-dot.is-sched {
   background: var(--positive);
+}
+.s-hm-dot.is-going {
+  background: var(--positive);
+}
+/* Stuck in publishing: amber, the colour of a post that needs a look. */
+.s-hm-dot.is-stuck {
+  background: var(--warning);
 }
 .s-hm-dot.is-draft {
   background: var(--ink-3);

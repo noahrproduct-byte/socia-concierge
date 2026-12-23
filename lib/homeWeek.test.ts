@@ -125,4 +125,21 @@ describe("homeWeek: what goes out next", () => {
   it("does not count a post stuck in publishing for days as going out", () => {
     expect(run([], [{ id: "old", at: "2026-12-18T13:00:00Z", status: "publishing", title: "Old", mediaId: null }]).soon).toBeNull();
   });
+
+  it("marks a post stuck in publishing Not out yet on the week, never Going out now", () => {
+    const r = run([], [
+      { id: "old", at: "2026-12-21T09:00:00Z", status: "publishing", title: "Old", mediaId: null },
+      { id: "now", at: "2026-12-22T13:58:00Z", status: "publishing", title: "Now", mediaId: null },
+    ]);
+    expect(keys(r)).toEqual(["c:old:stuck:2026-12-21", "c:now:publishing:2026-12-22"]);
+  });
+
+  it("does not name a post already on Instagram as the next to go out", () => {
+    const r = run([], [
+      { id: "ig", at: "2026-12-22T13:58:00Z", status: "publishing", title: "Out on Instagram", mediaId: "m9" },
+      { id: "later", at: "2026-12-23T10:00:00Z", status: "scheduled", title: "Later", mediaId: null },
+    ]);
+    expect(r.soon?.title).toBe("Later");
+    expect(keys(r)).toContain("c:ig:posted:2026-12-22");
+  });
 });

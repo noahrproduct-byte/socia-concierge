@@ -12,7 +12,7 @@ import "@/app/(app)/dashboard/dashboard.css";
 import "./home.css";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, CalendarClock, Check, CheckCircle2, Clock, Eye, Flame, Minus, PenLine, Target, Upload, Users, Video, X } from "lucide-react";
+import { ArrowRight, BarChart3, CalendarClock, Check, CheckCircle2, Clock, Eye, Flame, Hourglass, Minus, PenLine, Target, Upload, Users, Video, X } from "lucide-react";
 import YourTasks from "./YourTasks";
 import PlanRows from "./PlanRows";
 import { Details } from "./motion";
@@ -133,7 +133,7 @@ const TONE: Record<ContentStatus, PillTone> = {
 };
 /** The week's status marks. The two the legend names are a filled dot (ready) and an amber ring (needs footage); the
  *  rest carry their own icon, so no state is told by colour alone, and every chip also says its status in words. */
-type Dot = "need" | "ready" | "work" | "review" | "sched" | "draft" | "done" | "fail" | "off";
+type Dot = "need" | "ready" | "work" | "review" | "sched" | "going" | "stuck" | "draft" | "done" | "fail" | "off";
 const DOT: Record<ContentStatus, Dot> = {
   needs_footage: "need",
   ready_to_create: "ready",
@@ -144,7 +144,7 @@ const DOT: Record<ContentStatus, Dot> = {
   skipped: "off",
   failed: "fail",
 };
-const DOT_ICON: Partial<Record<Dot, typeof Check>> = { work: Clock, review: Eye, sched: CalendarClock, draft: PenLine, done: Check, fail: X, off: Minus };
+const DOT_ICON: Partial<Record<Dot, typeof Check>> = { work: Clock, review: Eye, sched: CalendarClock, going: ArrowRight, stuck: Hourglass, draft: PenLine, done: Check, fail: X, off: Minus };
 const WORDS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const count = (n: number) => WORDS[n] ?? String(n);
 const weekday = (date: string, style: "short" | "long" = "short") => new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: style, timeZone: "UTC" });
@@ -162,13 +162,13 @@ function agoDays(iso: string, clock: Date): string {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 const endSentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
-const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for approval", sched: "Scheduled", draft: "Draft", done: "Posted", fail: "Didn't go out", off: "Skipped" };
+const LEGEND: Partial<Record<Dot, string>> = { ready: "Ready to create", need: "Needs footage", work: "Being made", review: "Ready for approval", sched: "Scheduled", going: "Going out now", stuck: "Not out yet", draft: "Draft", done: "Posted", fail: "Didn't go out", off: "Skipped" };
 /** Today's one post, when nothing about it is the person's to do now. */
 const STATUS_SENTENCE: Record<ContentStatus, string> = {
   needs_footage: "Today's post still needs making.",
   ready_to_create: "Today's post still needs making.",
   in_creation: "Today's post is being made.",
-  ready_for_approval: "Today's post is ready for review.",
+  ready_for_approval: "Today's post is ready for approval.",
   scheduled: "Today's post is scheduled.",
   published: "Today's post is out.",
   skipped: "You skipped today's post.",
@@ -178,7 +178,8 @@ const STATUS_SENTENCE: Record<ContentStatus, string> = {
 const CAL_DOT: Record<WeekExtraStatus, { dot: Dot; label: string }> = {
   draft: { dot: "draft", label: "Draft" },
   scheduled: { dot: "sched", label: "Scheduled" },
-  publishing: { dot: "sched", label: "Going out now" },
+  publishing: { dot: "going", label: "Going out now" },
+  stuck: { dot: "stuck", label: "Not out yet" },
   posted: { dot: "done", label: "Posted" },
   failed: { dot: "fail", label: "Didn't go out" },
 };
@@ -344,7 +345,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
     if (lines.length) return lines.join(" ");
     if (live.length === 1) return STATUS_SENTENCE[live[0].status];
     // Several posts, none of them the person's to film or build now: say where each one is.
-    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for review"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
+    const where: [ContentStatus, string][] = [["needs_footage", "making"], ["ready_to_create", "making"], ["in_creation", "being made"], ["ready_for_approval", "ready for approval"], ["scheduled", "scheduled"], ["published", "out"], ["failed", "didn't go out"]];
     const parts = [...new Set(where.map(([, w]) => w))].map((w) => {
       const n = live.filter((it) => where.some(([st, ww]) => ww === w && st === it.status)).length;
       if (!n) return null;
@@ -397,8 +398,11 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const weekDots = (Object.keys(LEGEND) as Dot[]).filter((k) => (t?.week ?? []).some((it) => DOT[it.status] === k) || extras.some((x) => x.dot === k));
   // Nothing scheduled to go out in the coming three days, read from the whole Calendar (lib/homeWeek.ts).
   const quiet = Boolean(d.homeWeek) && !d.homeWeek?.soon;
-  // The plan's coming posts the person hasn't skipped (the strip leaves skipped ones out too).
+  // The plan's coming posts the person hasn't skipped (the strip marks skipped ones Skipped, not as coming), and those
+  // still in this week, named the way the week's count names them (posts when any is a photo post).
   const ahead = (t?.upcoming ?? []).filter((it) => it.status !== "skipped");
+  const aheadThisWeek = t ? ahead.filter((it) => it.date < addDays(t.weekStart, 7)) : [];
+  const aheadNoun = aheadThisWeek.some((it) => isPhotoPost(it.format)) ? (aheadThisWeek.length === 1 ? "post is" : "posts are") : aheadThisWeek.length === 1 ? "video is" : "videos are";
   // The days themselves show when there is something on them to show; the plan line and what goes out next show anyway.
   const showGrid = Boolean(t && days.length > 0 && (t.hasPlan || week.length > 0 || extras.length > 0));
   const chipHref = (it: ContentItem) => (it.kind === "film" && !isPhotoPost(it.format) && (it.shots?.total ?? 0) > 0 && (it.status === "needs_footage" || it.status === "ready_to_create") ? filmHref(it) : actionOf(it, itemOf(it)).href);
@@ -445,7 +449,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
             <div className="s-hm-empty">
               <h2 id="s-hm-today-h">{t.hasPlan ? "Nothing to make today" : "Plan your week"}</h2>
               <p>{!t.hasPlan ? "SOCIA plans what to post each day from your account, then tells you what to film."
-                : ahead.some((it) => it.date < addDays(t.weekStart, 7)) ? `Today is clear. This week's next ${ahead.every((it) => isPhotoPost(it.format)) ? "posts" : "videos"} are below.`
+                : aheadThisWeek.length > 0 ? `Today is clear. This week's next ${aheadNoun} below.`
                 : ahead[0] ? `Today is clear. Your plan picks up on ${weekday(ahead[0].date, "long")}.` : "Today is clear."}</p>
               {!t.hasPlan && <ButtonLink href="/plan" variant="primary">Make this week&apos;s plan</ButtonLink>}
             </div>

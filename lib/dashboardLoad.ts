@@ -384,7 +384,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     planThisWeek: Boolean(latestPlan && now.getTime() - Date.parse(latestPlan.created_at) < 7 * DAY_MS),
     // The same rule and the same Calendar read as Home's "next post" line (lib/homeWeek.ts), never the few rows Next up keeps.
     // When that read failed nothing is known, so "Schedule your next post" is not offered (1 stands for "unknown").
-    scheduledSoon: await nearP.then((rows) => (rows ? goingOutSoon(rows.map((r) => ({ at: r.scheduled_at, status: r.status })), now).length : 1)),
+    scheduledSoon: await nearP.then((rows) => (rows ? goingOutSoon(rows.map((r) => ({ at: r.scheduled_at, status: r.status, mediaId: r.published_media_id })), now).length : 1)),
     trackedCompetitors: comp?.tracked ?? 0,
   });
   const learning = recentLearning({ planOutcome: focus?.outcomeLine ?? null, planAt: latestPlan?.created_at ?? null, active: activeIntel.insights, ended: endedIntel.insights, now });
