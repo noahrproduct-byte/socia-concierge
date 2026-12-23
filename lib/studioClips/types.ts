@@ -312,8 +312,7 @@ export type EdlText = {
   /** Top, middle or bottom of the safe zone when the person moved it; absent = the preset's own slot. */
   slot?: TextSlot;
   /** SOCIA had to shorten the words to fit (at a whole word); the cut check says so until the person rewrites it. */
-  shortened?: true; /** It comes on with the spoken words it names (lineTiming.ts). */ onWords?: true; /** The person gave its time: it stays there. */ byPerson?: true;
-  /** SOCIA set this line as designed text (lib/textPresets.ts designedLine): drawn as a bold lead over its key words in the italic serif, the words kept as written. A Hook Pair line without it draws as it always did. */ designed?: true;
+  shortened?: true; /** It comes on with the spoken words it names (lineTiming.ts). */ onWords?: true; /** The person gave its time: it stays there. */ byPerson?: true; /** SOCIA set this line as designed text (lib/textPresets.ts designedLine): drawn as a bold lead over its key words in the italic serif, the words kept as written. A Hook Pair line without it draws as it always did. */ designed?: true;
 };
 
 export type EdlEnhance = {

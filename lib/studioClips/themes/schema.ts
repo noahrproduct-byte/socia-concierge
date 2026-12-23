@@ -91,6 +91,8 @@ export const themeSchema = z.object({
       from: z.number().min(1).max(1.6),
       to: z.number().min(1).max(1.6),
       ease: z.enum(["inOut", "linear", "out"]),
+      /** The slow move runs only on shots where no one talks: a talking take cut into parts would jump back at every cut. */
+      quietOnly: z.boolean().optional(),
     }),
     /** How much closer a punch-in on an emphasised word goes (0 = none, 0.12 = 12 percent). */
     punchIn: z.number().min(0).max(0.3),

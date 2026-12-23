@@ -100,7 +100,8 @@ function punchTimes(s: EdlSegment, words: TranscriptWord[] | null | undefined, e
 export function motionForSegment(t: Theme, s: EdlSegment, index: number, words: TranscriptWord[] | null | undefined, emphasis: string[] | undefined): SegmentMotion | undefined {
   const m: SegmentMotion = {};
   const z = t.motion.zoom;
-  if (z.kind !== "none" && (z.from !== 1 || z.to !== 1)) {
+  const talks = z.quietOnly === true && (words ?? []).some((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out);
+  if (z.kind !== "none" && (z.from !== 1 || z.to !== 1) && !talks) {
     const flip = z.kind === "out" || (z.kind === "alternate" && index % 2 === 1);
     const focal = s.frame ? { x: s.frame.x, y: s.frame.y } : { x: 0.5, y: 0.45 };
     m.zoom = { from: flip ? z.to : z.from, to: flip ? z.from : z.to, x: focal.x, y: focal.y, ease: z.ease };
