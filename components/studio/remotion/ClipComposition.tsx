@@ -32,7 +32,7 @@ import { LEGACY_STYLE, captionEdgeDrawn, captionFontOf, captionLayout, captionSt
 import { MotionCaption, captionMotionOf } from "./CaptionMotion";
 import { tearClip, type CaptionOverride } from "@/lib/studioClips/captionMotion";
 import type { Beat } from "@/lib/studioClips/beats";
-import { TEXT_PRESETS, isTextPresetId, presetForRole, presetOf, safeZoneFor } from "@/lib/textPresets";
+import { TEXT_PRESETS, isTextPresetId, presetForRole, presetOf, designedLine, safeZoneFor } from "@/lib/textPresets";
 import { liveTypeBaseSize, liveTypeBleed, liveTypeLook, liveTypeSize, type LiveTypeLook } from "@/lib/studioClips/liveType";
 import { endCardDraw, endCardFace } from "@/lib/studioClips/endCardLook";
 import { renderTextLayer } from "@/lib/textRender";
@@ -156,7 +156,9 @@ function TextLayer({ line, width, height, font, textBox, accent, animation, capt
   const { fps, durationInFrames } = useVideoConfig();
   const preset = presetOf(line);
   const zone = useContext(ZoneCtx);
-  const args = useMemo(() => ({ presetId: preset.id, text: line.text, slot: line.slot, width, height, font, textBox, accent, zone }), [preset.id, line.text, line.slot, width, height, font, textBox, accent, zone]);
+  // Designed text: the stored words, broken into a bold lead and the key words in the italic serif as they are drawn.
+  const shown = line.designed && preset.id === "hook_pair" ? designedLine(line.text) ?? line.text : line.text;
+  const args = useMemo(() => ({ presetId: preset.id, text: shown, slot: line.slot, width, height, font, textBox, accent, zone }), [preset.id, shown, line.slot, width, height, font, textBox, accent, zone]);
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
