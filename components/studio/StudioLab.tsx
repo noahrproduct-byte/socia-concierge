@@ -123,6 +123,12 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     if (p === "/api/studio/audio") return json({ insights: { accounts: [], own: null, recommendation: "No posts have been measured in the lab.", evidence: [], coverage: { total: 0, library: 0, measured: 0, pending: 0, failed: 0 }, generatedAt: NOW_ISO }, pending: [], competitors: { enabled: false, refreshed: false, accounts: 0 } });
     if (p.startsWith("/api/studio/audio/")) return json({ ok: true });
     if (p === "/api/studio/voices") return json({ voices: [] });
+    // Going viral in the niche (components/studio/NicheReels.tsx): made-up accounts on the sample video's frames.
+    if (p === "/api/dashboard/viral") {
+      const who = ["lab_pizzeria", "lab_slices", "lab_ovenworks", "lab_dough", "lab_corner", "lab_crust"];
+      const reels = who.map((h, i) => ({ id: `R${i + 1}`, url: `https://www.instagram.com/reel/LAB${i}/`, platform: "instagram", accountName: h, accountHandle: h, accountAvatar: null, title: null, thumb: thumbs[i % thumbs.length]?.src ?? null, publishedAt: NOW_ISO, views: [182000, 64000, 41000, 23000, 15000, 9800][i], likes: null, comments: null, multiplier: [17, 15.1, 5.7, 3.4, 2.3, null][i], basis: "views", format: "Reel", proven: true, line: null, structures: [], topics: [], from: "niche" }));
+      return json({ access: true, upgrade: null, reels, readAt: NOW_ISO, niche: "Food & Restaurant", now: NOW_ISO });
+    }
     if (p === "/api/studio/projects" && method === "GET") return json({ projects: [fx.summary()], limits: { clipsPerProject: 30, footageMinutes: 30, uploadMb: 2000 }, usage: { meter: "content_build", used: 1, limit: 10, remaining: 9, resetsOn: "2026-12-01" }, transcription: true, features: { autoBuild: true, ...(designs ? { designs: true } : {}) } });
     // A new video in the fresh lab starts with no clips, as a new project does (an earlier try's clip doesn't stay).
     if (p === "/api/studio/projects" && method === "POST") { if (fresh) { labClips.length = 0; freshEdl = null; } return json({ id: fx.PROJECT_ID }); }
@@ -316,7 +322,7 @@ function Lab() {
     (async () => {
       for (let i = 0; i < 400 && alive; i++) {
         await new Promise((r) => setTimeout(r, 100));
-        const btn = document.querySelector<HTMLButtonElement>(".cb-opp .ov-btn");
+        const btn = document.querySelector<HTMLButtonElement>(".sd-idea .sd-idea-act");
         if (btn) { btn.click(); return; }
       }
     })();

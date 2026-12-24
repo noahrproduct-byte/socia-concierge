@@ -92,8 +92,11 @@ function PlaybookView({ p }: { p: Playbook }) {
   );
 }
 
-export default function NicheScanCard({ compact = false, initial }: {
+export default function NicheScanCard({ compact = false, statusOnly = false, initial }: {
   compact?: boolean;
+  /** Content Studio: only the research while it runs, and the paused refresh with Refresh now. The playbook's
+   *  text stays out; the Studio shows the niche's Reels as pictures instead (components/studio/NicheReels.tsx). */
+  statusOnly?: boolean;
   /** Fixture lab only (app/dev/background-lab): show this view instead of reading it. */
   initial?: ScanView;
 }) {
@@ -128,6 +131,8 @@ export default function NicheScanCard({ compact = false, initial }: {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) setError((j as { error?: string }).error ?? "SOCIA couldn't start the research. Try again in a few minutes.");
       else setView(j as ScanView);
+    } catch {
+      setError("SOCIA couldn't reach the server. Check your connection and try again.");
     } finally {
       setStarting(false);
     }
@@ -154,6 +159,18 @@ export default function NicheScanCard({ compact = false, initial }: {
           ))}
         </ol>
       </Card>
+    );
+  }
+
+  if (statusOnly) {
+    const paused = view.playbook && !nothingRead(view.playbook) ? pausedLineFor(view) : null;
+    if (!paused) return null;
+    return (
+      <div className="s-niche-paused sd-niche-status">
+        <p className="s-niche-note"><b>Niche research.</b> {paused}</p>
+        <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research my niche now"}</Button>
+        {error && <p className="s-niche-note" role="alert">{error}</p>}
+      </div>
     );
   }
 
