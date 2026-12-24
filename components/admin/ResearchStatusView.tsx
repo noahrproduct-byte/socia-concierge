@@ -59,7 +59,7 @@ export default function ResearchStatusView({ s }: { s: ResearchStatus }) {
             <KpiStrip cols={3}>
               <KpiCell label="Brands with a playbook" value={String(s.playbooks.total)} />
               <KpiCell label="Newest built" value={s.playbooks.newest ? day(s.playbooks.newest) : null} reason="No playbook has been built." note={s.playbooks.newest ? when(s.playbooks.newest) : undefined} />
-              <KpiCell label="Older than 14 days" value={String(s.playbooks.olderThan14Days)} note="A weekly refresh should keep this near zero" />
+              <KpiCell label="Older than 14 days" value={String(s.playbooks.olderThan14Days)} note="Brands nobody opened lately are skipped on purpose" />
             </KpiStrip>
           ) : <Unavailable reason="The playbooks couldn't be read." />}
           <CardSource>From niche_trends rows ending in :playbook:v1, newest 500.</CardSource>
@@ -75,6 +75,32 @@ export default function ResearchStatusView({ s }: { s: ResearchStatus }) {
             </KpiStrip>
           ) : <Unavailable reason="The study cache couldn't be read." />}
           <CardSource>From niche_trends rows starting reelstudy:, newest 3,000. Caption-only studies are never kept.</CardSource>
+        </Card>
+      </CardGrid>
+
+      <CardGrid cols={2} style={{ marginTop: "var(--sp-5)" }}>
+        <Card>
+          <CardHeader title="Scheduled job" />
+          {s.job ? (
+            <KpiStrip cols={3}>
+              <KpiCell label="Last refresh run" value={s.job.lastRefreshAt ? day(s.job.lastRefreshAt) : null} reason="No refresh run is recorded." note={s.job.lastRefreshAt ? when(s.job.lastRefreshAt) : undefined} />
+              <KpiCell label="Last scan it started" value={s.job.lastStartedScanAt ? day(s.job.lastStartedScanAt) : null} reason="It has started no scan." note={s.job.lastStartedScanAt ? when(s.job.lastStartedScanAt) : undefined} />
+              <KpiCell label="Scans open over 6 hours" value={String(s.job.overdueOpen)} note={s.job.overdueOpen ? "The job closes these, so it is not reaching the app" : "The job closes these"} />
+            </KpiStrip>
+          ) : <Unavailable reason="The scans couldn't be read." />}
+          <CardSource>The job runs every two minutes (supabase/niche-scan-cron.sql). From product_events (background_ai_run) and intelligence_jobs, newest 300. A run that looked at no brand is not recorded.</CardSource>
+        </Card>
+
+        <Card>
+          <CardHeader title="Shared Reel record" />
+          {s.library ? (
+            <KpiStrip cols={3}>
+              <KpiCell label="Reels kept" value={String(s.library.total)} />
+              <KpiCell label="No video file" value={s.library.noFileShare == null ? null : pct(s.library.noFileShare)} reason="No Reels kept yet." note={`${s.library.noFile} of ${s.library.total}`} />
+              <KpiCell label="Link expired or gone" value={String(s.library.linkExpired + s.library.gone)} />
+            </KpiStrip>
+          ) : <Unavailable reason="The shared record couldn't be read." />}
+          <CardSource>From public_reels. No video file means Instagram gave no file when the account was read. It is not a failed download, and a retry cannot recover it.</CardSource>
         </Card>
       </CardGrid>
 

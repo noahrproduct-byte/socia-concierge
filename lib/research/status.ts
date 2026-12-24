@@ -37,8 +37,17 @@ export type ResearchFacts = {
   watches: WatchRow[] | null;
   studies: StudyRow[] | null;
   autoWatchBrands: number | null;
+  /** When the weekly refresh last recorded a run (product_events background_ai_run for niche_scan); [] when none; null when unreadable. */
+  refreshRuns?: { created_at: string }[] | null;
+  /** The shared Reel record by availability (public_reels); null when unreadable or the table is missing. */
+  library?: LibraryCounts | null;
   now: Date;
 };
+
+export type LibraryCounts = { total: number; noFile: number; linkExpired: number; gone: number };
+
+/** The scheduled job closes a scan after this long (lib/nicheScan/run.ts JOB_MAX_AGE_MS). */
+export const SCAN_MAX_AGE_MS = 6 * 3_600_000;
 
 export type FailureCount = { reason: FrameFailure | "unknown"; count: number };
 
@@ -51,6 +60,13 @@ export type ResearchStatus = {
   scanFrameFailures: FailureCount[] | null;
   studies: { total: number; frames: number; cover: number; caption: number; coverOnlyShare: number | null } | null;
   autoWatchBrands: number | null;
+  /**
+   * Whether the scheduled job (supabase/niche-scan-cron.sql) is doing its work: when the weekly refresh last recorded
+   * a run, when it last started a scan, and how many scans have been open longer than the job allows. The job closes
+   * those, so any above zero means it is not reaching the app (2026-12-22: refused for six weeks, unseen).
+   */
+  job: { lastRefreshAt: string | null; lastStartedScanAt: string | null; overdueOpen: number } | null;
+  library: (LibraryCounts & { noFileShare: number | null }) | null;
 };
 
 const DAY = 86_400_000;
@@ -115,7 +131,14 @@ export function summariseResearch(f: ResearchFacts): ResearchStatus {
     return { total, frames: n("frames"), cover, caption: n("caption"), coverOnlyShare: total ? cover / total : null };
   })();
 
-  return { switches: f.switches, playbooks, latestScans, watches, scanFrameFailures, studies, autoWatchBrands: f.autoWatchBrands };
+  const job = f.scans && {
+    lastRefreshAt: f.refreshRuns?.map((r) => r.created_at).sort().at(-1) ?? null,
+    lastStartedScanAt: f.scans.filter((j) => j.trigger === "cron").map((j) => j.created_at).sort().at(-1) ?? null,
+    overdueOpen: f.scans.filter((j) => (j.status === "queued" || j.status === "running") && f.now.getTime() - Date.parse(j.created_at) > SCAN_MAX_AGE_MS).length,
+  };
+  const library = f.library ? { ...f.library, noFileShare: f.library.total ? f.library.noFile / f.library.total : null } : null;
+
+  return { switches: f.switches, playbooks, latestScans, watches, scanFrameFailures, studies, autoWatchBrands: f.autoWatchBrands, job, library };
 }
 
 /** A failure reason in plain words, for the page. */

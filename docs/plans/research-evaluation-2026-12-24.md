@@ -20,7 +20,13 @@ Progress:
 Builds on `docs/plans/creative-intelligence-engine-2026-12-20.md` (on main since PRs #645 and #655). Start a new
 branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on the merged branch `research-p1`.
 
-- E2 investigation: DONE (read only, 2026-12-24). Code not started.
+- E2: DONE on branch `research-reliability`, stacked on `research-evidence` (investigation read only, then code).
+  Code: an expired link or a missing video found while studying is kept on `public_reels.availability`
+  (`recordFetchFailures`, only with `LIBRARY_WRITE`, only that column, only existing rows); `/admin/research` has a
+  Scheduled job card (last refresh run, last scan it started, scans open over 6 hours) and a Shared Reel record card
+  (kept, no video file, link expired or gone), and its "Older than 14 days" note is corrected. Checked on
+  `/dev/research-lab` with sample facts and with every read failed. Not opened as an admin on production data.
+  Investigation findings:
   - `no_file` is set when the account is read, not after a download: `lib/library/publicReels.ts` marks a Reel
     `no_file` when Business Discovery returned no `media_url` for it; the scan's `no_file` (frames.ts) is the same
     test. So all 1,492 of 3,250 are "Instagram gave no file". None is an expired link or a failed download.
@@ -31,9 +37,8 @@ branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on 
     left out for media with copyrighted material such as licensed audio. Which Reels that explains cannot be told.
   - Download-stage failures (link expired, not found, timeout, unreadable) for Reels that did have a link: none
     recorded in the 9 scans since 2026-12-21.
-  - Conclusion: retries cannot recover these, and nothing permitted can fetch them. What is left for E2 is
-    reporting: write a failed fetch back to `public_reels.availability` (the writer only ever sets ok or no_file),
-    and the admin page lines.
+  - Conclusion: retries cannot recover these, and nothing permitted can fetch them. The one retry that is
+    permitted already exists: an expired link is re-read once through Business Discovery (`freshVideo.ts`).
 
 ## Rules from the brief
 
@@ -62,7 +67,7 @@ branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on 
   or on screen. Start from what exists: the study cache already knows frames versus cover, `frameFailures.ts`
   holds the reason, plan section 4.5 defines "every field states its basis". Public Reels have no audio or
   transcript today; say so in the record rather than leaving it blank.
-- [ ] **E2 Why there is no video file** (brief 6). Split `no_file` into: the platform gave no file (Business
+- [x] **E2 Why there is no video file** (brief 6). Split `no_file` into: the platform gave no file (Business
   Discovery returns no `media_url`), link expired, download failed, media missing, unsupported type (carousel,
   image). Find out first whether `no_file` in `public_reels` is set at read time (no link given) or after a failed
   fetch; the scan counts suggest the first. Retry only `link_expired` and transient failures, through the existing

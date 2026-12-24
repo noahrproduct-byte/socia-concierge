@@ -27,6 +27,8 @@ export default async function ResearchLab({ searchParams }: { searchParams: Prom
       { status: "pending", error: null },
     ],
     studies: [...Array.from({ length: 40 }, () => ({ read: "frames" })), ...Array.from({ length: 22 }, () => ({ read: "cover" }))],
+    refreshRuns: [{ created_at: ago(1) }],
+    library: { total: 3250, noFile: 1492, linkExpired: 2, gone: 1 },
   };
   return (
     <>
