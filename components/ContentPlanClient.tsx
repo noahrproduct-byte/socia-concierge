@@ -846,8 +846,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     // Only a post the person opened before: with nothing stored the week starts as a closed list.
     try { const raw = localStorage.getItem(focusKey(planId)); const v = raw === null ? NaN : Number(raw); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
   }, [planId]);
+  // The post opened by a tap on this visit (a stored one is not reopened when it was handed out).
+  const [openedNow, setOpenedNow] = useState(-1);
   const pickFocus = (i: number) => {
-    setFocus(i);
+    setFocus(i); setOpenedNow(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
   };
   /**
@@ -1290,7 +1292,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const aside = w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(post.id).length > 0 }) ? w : null;
             // The owner or an admin, on a video handed out whole to someone still in the workspace: it steps back the same
             // way, the filming one tap away, who has it and Change / Take back in view (Noah, 2026-12-24).
-            const handedWhole = !aside && team.state?.canAssign && w?.handed ? w : null;
+            const handedWhole = !aside && team.state?.canAssign && w?.handed && !w.mine ? w : null;
             const quiet = aside ?? handedWhole;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
@@ -1517,11 +1519,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       <IconButton label="Next post" size="sm" variant="ghost" disabled={pos < 0 || pos >= navIdx.length - 1} onClick={() => goTo(navIdx[pos + 1])}><ChevronRight size={16} aria-hidden /></IconButton>
                     </span>
                   </div>
-                  {headActs && <div className="pf-bar" aria-label="Next step for this post" role="group">{headActs}</div>}
+                  {headActs && !quiet && <div className="pf-bar" aria-label="Next step for this post" role="group">{headActs}</div>}
                 </article>
             );
             };
-            const open = weekIdx.includes(focus) ? focus : -1;
+            // A video handed out to someone else stays a closed row unless it was opened on this visit (Noah, 2026-12-24).
+            const open = weekIdx.includes(focus) && (!who(focus)?.aside || openedNow === focus) ? focus : -1;
             const mineCount = mineIdx.length;
             const shown = filtering ? rows.filter((r) => mineIdx.includes(r.index) || r.index === open) : rows;
             // Closing a post that only shows because it is open removes its row: focus moves to the filter, never to the page.
