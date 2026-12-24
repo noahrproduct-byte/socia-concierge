@@ -341,3 +341,26 @@ What the finished video shows (read from the saved cut and from frames of the re
   ("Voiceovers aren't set up on SOCIA yet"), so the voice itself is still untested.
 - Nothing was published, scheduled or saved as a draft.
 
+### What the remake's own check said (result screen, "What SOCIA did")
+
+"Changed before showing you: no ending card." "2 steps SOCIA proposed did not fit the editor and were left out."
+"Checked against your video plan: 11 parts, 8 already in the cut."
+
+Reading (mine, not yet proven in code): the script's lines did reach the request check (they are in
+`brief.expanded`, because SOCIA wrote the prompt; `scriptChecksFor` falls back to it). The check found three
+parts missing. Its two "add this line" steps were not in a shape the editor accepts and were dropped, and the
+"no ending card" change removed a closing text that was the script's own last line (the model's first pass in
+build 8d5d8915 had "Merry Christmas from our family to yours" as a text layer and "Call today..." in `cta`,
+which is a note and is never drawn, edl.ts:684). The screen never says which lines are missing.
+
+### Next (board row EP3, not started): the script's last lines
+
+- [ ] Find why the two add-text steps "did not fit the editor" (lib/studioClips/requestCheck*.ts apply step) and
+      let a missing script line be put on, inside its beat, without a model call where the line and beat are known.
+- [ ] "No ending card" must never remove a text that is one of the script's own lines.
+- [ ] A script line the model put in `cta` is drawn as the closing text, or the model is told `cta` is not drawn.
+- [ ] When a script line is still missing after the check, the result screen names it.
+- [ ] The result screen says the words are from the person's script, not "SOCIA wrote the words on screen from
+      what it saw in the clips", when the lines are the script's own.
+- [ ] Review (sentinel, qa), then one more real remake, and the voiceover's audio on a copy that has the voice key.
+
