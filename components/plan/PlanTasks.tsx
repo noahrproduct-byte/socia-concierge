@@ -181,9 +181,12 @@ function TaskLine({ t, state, busy, moved = false, gone = false, onEdit, run }: 
   );
 }
 
+/** "2 videos wait for your review", counting videos, not the shot tasks on them. */
+const reviewLine = (videos: number) => `${videos === 1 ? "1 video waits" : `${videos} videos wait`} for your review`;
+
 /**
- * The owner's and Admins' view of everyone's filming on this plan, above the posts: what waits for their review, what
- * is still to film, and how much is done. Each line opens its post. Only with task stages and at least one task.
+ * Footage waiting for the owner's or an Admin's review, above the posts: one line per video, opening its post. Shown
+ * only while something waits; who has each video is on its row in the week list.
  */
 export function PlanTeamSummary({ state, items, onOpen }: {
   state: PlanTasksState;
@@ -194,35 +197,31 @@ export function PlanTeamSummary({ state, items, onOpen }: {
   const at = new Map(items.map((p, i) => [p.id, i]));
   const tasks = state.tasks.filter((t) => at.has(t.itemId));
   if (!tasks.length) return null;
+  // Only footage waiting for the owner shows here: who has what is on each post's row (Noah, 2026-12-23: important things only).
   const review = tasks.filter((t) => stageGroup(t.stage) === "review");
-  const todo = tasks.filter((t) => stageGroup(t.stage) === "unfinished");
-  const done = tasks.filter((t) => stageGroup(t.stage) === "done");
-  const line = (t: PlanTask) => {
-    const i = at.get(t.itemId)!;
+  if (!review.length) return null;
+  // One line per video: a video with two shots waiting reads once, with both shots named.
+  const byVideo = [...new Set(review.map((t) => t.itemId))].map((id) => review.filter((t) => t.itemId === id));
+  const line = (group: PlanTask[]) => {
+    const i = at.get(group[0].itemId)!;
     const post = items[i];
-    const person = state.people.find((p) => p.userId === t.assigneeId);
-    const who = person?.isYou ? "You" : person?.label ?? "Someone who left";
+    const name = (t: PlanTask) => {
+      const person = state.people.find((p) => p.userId === t.assigneeId);
+      return person?.isYou ? "You" : person?.label ?? "Someone who left";
+    };
     return (
-      <li key={t.id}>
+      <li key={group[0].itemId}>
         <button type="button" className="tw-sum-open" onClick={() => onOpen(i)}>
           <b>{post.title?.trim() || post.hook?.trim() || `Video ${i + 1}`}</b>
         </button>{" "}
-        <span>{who}, {taskWork(t).replace(/^Film /, "")}. <span className={`tw-stage is-${t.stage}`}>{stageLabel(t.stage)}</span>.</span>
+        <span>{group.map((t) => `${name(t)}, ${taskWork(t).replace(/^Film /, "")}`).join("; ")}. <span className={`tw-stage is-${group[0].stage}`}>{stageLabel(group[0].stage)}</span>.</span>
       </li>
     );
   };
   return (
-    <section className="tw-summary" aria-label="Filming on this plan">
-      <h3 className="tw-sum-title">Filming on this plan</h3>
-      <p className="tw-sub-line">{review.length} waiting for your review, {todo.length} still to film, {done.length} approved or completed.</p>
-      {review.length > 0 && <ul className="tw-sum-list">{review.map(line)}</ul>}
-      {todo.length > 0 && <ul className="tw-sum-list">{todo.map(line)}</ul>}
-      {done.length > 0 && (
-        <details className="tw-sum-done">
-          <summary>Approved or completed ({done.length})</summary>
-          <ul className="tw-sum-list">{done.map(line)}</ul>
-        </details>
-      )}
+    <section className="tw-summary" aria-label="Footage waiting for your review">
+      <h3 className="tw-sum-title">{reviewLine(byVideo.length)}</h3>
+      <ul className="tw-sum-list">{byVideo.map(line)}</ul>
     </section>
   );
 }

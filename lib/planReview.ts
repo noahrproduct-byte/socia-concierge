@@ -64,10 +64,6 @@ export function reviewPlan(items: PlanItem[], state: (i: number) => ItemState | 
 
 const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
 
-/** The kinds line: "7 filmed videos, 5 animated videos, 4 other posts". */
-export const kindsLine = (r: PlanReview): string =>
-  [r.kinds.filmed && n(r.kinds.filmed, "filmed video"), r.kinds.animated && n(r.kinds.animated, "animated video"), r.kinds.other && n(r.kinds.other, "other post")].filter(Boolean).join(", ");
-
 /** SOCIA's one line about where the plan stands. Says only what `reviewPlan` found; never "ready" before approval. */
 export function managerLine(r: PlanReview, canAnimate = true): string {
   if (!r.total) return "This plan has no posts yet.";
