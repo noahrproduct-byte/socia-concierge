@@ -91,26 +91,32 @@ describe("who has a video", () => {
   ];
   const beats = [{ label: "Hook" }, { label: "Demo" }, { label: "Proof" }, { label: "End" }];
   const item = { id: "a", beats };
-  const t = (shot: number, assigneeId: string, extra: { shotLabel?: string | null; status?: "open" | "done"; itemId?: string } = {}) => ({ itemId: "a", shot, assigneeId, shotLabel: shot >= 0 ? beats[shot]?.label ?? null : null, status: "open" as const, ...extra });
+  const t = (shot: number, assigneeId: string, extra: { shotLabel?: string | null; status?: "open" | "done"; itemId?: string; dueOn?: string } = {}) => ({ itemId: "a", shot, assigneeId, shotLabel: shot >= 0 ? beats[shot]?.label ?? null : null, status: "open" as const, ...extra });
   it("is null when nothing is handed out, or for another post", () => {
     expect(whoHas([], people, item)).toBeNull();
     expect(whoHas([t(-1, "u", { itemId: "b" })], people, item)).toBeNull();
     expect(whoHas([t(-1, "u")], people, { beats })).toBeNull();
   });
   it("names the whole video's person", () => {
-    expect(whoHas([t(-1, "u")], people, item)).toEqual({ text: "umar", mine: false });
-    expect(whoHas([t(-1, "o")], people, item)).toEqual({ text: "You", mine: true });
+    expect(whoHas([t(-1, "u")], people, item)).toMatchObject({ text: "umar", mine: false, handed: true });
+    expect(whoHas([t(-1, "o")], people, item)).toMatchObject({ text: "You", mine: true, handed: false, wholeMine: true, myShots: 0 });
   });
   it("counts shots handed to others, not the whole video's person's own shots", () => {
-    expect(whoHas([t(-1, "u"), t(2, "s"), t(3, "u")], people, item)).toEqual({ text: "umar, 1 shot to sam", mine: false });
-    expect(whoHas([t(0, "o"), t(1, "s")], people, item)).toEqual({ text: "2 shots to you and sam", mine: true });
+    expect(whoHas([t(-1, "u"), t(2, "s"), t(3, "u")], people, item)).toMatchObject({ text: "umar, 1 shot to sam", mine: false });
+    expect(whoHas([t(0, "o"), t(1, "s")], people, item)).toMatchObject({ text: "2 shots to you and sam", mine: true, handed: false, wholeMine: false, myShots: 1 });
   });
   it("leaves out finished tasks and shots changed after they were handed out, as the open post does", () => {
     expect(whoHas([t(-1, "o", { status: "done" })], people, item)).toBeNull();
     expect(whoHas([t(1, "o", { shotLabel: "The old demo" })], people, item)).toBeNull();
     expect(whoHas([t(9, "o", { shotLabel: "Gone" })], people, item)).toBeNull();
   });
+  it("gives the viewer's own deadline, late or not", () => {
+    const now = new Date(2026, 11, 23);
+    expect(whoHas([t(-1, "u", { dueOn: "2026-12-26" }), t(1, "o", { dueOn: "2026-12-24" })], people, item, now)?.due).toEqual({ text: "Film by tomorrow", late: false });
+    expect(whoHas([t(-1, "u", { dueOn: "2026-12-21" })], people, item, now)?.due?.late).toBe(true);
+    expect(whoHas([t(-1, "u")], people, item, now)?.due).toBeNull();
+  });
   it("names someone no longer in the workspace", () => {
-    expect(whoHas([t(-1, "x")], people, item)).toEqual({ text: "Someone who left", mine: false });
+    expect(whoHas([t(-1, "x")], people, item)).toMatchObject({ text: "Someone who left", mine: false });
   });
 });

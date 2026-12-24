@@ -91,7 +91,7 @@ export function PlanTaskRow({ planId, item, state, reload }: {
                 {state.people.map((p) => <option key={p.userId} value={p.userId}>{p.label}</option>)}
               </Select>
             </Field>
-            <Field label="Film by" optional>
+            <Field label="Deadline" optional>
               <Input type="date" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} />
             </Field>
           </div>

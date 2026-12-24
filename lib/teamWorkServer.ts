@@ -246,11 +246,18 @@ export async function assignTask(svc: Supa, ctx: Ctx, input: { planId: unknown; 
       type: "team", platform: "", severity: "info", recipientId: task.assigneeId,
       fingerprint: `task:${task.id}:assigned:${task.assigneeId}:${now}`,
       title: `For you to film: “${task.title}”`,
-      body: `${actorName(people, ctx.viewerId)} gave you ${workWords(task)} from the plan.${task.note ? ` Their note: “${task.note.slice(0, 160)}”` : ""} It's on Home with what to film.`,
-      evidence: {}, entityRef: "/dashboard#your-tasks",
+      body: `${actorName(people, ctx.viewerId)} gave you ${workWords(task)} from the plan.${dueWords(task.dueOn)}${task.note ? ` Their note: “${task.note.slice(0, 160)}”` : ""} Open it to see what to film.`,
+      evidence: {}, entityRef: `/plan?post=${encodeURIComponent(task.itemId)}`,
     }]);
   }
   return { ok: true, task };
+}
+
+/** " Film it by Thu, Dec 24." for a bell, from the day the owner set; empty without one. */
+function dueWords(dueOn: string | null): string {
+  if (!dueOn || !isYmd(dueOn)) return "";
+  const [y, m, d] = dueOn.split("-").map(Number);
+  return ` Film it by ${new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}.`;
 }
 
 /** Take a plan post back from whoever had it. */

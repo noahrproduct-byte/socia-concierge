@@ -47,7 +47,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, filmable, canBuildVideo = true, view = "card", back, meta }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, handedTo, onFilmed, filmable, canBuildVideo = true, view = "card", back, meta }: {
   beats: PlanBeat[];
   /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
   title?: string;
@@ -77,6 +77,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   canBuildVideo?: boolean;
   /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
   taken?: string[];
+  /** who films a shot when it was handed to someone else ("umar"), so the viewer can move on; null when it's theirs */
+  handedTo?: (k: number) => string | null;
   /** "card": the storyboard inside a card (the Planner). "page": the filming page, one shot at a time (/dashboard/film). */
   view?: "card" | "page";
   /** The filming page's way back, and the post's meta line ("Instagram · Reel · 20 seconds"). */
@@ -587,12 +589,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       <ol className="gc-steps" aria-label="Shots">
         {beats.map((x, k) => (
           <li key={k}>
-            <button type="button" className={`gc-step${k === cur ? " on" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
+            <button type="button" className={`gc-step${k === cur ? " on" : ""}${handedTo?.(k) ? " is-handed" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
               {thumbOf(x.takes?.chosen)
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
                 : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
-              <span className="gc-step-text"><b>{x.label}</b><small>{clock(x.from)}–{clock(x.to)}</small></span>
+              <span className="gc-step-text"><b>{x.label}</b><small>{handedTo?.(k) ? `${handedTo(k)} films it` : `${clock(x.from)}–${clock(x.to)}`}</small></span>
               {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
             </button>
           </li>
@@ -614,6 +616,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={(el) => { takesRef.current = el; }}>
             {/* Always in the page, so the message is announced when it is filled in. */}
             <p className="gc-placed" role="status">{moved ?? ""}</p>
+            {handedTo?.(cur) && (
+              <p className="gc-handed">
+                <span>Handed to {handedTo(cur)}. They film this shot.</span>
+                {cur < beats.length - 1 && <Button size="sm" variant="secondary" onClick={() => setAt(cur + 1)}>Next shot <ArrowRight size={14} aria-hidden /></Button>}
+              </p>
+            )}
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
             {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
             <ul>

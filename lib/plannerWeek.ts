@@ -4,7 +4,7 @@
 import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusFacts, type StatusPost, type StatusResult } from "./contentStatus";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
-import { sameShot, shortName, type Person, type PlanTask } from "./teamWork";
+import { dueLabel, sameShot, shortName, type Person, type PlanTask } from "./teamWork";
 
 export type WeekRow = {
   index: number;
@@ -61,10 +61,11 @@ export function mostUrgent(rows: WeekRow[]): WeekRow | null {
  * shot tasks whose shot is still the one handed out (sameShot). Null when nothing on it is handed out. Pure.
  */
 export function whoHas(
-  tasks: Pick<PlanTask, "itemId" | "shot" | "shotLabel" | "assigneeId" | "status">[],
+  tasks: (Pick<PlanTask, "itemId" | "shot" | "shotLabel" | "assigneeId" | "status"> & { dueOn?: string | null })[],
   people: Person[],
   item: { id?: string; beats?: { label?: unknown; show?: unknown }[] } | null | undefined,
-): { text: string; mine: boolean } | null {
+  now: Date = new Date(),
+): WhoHas | null {
   const itemId = item?.id;
   if (!itemId) return null;
   const on = tasks.filter((t) => t.itemId === itemId && t.status !== "done" && (t.shot < 0 || sameShot(item?.beats, t.shot, t.shotLabel)));
@@ -81,5 +82,14 @@ export function whoHas(
   const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   const shotText = shots.length ? `${shots.length} shot${shots.length === 1 ? "" : "s"} to ${list}` : "";
   const text = whole ? `${name(whole.assigneeId)}${shotText ? `, ${shotText}` : ""}` : shotText;
-  return { text, mine };
+  // The deadline that matters to the viewer: the soonest of their own tasks, else the whole video's.
+  const dueOf = (list: typeof on) => list.map((t) => t.dueOn ?? null).filter((d): d is string => Boolean(d)).sort()[0] ?? null;
+  const due = dueLabel(mine ? dueOf(on.filter((t) => t.assigneeId === me)) : dueOf(whole ? [whole] : on), now);
+  // The whole video is someone else's: the viewer can move on to the next one.
+  const handed = Boolean(whole && whole.assigneeId !== me);
+  const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
+  return { text, mine, handed, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
 }
+
+/** Who has a video and by when, for its row. */
+export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number };

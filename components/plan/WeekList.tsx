@@ -6,8 +6,17 @@
 // report owns the data and the actions.
 import type { ReactNode } from "react";
 import { ChevronDown, UserRound } from "lucide-react";
-import type { WeekRow } from "@/lib/plannerWeek";
+import type { WeekRow, WhoHas } from "@/lib/plannerWeek";
 import "./week-list.css";
+
+/**
+ * "Given to you" on the viewer's own work, "Handed to umar" on a video someone else films (the viewer moves on), else
+ * who has which shots (Noah, 2026-12-23).
+ */
+function whoText(w: WhoHas): string {
+  if (w.mine) return w.wholeMine ? (w.text === "You" ? "Given to you" : `Given to you, ${w.text.replace(/^You, /, "")}`) : `Given to you: ${w.myShots} shot${w.myShots === 1 ? "" : "s"}`;
+  return w.handed ? `Handed to ${w.text}` : w.text;
+}
 
 export default function WeekList({ rows, statusKnown, open, changedDay, when, who, onToggle, renderOpen }: {
   rows: WeekRow[];
@@ -20,7 +29,7 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
   /** "Tuesday, 12 PM" for a post. */
   when: (index: number) => string;
   /** Who has the video (team assignments), or null when nothing on it is handed out. */
-  who?: (index: number) => { text: string; mine: boolean } | null;
+  who?: (index: number) => WhoHas | null;
   onToggle: (index: number) => void;
   renderOpen: (index: number) => ReactNode;
 }) {
@@ -31,11 +40,17 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
         const w = who?.(r.index) ?? null;
         const id = `wl-${r.index}`;
         return (
-          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}${changedDay && changedDay === r.day && !on ? " changed" : ""}`}>
+          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}${w?.mine ? " is-mine" : w?.handed ? " is-handed" : ""}${changedDay && changedDay === r.day && !on ? " changed" : ""}`}>
             <button type="button" id={`wl-row-${r.index}`} className="wl-row" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => onToggle(r.index)}>
               <span className="wl-main">
                 <span className="wl-title">{r.title}</span>
-                {w && <span className={`wl-who${w.mine ? " is-mine" : ""}`}><UserRound size={13} aria-hidden /><span className="sr-only">Who has it: </span>{w.text}</span>}
+                {w && (
+                  <span className={`wl-who${w.mine ? " is-mine" : w.handed ? " is-handed" : ""}`}>
+                    <UserRound size={13} aria-hidden />
+                    <span>{whoText(w)}</span>
+                    {w.due && <span className={`wl-due${w.due.late ? " is-late" : ""}`}>{w.due.text}</span>}
+                  </span>
+                )}
                 <span className="wl-meta">{when(r.index)}{changedDay && changedDay === r.day && !on ? <span className="wl-changed"> Changed by Ask SOCIA</span> : null}</span>
               </span>
               {statusKnown && (

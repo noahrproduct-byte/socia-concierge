@@ -67,3 +67,14 @@
 
 /* One-off ideas under the week, folded away (Noah, 2026-12-23: the week first). */
 .cpl-ideas-more { padding: var(--sp-3) var(--sp-4); }
+
+/* Handed out (Noah, 2026-12-23): a video someone else films steps back so the owner moves on; the viewer's own work
+   stands out with its deadline. */
+.wl-item.is-handed .wl-title { color: var(--ink-2); font-weight: 500; }
+.wl-item.is-handed .wl-meta { color: var(--ink-3); }
+.wl-who.is-handed { color: var(--ink-2); font-weight: 600; }
+.wl-item.is-mine { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-subtle); }
+.wl-who { flex-wrap: wrap; }
+.wl-due { flex-basis: 100%; padding-left: calc(13px + var(--sp-1)); color: var(--ink-2); font-weight: 500; }
+.wl-due.is-late { color: var(--warning-ink); font-weight: 600; }
+.wl-item.is-mine .wl-row { padding-left: var(--sp-3); }
