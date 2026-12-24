@@ -1548,12 +1548,12 @@ function movedChars(k: CutKnowledge | null, acct: AccountContext, engine: boolea
 /** Why the record says the libraries were not read: off, timed out or failed; read with nothing to show is not "not read". */
 const recordNotRead = (why: KnowledgeNotRead | null): { knowledgeNotRead?: "off" | "timed_out" | "failed" } => (why && why !== "empty" ? { knowledgeNotRead: why } : {});
 
-/** The cut, made what `next` is, in place: fields `next` does not have are removed (Object.assign cannot remove one). */
 /**
  * One line at a time in each place (oneAtATime.ts linesOneAtATime) on a cut SOCIA makes from the model's answer: once
  * the last step that re-times lines has run and before the checks (buildFromBrief), and as the last thing before the
  * cut is stored (regenerateBuild, buildFromBrief, buildOpportunity). Steps after the cut is shaped move lines again
- * (clips added so every clip is in, "keep everything I say"), and each line is drawn without looking at the others.
+ * (clips added so every clip is in, "keep everything I say"), and two lines in one place at one moment cost one of
+ * them its time or its place (the renderer cuts the later short or leaves it out; the repair moves it elsewhere).
  * Never called on a save of the person's own cut: a line they moved in the editor carries no mark, and stays put.
  */
 function lastOneAtATime(edl: Edl, forEdl: ClipForEdl[]): void {
@@ -1561,6 +1561,7 @@ function lastOneAtATime(edl: Edl, forEdl: ClipForEdl[]): void {
   if (next !== edl) edl.text = next.text;
 }
 
+/** The cut, made what `next` is, in place: fields `next` does not have are removed (Object.assign cannot remove one). */
 function replaceCut(edl: Edl, next: Edl): void {
   for (const k of Object.keys(edl) as (keyof Edl)[]) if (!(k in next)) delete edl[k];
   Object.assign(edl, next);

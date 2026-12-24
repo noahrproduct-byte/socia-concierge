@@ -9,7 +9,7 @@ import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
 import { scriptChecksFor } from "@/lib/assistant/editorBrief";
 import type { Edl } from "@/lib/studioClips/types";
-import { linesOneAtATime } from "@/lib/studioClips/oneAtATime";
+import { checkedAnswer, linesOneAtATime } from "@/lib/studioClips/oneAtATime";
 import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 
 export const runtime = "nodejs";
@@ -55,8 +55,7 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
     const parted = linesOneAtATime(checked.edl, Object.fromEntries(clips.map((c) => [c.id, c.words])));
     const repaired = rows.length ? finishedRepair(parted, rows, { moments: true }) : null;
     if (repaired) cutAfter("Finished-video repairs", repaired.edl, { notes: repaired.notes });
-    if (repaired) return NextResponse.json({ ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] });
-    return NextResponse.json(parted !== checked.edl ? { ...checked, edl: parted, changed: true } : checked);
+    return NextResponse.json(checkedAnswer(checked, parted, repaired));
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/check", e);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { linesOneAtATime, oneAtATime } from "./oneAtATime";
+import { linePlace } from "./lineClear";
+import { checkedAnswer, linesOneAtATime, oneAtATime } from "./oneAtATime";
 import type { Edl, EdlText } from "./types";
 
 const line = (id: string, at: number, end: number, more: Partial<EdlText> = {}): EdlText => ({ id, at, end, text: id, role: "mid", presetId: "hook_pair", ...more });
@@ -65,8 +66,9 @@ describe("oneAtATime", () => {
     for (let run = 0; run < 3000; run++) {
       const n = 2 + Math.floor(rnd() * 5);
       const ls = Array.from({ length: n }, (_, i) => {
-        const at = Math.round(rnd() * 100) / 10, len = 0.5 + Math.round(rnd() * 40) / 10;
-        return line(`l${i}`, at, Math.round((at + len) * 100) / 100, { presetId: SLOTS[Math.floor(rnd() * (run % 3 === 0 ? 1 : 3))], ...(rnd() < (run % 2 ? 0.4 : 0.15) ? { byPerson: true as const } : {}) });
+        // Half the runs on a grid of hundredths that lands on the exact boundaries (0.70 s, 1.40 s).
+        const fine = run % 4 < 2, at = fine ? Math.round(rnd() * 300) / 100 : Math.round(rnd() * 100) / 10, len = fine ? [0.5, 0.69, 0.7, 0.71, 1, 1.39, 1.4, 2.5, 3][Math.floor(rnd() * 9)] : 0.5 + Math.round(rnd() * 40) / 10;
+        return line(`l${i}`, at, at + len, { presetId: SLOTS[Math.floor(rnd() * (run % 3 === 0 ? 1 : 3))], ...(rnd() < (run % 2 ? 0.4 : 0.15) ? { byPerson: true as const } : {}) });
       });
       const got = oneAtATime(ls);
       const lo = Math.min(...ls.map((l) => l.at)), hi = Math.max(...ls.map((l) => l.end));
@@ -74,18 +76,20 @@ describe("oneAtATime", () => {
         const was = ls[i];
         expect(g.id).toBe(was.id);
         if (was.byPerson) expect([g.at, g.end], `run ${run}`).toEqual([was.at, was.end]);
-        expect(g.end - g.at, `run ${run} ${g.id}`).toBeGreaterThanOrEqual(0.5 - 0.011);
-        expect(g.at, `run ${run}`).toBeGreaterThanOrEqual(lo);
-        expect(g.end, `run ${run}`).toBeLessThanOrEqual(hi);
-        expect(g.at, `run ${run} ${g.id}`).toBeGreaterThanOrEqual(was.at);
+        // Never shorter than 0.7 s, unless it came that short.
+        expect(Math.round((g.end - g.at) * 100), `run ${run} ${g.id}`).toBeGreaterThanOrEqual(Math.min(70, Math.round((was.end - was.at) * 100)));
+        expect(Math.round(g.at * 100), `run ${run}`).toBeGreaterThanOrEqual(Math.round(lo * 100));
+        expect(Math.round(g.end * 100), `run ${run}`).toBeLessThanOrEqual(Math.round(hi * 100));
+        expect(Math.round(g.at * 100), `run ${run} ${g.id}`).toBeGreaterThanOrEqual(Math.round(was.at * 100));
       });
       for (const [x, y] of clashes(got)) {
         const a = got.find((l) => l.id === x)!, b = got.find((l) => l.id === y)!;
-        const together = Math.max(a.end, b.end) - Math.min(a.at, b.at);
         // Only the three cases the function names may be left (oneAtATime.ts): two person-timed lines; two of SOCIA's
-        // under a second together; one of SOCIA's with under half a second clear of the person's line on both sides.
+        // under 1.4 s together; one of SOCIA's with under 0.7 s clear of the person's line on both sides.
+        // Compared in whole hundredths, as the function does.
+        const c = (n: number) => Math.round(n * 100);
         const s1 = a.byPerson ? b : a, p1 = a.byPerson ? a : b;
-        const allowed = a.byPerson && b.byPerson ? true : !a.byPerson && !b.byPerson ? together < 1 : p1.at - s1.at < 0.5 - 1e-9 && s1.end - p1.end < 0.5 - 1e-9;
+        const allowed = a.byPerson && b.byPerson ? true : !a.byPerson && !b.byPerson ? c(Math.max(a.end, b.end)) - c(Math.min(a.at, b.at)) < 140 : c(p1.at) - c(s1.at) < 70 && c(s1.end) - c(p1.end) < 70;
         expect(allowed, `run ${run}: ${x} [${a.at}, ${a.end}]${a.byPerson ? " (person)" : ""} and ${y} [${b.at}, ${b.end}]${b.byPerson ? " (person)" : ""}`).toBe(true);
       }
       // Run again on its own result: nothing more to do.
@@ -116,5 +120,49 @@ describe("oneAtATime", () => {
     const same = { ...edl, text: [line("a", 0, 3), line("b", 2, 5)] } as Edl;
     expect(linesOneAtATime(same, {}).text.map((t) => [t.at, t.end])).toEqual([[0, 2], [2, 5]]);
     expect(linesOneAtATime({ ...same, text: [line("a", 0, 3)] } as Edl, {}).text).toHaveLength(1);
+  });
+  it("compares in hundredths, so a time exactly on a boundary is on it (qa round 3: 4.02 - 3.52 is not quite 0.5)", () => {
+    // Two of SOCIA's exactly 1.4 s together are shared; a hundredth under, left.
+    expect(times(oneAtATime([line("a", 0.13, 1.53), line("b", 0.13, 1.53)]))).toEqual([["a", 0.13, 0.83], ["b", 0.83, 1.53]]);
+    const under = [line("a", 0.13, 1.52), line("b", 0.13, 1.52)];
+    expect(oneAtATime(under)).toEqual(under);
+    // SOCIA's line runs exactly 0.7 s past the person's: it comes on after it. Exactly 0.7 s before it: it ends there.
+    expect(times(oneAtATime([line("p", 1.02, 3.52, { byPerson: true }), line("s", 1.02, 4.22)]))).toEqual([["p", 1.02, 3.52], ["s", 3.52, 4.22]]);
+    expect(times(oneAtATime([line("s", 0.07, 3.07), line("p", 0.77, 3.07, { byPerson: true })]))).toEqual([["s", 0.07, 0.77], ["p", 0.77, 3.07]]);
+    for (let k = 0; k < 1000; k++) {
+      const t = k / 100;
+      const got = oneAtATime([line("p", t, t + 2.5, { byPerson: true }), line("s", t, t + 3.2)]);
+      expect(times(got), `start ${t}`).toEqual([["p", t, t + 2.5], ["s", Math.round((t + 2.5) * 100) / 100, t + 3.2]]);
+      const two = oneAtATime([line("a", t, t + 1.4), line("b", t, t + 1.4)]);
+      expect(Math.round((two[0].end - two[0].at) * 100), `start ${t}`).toBe(70);
+    }
+  });
+  it("leaves a line that does not move with the time it was given, to the last digit", () => {
+    const ls = [line("a", 0.123456, 1.987654), line("b", 5.000001, 6.5)];
+    expect(oneAtATime(ls)).toEqual(ls);
+  });
+  it("counts captions over a voiceover as drawn, so live type under them is at the top (qa round 3)", () => {
+    const text = [line("a", 0, 4, { presetId: "hook_title" }), line("b", 2, 6, { presetId: "caption_bar" })];
+    const base = { text, segments: [{ id: "s1", clipId: "c1", in: 0, out: 6, volume: 0 }], theme: { id: "showroom" } } as unknown as Edl;
+    const voiced = { ...base, captions: { source: "transcript" }, voiceover: { on: true } } as unknown as Edl;
+    const drawnTop = linePlace(voiced, true);
+    // Only where this theme draws live type at the top under captions is there anything to part.
+    if (drawnTop(text[0]) === drawnTop(text[1])) expect(linesOneAtATime(voiced, {}).text.map((t) => [t.at, t.end])).toEqual([[0, 2], [2, 6]]);
+    else expect(linesOneAtATime(voiced, {})).toBe(voiced);
+    expect(drawnTop(text[0])).toBe(drawnTop(text[1]));
+    // No voiceover, captions off, or the voiceover switched off: as the lines' own places say.
+    expect(linesOneAtATime(base, {})).toBe(base);
+    const hidden = { ...voiced, captionsOff: true } as Edl;
+    expect(linesOneAtATime(hidden, {})).toBe(hidden);
+    const off = { ...voiced, voiceover: { on: false } } as unknown as Edl;
+    expect(linesOneAtATime(off, {})).toBe(off);
+  });
+  it("the make screen's check answers with the parted cut when only that pass moved a line", () => {
+    const edl = { text: [line("a", 0, 3)] } as unknown as Edl, parted = { ...edl }, fixed = { ...edl };
+    const checked = { edl, changed: false, notes: ["n"], items: [1] };
+    expect(checkedAnswer(checked, edl, null)).toBe(checked);
+    expect(checkedAnswer(checked, parted, null)).toEqual({ ...checked, edl: parted, changed: true });
+    expect(checkedAnswer(checked, parted, { edl: fixed, notes: ["fixed"] })).toEqual({ ...checked, edl: fixed, changed: true, notes: ["n", "fixed"] });
+    expect(checkedAnswer({ ...checked, changed: true }, edl, { edl, notes: [] }).changed).toBe(true);
   });
 });

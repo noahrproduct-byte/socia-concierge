@@ -102,7 +102,7 @@ describe("the cut SOCIA stores has one line at a time in each place", () => {
     const edl = saved[0].edl as Edl;
     expect(edl.text.length).toBeGreaterThanOrEqual(2);
     expect(together(edl)).toEqual([]);
-    for (const t of edl.text) expect(t.end - t.at, t.text).toBeGreaterThanOrEqual(0.49);
+    for (const t of edl.text) expect(Math.round((t.end - t.at) * 100), t.text).toBeGreaterThanOrEqual(70);
     // Parted in time, not by place: before the pass ran ahead of the checks, the finished-video repair moved the second
     // line to the middle and the third to the bottom, and three lines were up at once.
     expect(edl.text.map((t) => t.slot ?? null)).toEqual(edl.text.map(() => null));
@@ -119,7 +119,8 @@ describe("the cut SOCIA stores has one line at a time in each place", () => {
     const src = readFileSync(join(process.cwd(), "lib/studioClips/server.ts"), "utf8");
     for (const name of ["regenerateBuild", "buildFromBrief", "buildOpportunity"]) {
       const from = src.indexOf(`export async function ${name}(`);
-      const body = src.slice(from, src.indexOf("\nexport ", from + 10));
+      // Comment lines are dropped first: a call that has been commented out is not a call (qa round 3).
+      const body = src.slice(from, src.indexOf("\nexport ", from + 10)).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
       const pass = body.lastIndexOf("lastOneAtATime(edl, forEdl);"), save = body.indexOf('cutAfter("Saved the cut"');
       expect(pass, name).toBeGreaterThan(-1);
       expect(save, name).toBeGreaterThan(pass);
