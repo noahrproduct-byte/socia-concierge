@@ -93,7 +93,9 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
   const fit = (l: EdlText): string | null => {
     if (!measure || !frame.width || !frame.height) return null;
     const preset = presetInStyle(presetOf(l), style?.font, style?.textBox, style?.accent);
-    return fitMessage(preset, layoutTextLayer({ preset, text: l.text, slot: l.slot, width: frame.width, height: frame.height, measure, zone }));
+    // A designed line is measured the way it is drawn: with its break (ClipComposition's TextLayer).
+    const text = l.designed && preset.id === "hook_pair" ? designedLine(l.text) ?? l.text : l.text;
+    return fitMessage(preset, layoutTextLayer({ preset, text, slot: l.slot, width: frame.width, height: frame.height, measure, zone }));
   };
 
   const update = (id: string, patch: Partial<EdlText>) => onChange(layers.map((l) => {
@@ -115,7 +117,8 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
     // The words stay whole when the look changes: a line too long for the new look says so under it (fit), and the
     // save moves it to a roomier look, never cutting a word the person did not delete. Until 2026-12-23 this cut the
     // line to the new look's length, and going back did not bring the words back.
-    const designed = presetId === "hook_pair" && !cur.text.includes("\n") && designedLine(cur.text) !== null;
+    // A line with a typed break is a number over its line unless it was already designed text.
+    const designed = presetId === "hook_pair" && designedLine(cur.text) !== null && (cur.designed === true || !cur.text.includes("\n"));
     update(id, { presetId, slot: undefined, designed: designed ? true : undefined });
     setPicking(null);
   };
@@ -177,7 +180,9 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
                       autoFocus={!l.text}
                       placeholder={preset.lead ? "200+\nthe line under the number" : preset.sample}
                       aria-invalid={Boolean(problem)}
-                      onChange={(e) => update(l.id, { text: clampChars(e.target.value, Math.max(most, count)), shortened: undefined })}
+                      // A line already past its look's limit can be edited and shortened, never grown: a change that would
+                      // make it longer is not taken, so no letter is ever dropped from the end.
+                      onChange={(e) => { const v = e.target.value; if (clampChars(v, Math.max(most, count)) !== v && charCount(v) > count) return; update(l.id, { text: clampChars(v, Math.max(most, count)), shortened: undefined }); }}
                     />
                   </label>
                   {preset.lead && <small className="ov-source">{l.designed ? "The first words are bold and the last ones are set large. Press return where you want the break." : "First line is the number, the next line sits under it."}</small>}

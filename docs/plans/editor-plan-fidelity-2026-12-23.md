@@ -256,9 +256,111 @@ A third review round needs Noah's word.
 - The should-fix and the nits go with the next branch (`script-voiceover`, stacked on this one), reviewed there.
 - Not done by any review: a real remake in the browser.
 
+## Voiceover from the script (branch `script-voiceover`, stacked on this one; board row EP2)
+
+Noah, 2026-12-23: "I also want to implement the voiceovers as well. Voiceover should be a thing as well."
+SOCIA already had a voiceover (Add a voiceover in the editor: a voice, a script the person approves, audio made
+with the video). What was missing for a script from Ask SOCIA: its own "Say:" lines never reached that option.
+
+- [x] `scriptSpoken` (lib/assistant/editorBrief.ts): each beat's Say line, in order, from SOCIA's fixed script
+  format only. Add a voiceover now starts on those words as the person's own script, to read, edit and approve.
+  Nothing is written, counted or voiced until they approve (Noah's 2026-11-12 rule stands: a voiceover is an
+  option, never automatic).
+- [x] An approved script is read word for word (`approvedLines`, lib/studioClips/voiceover.ts): the model only
+  splits and times it; a changed, dropped or added word falls back to the script's own paragraphs. Before, a line
+  longer than its shot was cut back to a comma (the Salvo's third line would have lost "all made fresh here in
+  Hermitage").
+- [x] A cut that follows a script does not turn voice captions on by itself: the script's on-screen lines are the
+  text. The result note says so and where to turn them on.
+- [x] The voiceover step's length reads the script's seconds, not a beat's.
+- [x] Round 3 should-fix: a length typed above the beats is read again (`scriptIntro`); none is read from a script
+  SOCIA wrote. Text panel nits 2, 3 and 5 fixed; nit 4 (blank preview until saved) left: the note under the line
+  says so and the save moves it to Caption.
+- [ ] Review: sentinel and qa.
+  - Round 1 at 5880e66e: sentinel FAIL, qa FAIL (first fail each). Blockers: (1) remounting Add a voiceover put the
+    script's lines back under an approval given to other words; (2) the fallback sentence split lost words before
+    a full stop with no space after it ("$4.99", "salvos.com", "a.m."). Should-fix: a model answer that drops a
+    "$" or "%" was accepted; captions the person chose were switched off on a script cut; the editor's own Add a
+    voiceover still turned captions on for a script cut; a long script can lose a Say line before the voiceover
+    sees it; Say lines over 800 characters were cut mid-word; a line over 400 characters was shortened on a later
+    save; scriptSpoken edge cases (words under the heading, quoted lines, a trailing paragraph, directions in
+    brackets); the model prompt still allowed leaving sentences out.
+  - Fixes written (uncommitted until type check and tests pass): an approval is bound to the exact words
+    (QuickEdit `voiceApprovedWords`) and Add a voiceover reopens on the words the video already holds; `sentences`
+    splits only at a sentence end followed by a space and the split is checked to lose nothing; `tight` compares
+    everything but spaces, quote marks and apostrophes; `boundLines` splits lines over LINE_MAX (400) and joins
+    the shortest neighbours past MAX_LINES; `wholeParagraphs` keeps whole paragraphs under 800 with a notice;
+    the note says when fewer beats have words than the script has beats; captions go on when the person chose
+    them (`captions: true` to the voiceover route); ClipBuilder checks `followsScript`; prompt sentence updated.
+  - Left with a reason: sentinel finding 4 (a script's own title that names seconds, once the person edits the
+    text, is read as their length): a script whose title says 30 seconds and whose beats run to 38 contradicts
+    itself, and the words above the beats are the only place a person can type a length.
+  - Round 2 at 5eb6e235: sentinel PASS, qa PASS (all eight checks; full suite 8,856 passed, two 5 s time limits
+    under load in files the diff does not touch, both passing alone). Both round 1 blockers confirmed fixed.
+  - After round 2, two of sentinel's should-fixes were corrected (targeted re-check asked for): a Say line that
+    starts with a quoted phrase is left as written instead of keeping only the quoted part (A, a regression from
+    the round 1 fix); a model answer that drops an apostrophe inside a word ("We're" to "Were") is not used (C).
+  - Still open, none blocking (sentinel round 2): B the voiceover box keeps its words when the script's Say line
+    is edited afterwards; D captions asked for in typed words above a script are not turned on with the voice;
+    E a very long script can join a trailing paragraph (hashtags) onto the last Say line when it is fitted;
+    F a script title that names seconds counts as the person's length once they edit the text; G an en dash in an
+    approved line is read as a comma; H a second paragraph under one Say heading is left out, and "No dialogue"
+    is offered as words; I going back to "The style's own" captions still counts as choosing captions; J the
+    left-out notice and the "have none here" note can both show. qa: a single sentence over 800 characters shows
+    an empty box with no notice.
+  - No browser check of the voiceover option by anyone, and no real audio: the real remake is still owed.
+- [ ] A real remake of the Salvo's script with the voiceover on (needs Noah signed in on the local server).
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.
 - Weekly usage 29% against Noah's 35% stop (resets 2026-12-27 07:00 UTC).
 - No keyword detectors for creative instructions: parsing SOCIA's own script format (its fixed headings) is
   structure, not interpretation; anything a person typed freely stays with the model.
+
+## Real remake, 2026-12-23 (local copy of script-voiceover at 25d2a18c, Noah signed in, Salvo's Pizza)
+
+Run from the Ask SOCIA handoff link with the Salvo's script, six of the seven clips reused from stored footage
+(copy_38C44813 is not in the stored list), no voiceover. Two makes, 3 credits each: the first was cut off when
+Chrome dropped the background tab after the model's first pass (build 8d5d8915, 29 s, lines overlapping, never
+checked or rendered); the second ran to the end (build b2eae52a, project 9e73ad30).
+
+What the finished video shows (read from the saved cut and from frames of the rendered file):
+- Length 37.1 s for a 38 s script, 9 shots from all 6 clips, 1080 x 1920. PASS.
+- Order of beats follows the script; every shot has the slow push-in. PASS.
+- Designed text (bold sans line + italic serif word) on six lines; the 78-character opening line stays plain
+  (known limit). PASS with that limit.
+- No added end card; the last shot is the Salvo's box. PASS.
+- On-screen lines: 7 of 9. FAIL. "Call today to place your holiday order" was put in the cut's `cta` field and
+  is not drawn; "Merry Christmas from our family to yours" is not in the cut at all. No text after 26.3 s, so
+  the last 11 seconds are bare. SOCIA's own notes still say all nine lines are used.
+- The result screen says "SOCIA wrote the words on screen from what it saw in the clips" for lines that are the
+  person's own script. Wrong label.
+- Voiceover: the option opens on "Write my own script" with the five Say lines and "About 33 seconds to say for
+  a 38-second video" (seen on screen). No audio could be made: the local copy has no voice service key
+  ("Voiceovers aren't set up on SOCIA yet"), so the voice itself is still untested.
+- Nothing was published, scheduled or saved as a draft.
+
+### What the remake's own check said (result screen, "What SOCIA did")
+
+"Changed before showing you: no ending card." "2 steps SOCIA proposed did not fit the editor and were left out."
+"Checked against your video plan: 11 parts, 8 already in the cut."
+
+Reading (mine, not yet proven in code): the script's lines did reach the request check (they are in
+`brief.expanded`, because SOCIA wrote the prompt; `scriptChecksFor` falls back to it). The check found three
+parts missing. Its two "add this line" steps were not in a shape the editor accepts and were dropped, and the
+"no ending card" change removed a closing text that was the script's own last line (the model's first pass in
+build 8d5d8915 had "Merry Christmas from our family to yours" as a text layer and "Call today..." in `cta`,
+which is a note and is never drawn, edl.ts:684). The screen never says which lines are missing.
+
+### Next (board row EP3, not started): the script's last lines
+
+- [ ] Find why the two add-text steps "did not fit the editor" (lib/studioClips/requestCheck*.ts apply step) and
+      let a missing script line be put on, inside its beat, without a model call where the line and beat are known.
+- [ ] "No ending card" must never remove a text that is one of the script's own lines.
+- [ ] A script line the model put in `cta` is drawn as the closing text, or the model is told `cta` is not drawn.
+- [ ] When a script line is still missing after the check, the result screen names it.
+- [ ] The result screen says the words are from the person's script, not "SOCIA wrote the words on screen from
+      what it saw in the clips", when the lines are the script's own.
+- [ ] Review (sentinel, qa), then one more real remake, and the voiceover's audio on a copy that has the voice key.
+

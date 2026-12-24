@@ -17,6 +17,8 @@ export const VOICE_WPS = 2.6;
 export const LINE_GAP = 0.25;
 /** At most this many lines in one video. */
 export const MAX_LINES = 8;
+/** The most characters one voiced line holds: a stored line is kept to this (sanitizeVoiceover). */
+export const LINE_MAX = 400;
 /** A line shorter than this many words isn't worth a voice. */
 const MIN_WORDS = 2;
 /** The clips' own sound and the music under the voice, as a share of their level. */
@@ -90,7 +92,7 @@ const words = (s: string) => s.split(" ").filter(Boolean).length;
  * opening shot, each no longer than the time until the next can be spoken at
  * VOICE_WPS (trimmed at a whole word), lines too close or too short dropped.
  */
-export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
+export function fitScript(raw: unknown, totalSec: number, opts: { /** an approved script: no line is trimmed or dropped; lines past MAX_LINES join the last one */ whole?: boolean } = {}): VoiceLine[] {
   const list = (raw as { lines?: unknown } | null)?.lines;
   if (!Array.isArray(list) || totalSec < 2) return [];
   const parsed = list
@@ -100,6 +102,7 @@ export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
     .sort((a, b) => a.at - b.at);
   if (!parsed.length) return [];
   parsed[0].at = Math.min(parsed[0].at, 0.3);
+  if (opts.whole) return boundLines(parsed).map((l, i) => ({ id: `v${i + 1}`, at: r2(l.at), text: l.text }));
   const spaced: typeof parsed = [];
   for (const l of parsed) {
     const prev = spaced[spaced.length - 1];
@@ -115,6 +118,75 @@ export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
     out.push({ id: `v${out.length + 1}`, at: r2(l.at), text });
   });
   return out;
+}
+
+/** A script's text for comparing: spaces, quote marks and apostrophes out, nothing else. A "$", a "%", every figure and every letter still count. */
+const tight = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/['"\u2018\u2019\u201c\u201d]/g, "").replace(/\s+/g, "");
+/** The same, for a model's answer: an apostrophe inside a word counts too ("We're" is not "Were"); only its style may differ. */
+const exact = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/[\u2018\u2019]/g, "'").replace(/(?<![A-Za-z0-9])'|'(?![A-Za-z0-9])/g, "").replace(/["\u201c\u201d]/g, "").replace(/\s+/g, "");
+
+/** The sentences of a text, split only where a sentence end is followed by a space: "$9.99" and "sociaos.com" stay whole. */
+const sentences = (s: string) => s.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+
+/**
+ * Lines a cut can hold, with every word kept: a line longer than LINE_MAX is split at a sentence end (at a space
+ * when one sentence is longer still), and when there are more than MAX_LINES the two shortest neighbours are joined
+ * until there are not.
+ */
+function boundLines(list: { at: number; text: string }[]): { at: number; text: string }[] {
+  let out = list.flatMap((l) => {
+    if (l.text.length <= LINE_MAX) return [l];
+    const chunks: string[] = [];
+    let cur = "";
+    for (const piece of sentences(l.text).flatMap((s) => (s.length <= LINE_MAX ? [s] : s.split(" ")))) {
+      if (cur && cur.length + 1 + piece.length > LINE_MAX) { chunks.push(cur); cur = piece; } else cur = cur ? `${cur} ${piece}` : piece;
+    }
+    if (cur) chunks.push(cur);
+    let at = l.at;
+    return chunks.map((text) => { const line = { at: r2(at), text }; at += words(text) / VOICE_WPS + LINE_GAP; return line; });
+  });
+  while (out.length > MAX_LINES) {
+    let best = 0;
+    for (let i = 1; i < out.length - 1; i++) if (out[i].text.length + out[i + 1].text.length < out[best].text.length + out[best + 1].text.length) best = i;
+    out = [...out.slice(0, best), { at: out[best].at, text: `${out[best].text} ${out[best + 1].text}` }, ...out.slice(best + 2)];
+  }
+  return out;
+}
+
+/**
+ * The lines of a script the person approved, saying every word of it in order. The model only splits and times it:
+ * its lines are used when they hold the script exactly (every word, figure and sign; only spacing and the style of
+ * quote marks may differ), with nothing trimmed or dropped. A line that runs into the next is moved later by
+ * placeLines, and what runs past the end is reported. When the model changed anything, the script's own paragraphs
+ * are used instead (its sentences when it is one paragraph), spread over the cut by their length. Until 2026-12-23
+ * an approved line longer than its shot was cut at a comma.
+ */
+export function approvedLines(said: string, raw: unknown, totalSec: number): VoiceLine[] {
+  const fitted = fitScript(raw, totalSec, { whole: true });
+  if (fitted.length && exact(fitted.map((l) => l.text).join(" ")) === exact(said)) return fitted;
+  let parts = said.split(/\n\s*\n/).map(cleanLine).filter(Boolean);
+  if (parts.length < 2) parts = sentences(said).map(cleanLine).filter(Boolean);
+  // The split itself may lose nothing: if it would, the script is one line.
+  if (tight(parts.join(" ")) !== tight(said)) parts = [cleanLine(said.replace(/\s+/g, " "))].filter(Boolean);
+  const all = parts.reduce((n, t) => n + words(t), 0);
+  let before = 0;
+  const timed = parts.map((text, i) => {
+    const at = i === 0 || !all ? 0 : r2(Math.max(0, Math.min(totalSec - 1, (before / all) * Math.max(0, totalSec - 0.6))));
+    before += words(text);
+    return { at, text };
+  });
+  return boundLines(timed).map((l, i) => ({ id: `v${i + 1}`, at: r2(l.at), text: l.text }));
+}
+
+/** The paragraphs of a text that fit in `max` characters, whole (the whole sentences of the first when it alone is too long). `left` counts the paragraphs that did not fit. */
+export function wholeParagraphs(text: string, max: number): { text: string; left: number } {
+  const parts = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const kept: string[] = [];
+  for (const part of parts) { if ([...kept, part].join("\n\n").length > max) break; kept.push(part); }
+  if (kept.length || !parts.length) return { text: kept.join("\n\n"), left: parts.length - kept.length };
+  const some: string[] = [];
+  for (const s of sentences(parts[0])) { if ([...some, s].join(" ").length > max) break; some.push(s); }
+  return { text: some.join(" "), left: parts.length };
 }
 
 /** ElevenLabs' character timings for one line, as words with start and end seconds. */
@@ -194,7 +266,7 @@ export function sanitizeVoiceover(v: unknown, pathOk: (p: string) => boolean): V
   const lines: VoiceLine[] = (o.lines as unknown[]).slice(0, MAX_LINES).flatMap((x) => {
     if (!x || typeof x !== "object") return [];
     const l = x as Record<string, unknown>;
-    const id = str(l.id, 12), text = cleanLine(str(l.text, 400));
+    const id = str(l.id, 12), text = cleanLine(str(l.text, LINE_MAX));
     if (!/^v\d{1,3}$/.test(id) || !text) return [];
     const line: VoiceLine = { id, at: r2(num(l.at, 0, 600, 0)), text };
     if (typeof l.path === "string" && pathOk(l.path)) line.path = l.path;

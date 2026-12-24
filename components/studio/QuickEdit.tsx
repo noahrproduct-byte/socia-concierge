@@ -26,7 +26,7 @@ import { editorAsks, unusableSpans } from "@/lib/studioClips/oneClip";
 import type { ClipCard } from "@/lib/studioClips/types";
 import { handedPlanFor } from "@/lib/studioClips/planHandoff";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
-import { scriptGuide } from "@/lib/assistant/editorBrief";
+import { followsScript, scriptBeats, scriptGuide, scriptSeconds, scriptSpoken } from "@/lib/assistant/editorBrief";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -363,10 +363,20 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
 
   // ---- the voiceover (components/studio/VoiceoverAsk.tsx) --------------------------
   const [voiceOn, setVoiceOn] = useState(false);
-  const [voiceNotes, setVoiceNotes] = useState("");
+  const [voiceNotes, setVoiceNotesState] = useState("");
+  const voiceNotesNow = useRef("");
+  const setVoiceNotes = useCallback((v: string) => { voiceNotesNow.current = v; setVoiceNotesState(v); }, []);
   const [voiceId, setVoiceId] = useState<string | null>(null);
-  const [voiceApproved, setVoiceApproved] = useState(false);
+  // An approval belongs to the exact words that were approved: if the words change in any way, it no longer counts
+  // (sentinel, 2026-12-23: words put back by the screen were voiced under an approval given to other words).
+  const [voiceApprovedWords, setVoiceApprovedWords] = useState<string | null>(null);
+  const setVoiceApproved = useCallback((v: boolean) => setVoiceApprovedWords(v ? voiceNotesNow.current : null), []);
+  const voiceApproved = voiceApprovedWords !== null && voiceApprovedWords === voiceNotes;
   const [, setVoicePending] = useState(false);
+  // A timed script in the box that has words to say: they are offered as the voiceover script, to read and approve.
+  const scriptSays = useMemo(() => scriptSpoken(prompt), [prompt]);
+  const scriptSecs = useMemo(() => scriptSeconds(prompt), [prompt]);
+  const scriptBeatCount = useMemo(() => scriptBeats(prompt).length, [prompt]);
 
   // ---- Help me write a prompt ------------------------------------------------------
   const [helping, setHelping] = useState(false);
@@ -458,8 +468,10 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       // A timed script in the box (Ask SOCIA's "Open in the editor") sets the length and its on-screen lines too:
       // until 2026-12-23 a 38-second script was made as a 28-second video because this guide said 15 to 30.
       // A length the person chose stands (their own setting, or a style they chose in Ask SOCIA): the script then sets
-      // the beats and the lines, not the seconds. A length SOCIA only recommended does not replace the script's.
-      const scripted = choice.plan || choice.ref ? null : scriptGuide(choice.prompt, { length: !(choice.mine.durationSec || choice.chose.durationSec) });
+      // the beats and the lines, not the seconds. With a script and no reference, a length in force is always the
+      // person's: their setting, or seconds they typed above the beats (recommend reads no length from a beat's own
+      // times, and none from a script SOCIA wrote).
+      const scripted = choice.plan || choice.ref ? null : scriptGuide(choice.prompt, { length: !choice.creative.durationSec });
       const general = choice.plan || choice.creative.durationSec || choice.ref || scripted ? PICTURE_BRIEF.replace(", 15 to 30 seconds", "") : PICTURE_BRIEF;
       const guide = scripted ? `${scripted}\n\n${general}` : general;
       // An approved voiceover script sets a floor for the length, unless the person chose a length themselves.
@@ -746,15 +758,20 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       let voiceNote: string | null = null;
       if (choice.voice && !kept.voiceover?.lines.some((l) => l.path)) {
         setStep("Voicing your script");
-        const res = await call(`/api/studio/builds/${id}/voiceover`, post({ by: "make", ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}) }));
+        // Captions the person set themselves go on with the voice even on a cut that follows a script.
+        const wantsCaptions = Boolean(choice.mine.captions && choice.mine.captions !== "off");
+        const res = await call(`/api/studio/builds/${id}/voiceover`, post({ by: "make", ...(choice.voice.voiceId ? { voiceId: choice.voice.voiceId } : {}), ...(wantsCaptions ? { captions: true } : {}) }));
         const j = await json(res);
         const vo = j?.voiceover as Edl["voiceover"] | undefined;
         if (res?.ok && vo?.lines.some((l) => l.path)) {
-          kept = { ...kept, voiceover: vo, captions: kept.captions ?? { source: "transcript" } };
+          // The voice's words go on as captions, except on a cut that follows a script: its own on-screen lines are
+          // the text, and captions between them would be a second set of words on screen.
+          const scripted = followsScript(kept.brief) && !wantsCaptions;
+          kept = scripted ? { ...kept, voiceover: vo } : { ...kept, voiceover: vo, captions: kept.captions ?? { source: "transcript" } };
           build = { ...build, edl: kept };
           voice = { ...voice, ...((j?.urls as Record<string, string> | undefined) ?? {}) };
           const over = typeof j?.overrunSec === "number" ? j.overrunSec : 0;
-          aiNotes.push(`Voiceover: ${vo.voiceName}, reading your approved script.${over > 0.3 ? ` It runs about ${over.toFixed(1)} s past the end of the video; shorten a line in the editor, under Voiceover.` : ""}`);
+          aiNotes.push(`Voiceover: ${vo.voiceName}, reading your approved script.${scripted && !kept.captions ? " Captions of the voice are off because your script's own lines are on screen; turn them on in the editor, under Captions." : ""}${over > 0.3 ? ` It runs about ${over.toFixed(1)} s past the end of the video; shorten a line in the editor, under Voiceover.` : ""}`);
         } else {
           voiceNote = `The voiceover couldn't be made (${typeof j?.error === "string" ? j.error.replace(/\.$/, "") : "SOCIA couldn't be reached"}), so this video has none. Nothing was counted for it. Open the video in the editor to add it, under Voiceover.`;
         }
@@ -1189,8 +1206,9 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
           <div className="qe-sec">
             <label className="qe-check"><input type="checkbox" checked={voiceOn} disabled={canPicture === false} onChange={(e) => setVoiceOn(e.target.checked)} /> Add a voiceover</label>
             {canPicture === false && <small>A voiceover is included from Starter. <Link href="/pricing">See plans</Link></small>}
+            {!voiceOn && canPicture !== false && scriptSays && <small>Your script has words to say. Turn this on and a voice reads them, once you approve them.</small>}
             {voiceOn && (
-              <VoiceoverAsk notes={voiceNotes} onNotes={setVoiceNotes} voiceId={voiceId} onVoice={setVoiceId} approved={voiceApproved} onApproved={setVoiceApproved} onPending={setVoicePending} prompt={creative.durationSec ? `Make it about ${creative.durationSec} seconds long. ${prompt}` : prompt} disabled={false} mustApprove />
+              <VoiceoverAsk notes={voiceNotes} onNotes={setVoiceNotes} voiceId={voiceId} onVoice={setVoiceId} approved={voiceApproved} onApproved={setVoiceApproved} onPending={setVoicePending} prompt={creative.durationSec || scriptSecs ? `Make it about ${creative.durationSec || scriptSecs} seconds long. ${prompt}` : prompt} scriptLines={scriptSays} scriptBeatCount={scriptBeatCount} disabled={false} mustApprove />
             )}
             {voiceOn && <small>The audio is made only when you make the video, reading the script you approved word for word, and timed to the cut.</small>}
           </div>

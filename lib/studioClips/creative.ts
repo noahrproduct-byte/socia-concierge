@@ -17,7 +17,7 @@
 // Pure and browser-safe.
 
 import type { CreativeStyle } from "@/lib/research/direction";
-import { scriptSeconds } from "@/lib/assistant/editorBrief";
+import { scriptIntro, scriptSeconds } from "@/lib/assistant/editorBrief";
 import { directionFor } from "./editDirection";
 import { CAPTION_ANIMATIONS, CAPTION_STYLES, type CaptionAnimation, type CaptionStyleId } from "./style";
 import { ASPECTS, TRANSITIONS, type TransitionKind } from "./types";
@@ -174,8 +174,10 @@ export function recommend(input: RecommendInput): Recommendation {
     else if (has(p, /\bhard cuts?\b|\bjump cuts?\b/)) { out.transition = "cut"; said.push("hard cuts"); }
     if (has(p, /\b(product|screen recording|demo|close[- ]ups?)\b/)) { out.focus = "screen"; said.push("the product in front"); }
     // A timed script's "1. 0 to 5s" is a beat, not a length for the video: the script's own length goes to the editor
-    // with the script (lib/assistant/editorBrief.ts scriptGuide).
-    const secs = scriptSeconds(input.prompt) != null ? null : p.match(/\b(\d{1,2})\s*(?:-|to)?\s*(?:s|secs?|seconds?)\b/);
+    // with the script (lib/assistant/editorBrief.ts scriptGuide). A length the person typed above the beats ("Make
+    // it 20 seconds.") is still theirs; a script SOCIA wrote has no such words of the person's to read.
+    const lengthText = scriptSeconds(input.prompt) != null ? (input.promptBy === "socia" ? "" : scriptIntro(input.prompt).toLowerCase()) : p;
+    const secs = lengthText.match(/\b(\d{1,2})\s*(?:-|to)?\s*(?:s|secs?|seconds?)\b/);
     if (secs) {
       const n = Number(secs[1]);
       if (n >= 5 && n <= 90) { out.durationSec = DURATIONS.filter((d) => d > 0).reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)); said.push(`about ${out.durationSec} seconds`); }

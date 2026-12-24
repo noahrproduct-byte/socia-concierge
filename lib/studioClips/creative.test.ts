@@ -198,5 +198,11 @@ describe("a timed script's beat times are not a length for the video", () => {
   it("still reads a length someone wrote in plain words", () => {
     expect(recommend({ prompt: "a 30 second video of the oven" }).creative.durationSec).toBe(30);
   });
+  // Sentinel round 3: a length typed above a script ("Make it 30 seconds.") was no longer read, so the editor was told 38.
+  it("reads a length the person typed above the beats, and none from a script SOCIA wrote", () => {
+    for (const end of [4, 5, 15]) expect(recommend({ prompt: `Make it 30 seconds.\n\n${script(end)}`, promptBy: "person" }).creative.durationSec, `first beat to ${end}s`).toBe(30);
+    expect(recommend({ prompt: `Make it 30 seconds.\n\n${script(5)}` }).creative.durationSec).toBe(30);
+    expect(recommend({ prompt: `A 30-second holiday promo\n\n${script(5)}`, promptBy: "socia" }).creative.durationSec).toBeUndefined();
+  });
 });
 

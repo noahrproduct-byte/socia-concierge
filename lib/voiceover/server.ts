@@ -15,12 +15,13 @@ import { edlDurationSec } from "@/lib/studioClips/edl";
 import { timeline } from "@/lib/studioClips/timeline";
 import { STUDIO_BUCKET, type Edl, type Voiceover, type VoiceLine } from "@/lib/studioClips/types";
 import {
-  alignmentToWords, cleanLine, fitScript, linesToVoice, needsVoiceover, pickDefaultVoice, placeLines,
+  alignmentToWords, approvedLines, cleanLine, fitScript, linesToVoice, needsVoiceover, pickDefaultVoice, placeLines,
   SCRIPT_SCHEMA, speakingEndSec, voicePath, wordBudget, MAX_LINES, type VoiceChoice, type VoiceNeed,
 } from "@/lib/studioClips/voiceover";
 import { listAllVoices, listVoices, speakLine, VoiceError } from "./elevenlabs";
 import { callTimeout } from "@/lib/ai/callTimeout";
 import { afterChange } from "@/lib/motionSpec/run";
+import { followsScript } from "@/lib/assistant/editorBrief";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -64,7 +65,7 @@ export async function writeScript(edl: Edl, acct: AccountContext, ownerId: strin
 ${acct.niche ? `The account's niche: ${acct.niche}.` : ""}
 ${brand ? `Brand facts:\n${brand}` : "No brand facts are set: name no place, product or offer the shots don't show."}
 ${edl.brief?.prompt ? `The person's prompt: ${edl.brief.prompt}` : edl.brief?.expanded ? `The brief SOCIA wrote for this video (the person typed nothing of their own): ${edl.brief.expanded}` : ""}
-${said && approved ? `The owner read and approved this script. Use its words exactly and in order: only split it into lines and time each line to the shots. Change no word. Only if it can't fit, leave out whole sentences from the end, never the first one:\n${said}` : said ? `What the owner wants the voiceover to say (their own words and facts about their business; build the script on these, keep their facts exactly, and add no fact beyond these, the brand facts and the shots):\n${said}` : ""}
+${said && approved ? `The owner read and approved this script. Use its words exactly and in order: only split it into lines and time each line to the shots. Change no word and leave none out, even when a line runs longer than its shot:\n${said}` : said ? `What the owner wants the voiceover to say (their own words and facts about their business; build the script on these, keep their facts exactly, and add no fact beyond these, the brand facts and the shots):\n${said}` : ""}
 ${onScreen.length ? `On-screen text: ${onScreen.join("; ")}` : ""}
 ${edl.endCard ? `The ending card (from ${speakEnd.toFixed(1)}s) shows: ${[edl.endCard.location, edl.endCard.cta, edl.endCard.site].filter(Boolean).join(" / ")}.` : ""}
 The shots, in order on the video's own timeline:
@@ -78,7 +79,8 @@ Write the lines, each with "at" in seconds on the video's timeline.` }],
   const text = block && "text" in block ? block.text : "";
   let raw: unknown = null;
   try { raw = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { raw = null; }
-  const lines = fitScript(raw, speakEnd);
+  // An approved script is read word for word: split and timed, never trimmed (approvedLines).
+  const lines = said && approved ? approvedLines(said, raw, speakEnd) : fitScript(raw, speakEnd);
   if (!lines.length) throw new Error("SOCIA couldn't write a voiceover for this cut just now. Try again.");
   return lines;
 }
@@ -137,6 +139,8 @@ export type MakeArgs = {
   edits?: { id: string; text: string }[];
   /** the person's notes on what the voiceover should say (the editor's Write a voiceover) */
   notes?: string | null;
+  /** the person chose captions for this video: the voice's words go on as captions even on a cut that follows a script */
+  captions?: boolean;
   /** SOCIA adding it on its own: the cut is stamped so it's tried once */
   auto?: boolean;
   why?: string;
@@ -175,7 +179,9 @@ export async function makeVoiceover(client: Supa, args: MakeArgs): Promise<MakeR
   const fresh = (await loadBuildRow(client, ownerId, wsId, buildId))?.edl ?? edl;
   const next: Edl = { ...afterChange(fresh, args.by), voiceover, ...(args.auto ? { voiceAuto: fresh.voiceAuto ?? new Date().toISOString() } : {}) };
   // A first voiceover turns captions on so the words can be read; the person can turn them off.
-  if (!cur && !fresh.captions) next.captions = { source: "transcript" };
+  // Not on a cut that follows a script: its own on-screen lines are the text (lib/assistant/editorBrief.ts).
+  // unless the person chose captions for this video themselves.
+  if (!cur && !fresh.captions && (!followsScript(fresh.brief) || args.captions)) next.captions = { source: "transcript" };
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next, updated_at: new Date().toISOString() }).eq("id", buildId).eq("user_id", ownerId), wsId);
   if (error) throw error;
   return { voiceover, urls: await signVoice(client, voiceover), made: chars > 0, overrunSec: placed.overrunSec, voices };

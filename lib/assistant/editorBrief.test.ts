@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SCRIPT_GUIDE_MARK, editorPrompt, fitScript, isFilmedScript, scriptBeats, scriptCheckLines, scriptChecksFor, scriptGuide, scriptSeconds } from "./editorBrief";
+import { SCRIPT_GUIDE_MARK, editorPrompt, fitScript, followsScript, isFilmedScript, scriptBeats, scriptCheckLines, scriptChecksFor, scriptGuide, scriptIntro, scriptSeconds, scriptSpoken } from "./editorBrief";
 import { PROMPT_MAX } from "@/lib/studioClips/reference";
 
 const body = `1. 0 to 2s
@@ -170,5 +170,61 @@ describe("a timed script's beats", () => {
     expect(scriptChecksFor({ prompt: salvo, guide: "The general guide." })).toEqual([]);
     expect(scriptChecksFor({ prompt: salvo })).toEqual([]);
     expect(scriptChecksFor(null)).toEqual([]);
+  });
+});
+
+// Noah, 2026-12-23: "Voiceover should be a thing as well". A script's own "Say:" lines are the voiceover script
+// the editor offers, for the person to read and approve.
+describe("the words a script says", () => {
+  it("gives each beat's Say line, in order, one beat to a paragraph", () => {
+    const said = scriptSpoken(salvo).split("\n\n");
+    expect(said).toHaveLength(5);
+    expect(said[0]).toBe("If you're in Nashville this Christmas, stop scrolling. We have a gift for you.");
+    expect(said[4]).toBe("Call Salvo's today to place your holiday order, or come give us a try. Merry Christmas from our family to yours.");
+  });
+  it("still has them after the script is fitted to the editor's limit", () => {
+    expect(scriptSpoken(fitScript(salvo, PROMPT_MAX))).toBe(scriptSpoken(salvo));
+  });
+  it("leaves out a beat where nothing is said, and takes quotes off", () => {
+    const body = '1. 0 to 4s\nFilm: the oven.\nOn screen: "Fresh today"\nSay: (none)\n\n2. 4 to 10s\nFilm: the counter.\nOn screen: "Come by"\nSay: "Come by any day this week."';
+    expect(scriptSpoken(body)).toBe("Come by any day this week.");
+  });
+  it("is empty for text that is not a timed script, even when it has a Say line", () => {
+    expect(scriptSpoken("Make a fast video of the oven.\nSay: hello there")).toBe("");
+    expect(scriptSpoken("1. 0 to 4s\nSay: hello there, come in")).toBe("");
+    expect(scriptSpoken(null)).toBe("");
+  });
+  // qa and sentinel, 2026-12-23.
+  it("reads words that start under the heading, quoted lines, and stops at a blank line", () => {
+    const beat2 = "\n\n2. 4 to 10s\nFilm: the counter.\nOn screen: \"Come by\"\nSay: Come by any day.";
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay:\nFresh dough,\nevery single morning.${beat2}`)).toBe("Fresh dough, every single morning.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough." then "Every day."${beat2}`)).toBe("\"Fresh dough.\" then \"Every day.\"\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Salvo's Kitchen" is open tonight.${beat2}`)).toBe("\"Salvo's Kitchen\" is open tonight.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough," says Sal, every single day.${beat2}`)).toBe("\"Fresh dough,\" says Sal, every single day.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough, every day."${beat2}`)).toBe("Fresh dough, every day.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: Come to "Salvo's Kitchen" tonight.${beat2}\n\nHashtags: #pizza #nashville`)).toBe("Come to \"Salvo's Kitchen\" tonight.\n\nCome by any day.");
+  });
+  it("leaves out a direction in brackets", () => {
+    const beat2 = "\n\n2. 4 to 10s\nFilm: the counter.\nSay: Come by any day.";
+    for (const none of ["[no voiceover]", "(music only)", "None.", "nothing"]) expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: ${none}${beat2}`), none).toBe("Come by any day.");
+  });
+  it("never reads the Your lines block as a beat", () => {
+    expect(scriptSpoken(salvo)).not.toContain("Your lines");
+  });
+});
+
+describe("what the person wrote above a script's beats", () => {
+  it("is the text before the first beat, and empty without a script", () => {
+    expect(scriptIntro(`Make it 20 seconds.\n\n${salvo}`)).toContain("Make it 20 seconds.");
+    expect(scriptIntro(`Make it 20 seconds.\n\n${salvo}`)).not.toContain("0 to 4s");
+    expect(scriptIntro("Make it 20 seconds.")).toBe("");
+  });
+});
+
+describe("whether a cut follows a script", () => {
+  it("goes by SOCIA's own mark at the start of the guidance", () => {
+    expect(followsScript({ guide: scriptGuide(salvo) })).toBe(true);
+    expect(followsScript({ guide: "Make it feel warm." })).toBe(false);
+    expect(followsScript(null)).toBe(false);
   });
 });
