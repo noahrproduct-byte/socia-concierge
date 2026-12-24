@@ -40,12 +40,12 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
         const w = who?.(r.index) ?? null;
         const id = `wl-${r.index}`;
         return (
-          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}${w?.mine ? " is-mine" : w?.handed ? " is-handed" : ""}${changedDay && changedDay === r.day && !on ? " changed" : ""}`}>
+          <li key={r.index} className={`wl-item${on ? " on" : ""}${r.status === "skipped" ? " off" : ""}${w?.mine ? " is-mine" : w?.aside ? " is-handed" : ""}${changedDay && changedDay === r.day && !on ? " changed" : ""}`}>
             <button type="button" id={`wl-row-${r.index}`} className="wl-row" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => onToggle(r.index)}>
               <span className="wl-main">
                 <span className="wl-title">{r.title}</span>
                 {w && (
-                  <span className={`wl-who${w.mine ? " is-mine" : w.handed ? " is-handed" : ""}`}>
+                  <span className={`wl-who${w.mine ? " is-mine" : w.aside ? " is-handed" : ""}`}>
                     <UserRound size={13} aria-hidden />
                     <span>{whoText(w)}</span>
                     {w.due && <span className={`wl-due${w.due.late ? " is-late" : ""}`}>{w.due.text}</span>}

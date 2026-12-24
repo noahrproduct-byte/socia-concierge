@@ -78,3 +78,9 @@
 .wl-due { flex-basis: 100%; padding-left: calc(13px + var(--sp-1)); color: var(--ink-2); font-weight: 500; }
 .wl-due.is-late { color: var(--warning-ink); font-weight: 600; }
 .wl-item.is-mine .wl-row { padding-left: var(--sp-3); }
+
+/* Someone else's video, for a teammate (Noah, 2026-12-24): one quiet line, the rest folded. */
+.pf-aside-line { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; color: var(--ink-2); font-size: var(--fs-meta); }
+.pf-aside-line svg { flex: none; margin-top: 2px; }
+.pf-card.is-aside .pf-title { color: var(--ink-2); font-weight: 500; }
+.pf-card.is-aside .pl-track, .pf-card.is-aside .pf-chips { opacity: .7; }
