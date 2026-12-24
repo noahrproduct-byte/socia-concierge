@@ -256,6 +256,29 @@ A third review round needs Noah's word.
 - The should-fix and the nits go with the next branch (`script-voiceover`, stacked on this one), reviewed there.
 - Not done by any review: a real remake in the browser.
 
+## Voiceover from the script (branch `script-voiceover`, stacked on this one; board row EP2)
+
+Noah, 2026-12-23: "I also want to implement the voiceovers as well. Voiceover should be a thing as well."
+SOCIA already had a voiceover (Add a voiceover in the editor: a voice, a script the person approves, audio made
+with the video). What was missing for a script from Ask SOCIA: its own "Say:" lines never reached that option.
+
+- [x] `scriptSpoken` (lib/assistant/editorBrief.ts): each beat's Say line, in order, from SOCIA's fixed script
+  format only. Add a voiceover now starts on those words as the person's own script, to read, edit and approve.
+  Nothing is written, counted or voiced until they approve (Noah's 2026-11-12 rule stands: a voiceover is an
+  option, never automatic).
+- [x] An approved script is read word for word (`approvedLines`, lib/studioClips/voiceover.ts): the model only
+  splits and times it; a changed, dropped or added word falls back to the script's own paragraphs. Before, a line
+  longer than its shot was cut back to a comma (the Salvo's third line would have lost "all made fresh here in
+  Hermitage").
+- [x] A cut that follows a script does not turn voice captions on by itself: the script's on-screen lines are the
+  text. The result note says so and where to turn them on.
+- [x] The voiceover step's length reads the script's seconds, not a beat's.
+- [x] Round 3 should-fix: a length typed above the beats is read again (`scriptIntro`); none is read from a script
+  SOCIA wrote. Text panel nits 2, 3 and 5 fixed; nit 4 (blank preview until saved) left: the note under the line
+  says so and the save moves it to Caption.
+- [ ] Review: sentinel and qa.
+- [ ] A real remake of the Salvo's script with the voiceover on (needs Noah signed in on the local server).
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.
