@@ -359,9 +359,10 @@ export function renderTextLayer(a: RenderArgs): Promise<RenderedText> {
     if (!ctx) throw new Error("no canvas");
     const measure: Measure = (text, font) => { ctx.font = font; return ctx.measureText(text).width; };
     const layout = layoutTextLayer({ preset, text: a.text, slot: a.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
-    // A line never vanishes: words too long for a designed look (the Hook Pair's one-line lead) are drawn as a
-    // plain Caption in the same place, on one run of words.
-    if (!layout.fits && layout.reason === "too_long" && preset.lead) {
+    // A line never vanishes: words that do not fit their look (a designed line too long for its lead and key, a
+    // stored Step Label or Label that fitted the wider column centred text had before 2026-12-23, a tall block on
+    // a short frame) are drawn as a plain Caption in the same place, on one run of words.
+    if (!layout.fits && layout.reason === "too_long" && preset.id !== "caption_bar") {
       const plain = presetInStyle(TEXT_PRESETS.caption_bar, a.font, a.textBox, a.accent);
       await ensureTextFonts(presetFonts(plain));
       const again = layoutTextLayer({ preset: plain, text: a.text.replace(/\s*\n\s*/g, " "), slot: a.slot ?? preset.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
