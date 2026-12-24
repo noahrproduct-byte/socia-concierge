@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LIMITS, acceptVersions, addVersions, buildVersion, canMakeVersions, cannotVersion, freeDays, cleanZone, keepVersions, testForComposer, testLines, meantLength, mergeVersions, openDays, usableDays, openingShots, overlap, readVersions, refuseVersions, roomFor, versionsTask, versionsToWrite, wrongWay, type VersionSource } from "./planVersions";
 import { sanitizePlanItems, type PlanItem } from "./planItems";
-import type { ExperimentDimension } from "./strategy";
+import { applyEdits, type ExperimentDimension, type GrowthStrategy } from "./strategy";
 
 const source: VersionSource = {
   title: "Why your espresso is sour", hook: "Is your espresso sour?", concept: "The grind decides how long water stays in the coffee, and that decides the taste.",
@@ -103,6 +103,9 @@ describe("creative versions of one post", () => {
     expect([overlap("Is your espresso sour?", "Your espresso is sour"), overlap("Is your espresso sour?", "I throw one away")]).toEqual([1, 0]);
     const e = { id: "e1abc", hypothesis: "h", test: "t", measure: "m", dimension: "hook" as const, versions: [{ ...B, key: "a" as const }, B] };
     expect([canMakeVersions(e), canMakeVersions({ ...e, status: "done" }), canMakeVersions({ ...e, versions: undefined }), canMakeVersions({ ...e, dimension: undefined })]).toEqual([true, false, false, false]);
+    // One added by hand in the strategy form can, once the person says what differs.
+    const typed = applyEdits({ experiments: [] } as unknown as GrowthStrategy, { experiments: [{ hypothesis: "h", test: "t", measure: "m", dimension: "hook", versions: [{ key: "a", label: "Question first", does: "" }, { key: "b", label: "Bite first", does: "" }] }] }, new Date("2026-12-23T12:00:00Z")).experiments[0];
+    expect(canMakeVersions(typed)).toBe(true);
   });
 
   const CLIP = "11111111-1111-1111-1111-111111111111";
