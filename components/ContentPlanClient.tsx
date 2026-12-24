@@ -1132,7 +1132,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
       {/* The page shows the week and the next step only (Noah, 2026-12-23): filming sessions, the plan's reasoning and the
           export sit under More about this plan; someone who can't change the plan gets one line instead of the summary. */}
       {data.weeklyPlan?.length > 0 && !locked && (
-        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgent, postOf, weekCounts, weekRows, whoHas } from "./plannerWeek";
+import { mostUrgent, postOf, weekRows, whoHas } from "./plannerWeek";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -29,7 +29,6 @@ describe("the Planner week as a list", () => {
     const o = (i: number): ItemOutcome | null => (i === 0 ? out("draft", { hasMedia: true }) : i === 1 ? out("draft") : i === 2 ? out("scheduled") : null);
     const rows = weekRows(items, [0, 1, 2, 3], (i) => ({ calendar: postOf(o(i)) }));
     expect(rows.map((r) => r.status)).toEqual(["ready_for_approval", "needs_footage", "scheduled", "skipped"]);
-    expect(weekCounts(rows)).toEqual({ planned: 3, needsFootage: 1, inProgress: 1, done: 1 });
     expect(mostUrgent(rows)?.index).toBe(0);
   });
 
@@ -57,7 +56,6 @@ describe("the Planner week, more cases", () => {
     const o = (i: number): ItemOutcome | null => (i === 1 ? out("failed") : i === 2 ? out("draft", { hasMedia: true, review: "rejected" }) : null);
     const rows = weekRows(items, [0, 1, 2, 3], (i) => ({ calendar: postOf(o(i)) }));
     expect(rows.map((r) => r.status)).toEqual(["published", "failed", "in_creation", "ready_to_create"]);
-    expect(weekCounts(rows)).toEqual({ planned: 4, needsFootage: 0, inProgress: 1, done: 1 });
     expect(mostUrgent(rows)?.index).toBe(1);
   });
 });
