@@ -163,7 +163,7 @@ export function scriptIntro(body: string | null | undefined): string {
  */
 export function scriptSpoken(body: string | null | undefined): string {
   if (!scriptBeats(body).length) return "";
-  const out: string[] = [];
+  const said: string[] = [];
   let inBeat = false, inSay = false;
   for (const raw of (body ?? "").replace(/\r/g, "").split("\n")) {
     const line = raw.trim();
@@ -171,16 +171,23 @@ export function scriptSpoken(body: string | null | undefined): string {
     if (/^(Caption|Sound|Your lines|Filming notes|Editing):/i.test(line)) { inBeat = false; inSay = false; continue; }
     if (!inBeat) continue;
     const m = BEAT_LINE.exec(line);
-    if (m) {
-      inSay = /^say$/i.test(m[1]);
-      const said = m[2].trim().replace(/^["\u201c]+|["\u201d]+$/g, "").trim();
-      if (inSay && said && !/^\(?(none|nothing|no voiceover|no voice|silent|silence)\)?\.?$/i.test(said)) out.push(said);
-      else if (inSay) inSay = false;
-      continue;
-    }
-    if (inSay && line && out.length) out[out.length - 1] += ` ${line}`;
+    if (m) { inSay = /^say$/i.test(m[1]); if (inSay) said.push(m[2].trim()); continue; }
+    // A Say line can wrap, or start on the line under its heading. A blank line ends it.
+    if (!line) { inSay = false; continue; }
+    if (inSay) said[said.length - 1] = `${said[said.length - 1]} ${line}`.trim();
   }
-  return out.join("\n\n");
+  return said.map(spokenWords).filter(Boolean).join("\n\n");
+}
+
+/** The words of one Say entry: its quoted lines joined when it is written as quotes ("A" then "B"), no direction in brackets, nothing for "none". */
+function spokenWords(entry: string): string {
+  const text = entry.replace(/\s+/g, " ").trim();
+  if (!text || /^(none|nothing)\.?$/i.test(text) || /^[[(][^\])]*[\])]\.?$/.test(text)) return "";
+  if (/^["\u201c]/.test(text)) {
+    const quoted = [...text.matchAll(/["\u201c]([^"\u201c\u201d]{1,600})["\u201d]/g)].map((q) => q[1].trim()).filter(Boolean);
+    if (quoted.length) return quoted.join(" ");
+  }
+  return text;
 }
 
 /**

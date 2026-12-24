@@ -194,6 +194,17 @@ describe("the words a script says", () => {
     expect(scriptSpoken("1. 0 to 4s\nSay: hello there, come in")).toBe("");
     expect(scriptSpoken(null)).toBe("");
   });
+  // qa and sentinel, 2026-12-23.
+  it("reads words that start under the heading, quoted lines, and stops at a blank line", () => {
+    const beat2 = "\n\n2. 4 to 10s\nFilm: the counter.\nOn screen: \"Come by\"\nSay: Come by any day.";
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay:\nFresh dough,\nevery single morning.${beat2}`)).toBe("Fresh dough, every single morning.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough." then "Every day."${beat2}`)).toBe("Fresh dough. Every day.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: Come to "Salvo's Kitchen" tonight.${beat2}\n\nHashtags: #pizza #nashville`)).toBe("Come to \"Salvo's Kitchen\" tonight.\n\nCome by any day.");
+  });
+  it("leaves out a direction in brackets", () => {
+    const beat2 = "\n\n2. 4 to 10s\nFilm: the counter.\nSay: Come by any day.";
+    for (const none of ["[no voiceover]", "(music only)", "None.", "nothing"]) expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: ${none}${beat2}`), none).toBe("Come by any day.");
+  });
   it("never reads the Your lines block as a beat", () => {
     expect(scriptSpoken(salvo)).not.toContain("Your lines");
   });

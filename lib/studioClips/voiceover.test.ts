@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  alignmentToWords, approvedLines, cleanLine, fitScript, linesToVoice, mergeVoiceover, needsVoiceover, ownsVoicePath, pickDefaultVoice,
+  alignmentToWords, approvedLines, cleanLine, fitScript, wholeParagraphs, LINE_MAX, linesToVoice, mergeVoiceover, needsVoiceover, ownsVoicePath, pickDefaultVoice,
   placeLines, sanitizeVoiceover, speakingEndSec, trimToWords, voiceKey, voicePath, voiceSpans, wordBudget, LINE_GAP, MAX_LINES, UNDER_VOICEOVER, VOICE_WPS,
 } from "./voiceover";
 import { duckLevel, DUCK } from "./musicDuck";
@@ -226,5 +226,88 @@ describe("an approved script", () => {
     expect(placed.lines.map((l) => l.text)).toEqual(said);
     for (let i = 1; i < placed.lines.length; i++) expect(placed.lines[i].at).toBeGreaterThanOrEqual(placed.lines[i - 1].at);
     expect(placed.overrunSec).toBeGreaterThanOrEqual(0);
+  });
+
+  // qa and sentinel, 2026-12-23: the sentence split lost everything before a full stop with no space after it.
+  it("never loses a word around a figure, a web address, an abbreviation or a quote", () => {
+    const tightly = (t: string) => t.replace(/['"\u2018\u2019\u201c\u201d\s]/g, "");
+    for (const one of [
+      "Slices are $4.99 today. Come see us.",
+      "Our pie is only $9.99 today. Come by.",
+      "We open at 11 a.m. every day. Come in.",
+      "Visit Salvo's at 4.30 p.m. today! Bring a friend.",
+      "Order at salvos.com tonight. See you.",
+      "Order at sociaos.com now. See you soon.",
+      "Our 2.0 menu is here.",
+      "Wait...for it. Fresh pie.",
+      'He said "hi." Then we ate.',
+      "'Tis the season. Come eat.",
+      "Is it 50% off? Yes! Today only.",
+      "No full stop at the end",
+    ]) {
+      for (const raw of [null, { lines: [] }, { lines: [{ at: 0, text: "Something else entirely." }] }]) {
+        const lines = approvedLines(one, raw, 12);
+        expect(tightly(all(lines)), one).toBe(tightly(one));
+        expect(lines[0].at).toBe(0);
+      }
+    }
+    expect(approvedLines("Slices are $4.99 today. Come see us.", null, 12).map((l) => l.text)).toEqual(["Slices are $4.99 today.", "Come see us."]);
+  });
+
+  it("does not take a model answer that changes a price, a percentage or a figure", () => {
+    for (const [script, changed] of [
+      ["Get it for $15 today. Come by.", "Get it for 15 today. Come by."],
+      ["It is 50% off this week. Come by.", "It is 50 off this week. Come by."],
+      ["Open until 9 tonight. Come by.", "Open until 10 tonight. Come by."],
+      ["Fresh pasta daily. Come by.", "fresh pasta daily. Come by."],
+    ] as const) {
+      const lines = approvedLines(script, { lines: [{ at: 0, text: changed }] }, 12);
+      expect(all(lines), script).toBe(script);
+    }
+    // Only spacing and the style of quote marks may differ.
+    expect(approvedLines("Salvo's is open. Come by.", { lines: [{ at: 0, text: "Salvo\u2019s is open." }, { at: 3, text: "Come by." }] }, 12).map((l) => l.at)).toEqual([0, 3]);
+  });
+
+  it("keeps a long line whole by splitting it, so a later save cannot shorten it", () => {
+    const long = Array.from({ length: 9 }, (_, i) => `This is a fairly long sentence number ${i + 1} about the pizza we make here.`).join(" ");
+    expect(long.length).toBeGreaterThan(LINE_MAX);
+    for (const raw of [null, { lines: [{ at: 0, text: long }] }]) {
+      const lines = approvedLines(long, raw, 40);
+      expect(lines.length).toBeGreaterThan(1);
+      expect(lines.length).toBeLessThanOrEqual(MAX_LINES);
+      for (const l of lines) expect(l.text.length).toBeLessThanOrEqual(LINE_MAX);
+      expect(all(lines)).toBe(long);
+      const saved = sanitizeVoiceover({ on: true, voiceId: "voice1234", voiceName: "Voice", volume: 1, lines }, () => true)!;
+      expect(all(saved.lines)).toBe(long);
+    }
+  });
+
+  it("many short lines join their neighbours, never past the longest a line can be", () => {
+    const parts = Array.from({ length: 20 }, (_, i) => `Short line ${i + 1} here.`);
+    const lines = approvedLines(parts.join("\n\n"), null, 60);
+    expect(lines).toHaveLength(MAX_LINES);
+    expect(all(lines)).toBe(parts.join(" "));
+    for (const l of lines) expect(l.text.length).toBeLessThanOrEqual(LINE_MAX);
+  });
+});
+
+describe("the script's words that fit a voiceover", () => {
+  it("keeps whole paragraphs and says how many were left out", () => {
+    const paras = Array.from({ length: 6 }, (_, i) => `Paragraph ${i + 1}: ${"word ".repeat(30).trim()}.`);
+    const text = paras.join("\n\n");
+    const fit = wholeParagraphs(text, 800);
+    expect(fit.text.length).toBeLessThanOrEqual(800);
+    expect(fit.left).toBeGreaterThan(0);
+    expect(fit.text).toBe(paras.slice(0, paras.length - fit.left).join("\n\n"));
+    expect(wholeParagraphs("Short. Lines.", 800)).toEqual({ text: "Short. Lines.", left: 0 });
+    expect(wholeParagraphs("", 800)).toEqual({ text: "", left: 0 });
+  });
+  it("takes the whole sentences of a first paragraph that is too long alone, never part of a word", () => {
+    const one = Array.from({ length: 30 }, (_, i) => `Sentence ${i + 1} is about the oven and the dough.`).join(" ");
+    const fit = wholeParagraphs(one, 800);
+    expect(fit.left).toBe(1);
+    expect(fit.text.length).toBeLessThanOrEqual(800);
+    expect(fit.text.endsWith("dough.")).toBe(true);
+    expect(one.startsWith(fit.text)).toBe(true);
   });
 });

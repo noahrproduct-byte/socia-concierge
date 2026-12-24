@@ -8,6 +8,7 @@
 // captions on/off, undo/redo. The video is rendered HERE
 // in the browser (WebCodecs) and saved as a DRAFT post — nothing is scheduled
 // or published without the person doing it in Create Post.
+import { followsScript } from "@/lib/assistant/editorBrief";
 import { artNeedingConfirmation, hasFlags, settleMarks, withoutFlags } from "@/lib/studioClips/sceneArt";
 import { drawsFlags } from "@/lib/studioClips/flagDraw";
 import { exportBitrate } from "@/lib/studioClips/exportQuality";
@@ -405,7 +406,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         // The server saved it, and turned captions on so the words can be read. That is SOCIA's change, not the
         // person's: nothing in this unsaved edit is sent as changed by hand (lib/editingDna/feedbackStore.ts).
         sociaWork();
-        setEdl((e) => (e ? { ...e, voiceover: j.voiceover, voiceAuto: stamp, captions: e.captions ?? { source: "transcript" } } : e));
+        // (Not on a cut that follows a script: its own on-screen lines are the text, lib/voiceover/server.ts.)
+        setEdl((e) => (e ? { ...e, voiceover: j.voiceover, voiceAuto: stamp, ...(e.captions || followsScript(e.brief) ? {} : { captions: { source: "transcript" as const } }) } : e));
         setAutoVoice({ state: "added", note: null });
         return;
       }
@@ -1889,7 +1891,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 adding={autoVoice?.state === "adding"}
                 autoNote={autoVoice?.note ?? null}
                 // The server already saved these: the cut takes them without becoming "unsaved".
-                onVoiceover={(vo) => { if (vo) sociaWork(); /* adding one switches captions on: SOCIA's change, not the person's */ setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; }); }}
+                onVoiceover={(vo) => { if (vo) sociaWork(); /* adding one switches captions on: SOCIA's change, not the person's */ setEdl((e) => { if (!e) return e; if (vo) return { ...e, voiceover: vo, captions: e.captions ?? (e.voiceover || followsScript(e.brief) ? e.captions : { source: "transcript" }) }; const { voiceover: _drop, ...rest } = e; void _drop; return rest; }); }}
                 onUrls={(urls) => setVoiceUrls((u) => ({ ...u, ...urls }))}
                 onLevel={(volume) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, volume } } : e)); setDirty(true); }}
                 onSwitch={(on) => { setEdl((e) => (e?.voiceover ? { ...e, voiceover: { ...e.voiceover, on } } : e)); setDirty(true); }}

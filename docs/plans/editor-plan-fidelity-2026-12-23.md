@@ -277,6 +277,25 @@ with the video). What was missing for a script from Ask SOCIA: its own "Say:" li
   SOCIA wrote. Text panel nits 2, 3 and 5 fixed; nit 4 (blank preview until saved) left: the note under the line
   says so and the save moves it to Caption.
 - [ ] Review: sentinel and qa.
+  - Round 1 at 5880e66e: sentinel FAIL, qa FAIL (first fail each). Blockers: (1) remounting Add a voiceover put the
+    script's lines back under an approval given to other words; (2) the fallback sentence split lost words before
+    a full stop with no space after it ("$4.99", "salvos.com", "a.m."). Should-fix: a model answer that drops a
+    "$" or "%" was accepted; captions the person chose were switched off on a script cut; the editor's own Add a
+    voiceover still turned captions on for a script cut; a long script can lose a Say line before the voiceover
+    sees it; Say lines over 800 characters were cut mid-word; a line over 400 characters was shortened on a later
+    save; scriptSpoken edge cases (words under the heading, quoted lines, a trailing paragraph, directions in
+    brackets); the model prompt still allowed leaving sentences out.
+  - Fixes written (uncommitted until type check and tests pass): an approval is bound to the exact words
+    (QuickEdit `voiceApprovedWords`) and Add a voiceover reopens on the words the video already holds; `sentences`
+    splits only at a sentence end followed by a space and the split is checked to lose nothing; `tight` compares
+    everything but spaces, quote marks and apostrophes; `boundLines` splits lines over LINE_MAX (400) and joins
+    the shortest neighbours past MAX_LINES; `wholeParagraphs` keeps whole paragraphs under 800 with a notice;
+    the note says when fewer beats have words than the script has beats; captions go on when the person chose
+    them (`captions: true` to the voiceover route); ClipBuilder checks `followsScript`; prompt sentence updated.
+  - Left with a reason: sentinel finding 4 (a script's own title that names seconds, once the person edits the
+    text, is read as their length): a script whose title says 30 seconds and whose beats run to 38 contradicts
+    itself, and the words above the beats are the only place a person can type a length.
+  - Next: type check, lint, targeted tests, commit, round 2 (a second fail means Blocked for Noah).
 - [ ] A real remake of the Salvo's script with the voiceover on (needs Noah signed in on the local server).
 
 ## Risks

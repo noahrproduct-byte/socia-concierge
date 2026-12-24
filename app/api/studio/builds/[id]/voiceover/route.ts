@@ -30,7 +30,7 @@ export const maxDuration = 180;
 //   PATCH { on?, volume? } -> switch it on or off, set its level (nothing counted)
 //   DELETE                 -> take it out of the cut
 
-type Body = { by?: unknown; auto?: unknown; rewrite?: unknown; voiceId?: unknown; edits?: unknown; notes?: unknown };
+type Body = { by?: unknown; auto?: unknown; rewrite?: unknown; voiceId?: unknown; edits?: unknown; notes?: unknown; captions?: unknown };
 
 function voiceErr(e: VoiceError) {
   return NextResponse.json({ error: e.message, kind: e.kind, notConfigured: e.kind === "not_configured" }, { status: e.kind === "busy" ? 429 : e.kind === "not_configured" ? 503 : e.kind === "rejected" ? 400 : 502 });
@@ -81,7 +81,7 @@ export const POST = withSteps("voiceover", async (req: Request, { params }: { pa
       const out = await makeVoiceover(ctx.client, {
         ownerId: ctx.ownerId, wsId, buildId: id, acct, auto, why,
         voiceId: typeof body.voiceId === "string" ? body.voiceId.slice(0, 64) : null,
-        rewrite: body.rewrite === true, edits, by: auto ? "socia" : body.by,
+        rewrite: body.rewrite === true, edits, by: auto ? "socia" : body.by, captions: body.captions === true,
         notes: typeof body.notes === "string" ? body.notes.replace(/\u2014/g, ",").trim().slice(0, VOICE_NOTES_MAX) || null : null,
       });
       noteStep("Voiced the script", { made: out.made, voiceover: out.voiceover, overrunSec: out.overrunSec });

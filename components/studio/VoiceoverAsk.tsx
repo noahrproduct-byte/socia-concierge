@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, Pause, PenLine, Play } from "lucide-react";
 import { VOICE_NOTES_MAX } from "@/lib/studioClips/types";
-import { secondsFromPrompt, VOICE_WPS, type VoiceChoice } from "@/lib/studioClips/voiceover";
+import { secondsFromPrompt, wholeParagraphs, VOICE_WPS, type VoiceChoice } from "@/lib/studioClips/voiceover";
 import { actionCredits } from "@/lib/credits/config";
 
 type Improved = { facts: { fact: string; from: string }[]; questions: string[]; readSite: string | null };
@@ -47,7 +47,9 @@ function VoiceCard({ v, on, playing, disabled, onPick, onPlay }: { v: VoiceChoic
   );
 }
 
-export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approved, onApproved, onPending, prompt, disabled, mustApprove = false, scriptLines = "" }: {
+export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approved, onApproved, onPending, prompt, disabled, mustApprove = false, scriptLines = "", scriptBeatCount = 0 }: {
+  /** how many beats that script has: fewer paragraphs than beats means some beats have no words here */
+  scriptBeatCount?: number;
   /** the words the script in the prompt box has someone say (lib/assistant/editorBrief.ts scriptSpoken): the script starts as these, for the person to read, edit and approve */
   scriptLines?: string;
   /** the video waits for an approved script (the Video editor's one screen): no "leave it and SOCIA writes it later" */
@@ -69,10 +71,17 @@ export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approve
 
   // A script with words to say starts on those words, as the person's own script: nothing is written, nothing is
   // counted, and nothing is read aloud until they approve it.
-  const fromScript = scriptLines.trim().slice(0, VOICE_NOTES_MAX);
-  const [own, setOwn] = useState(Boolean(fromScript));
-  const [theme, setTheme] = useState(fromScript ? "" : notes);
-  const [script, setScript] = useState(fromScript);
+  // Only the whole paragraphs that fit a voiceover: never cut in the middle of a word.
+  const [fitted] = useState(() => wholeParagraphs(scriptLines, VOICE_NOTES_MAX));
+  const fromScript = fitted.text;
+  // Words this video already holds (an approved script, or one being edited) come back as they were when this opens
+  // again: they are never replaced by the script's lines, so an approval always belongs to the words on screen.
+  const held = notes.trim();
+  const asScript = held ? approved || Boolean(fromScript) : Boolean(fromScript);
+  const [own, setOwn] = useState(asScript);
+  const [theme, setTheme] = useState(asScript ? "" : notes);
+  const [script, setScript] = useState(asScript ? (held ? notes : fromScript) : "");
+  const says = fromScript ? fromScript.split(/\n\s*\n/).length : 0;
   const [busy, setBusy] = useState<Change | "write" | null>(null);
   const [improved, setImproved] = useState<Improved | null>(null);
   const [answers, setAnswers] = useState("");
@@ -189,7 +198,12 @@ export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approve
           <textarea value={script} rows={6} maxLength={VOICE_NOTES_MAX} disabled={disabled || Boolean(busy)}
             placeholder={own ? "The exact words the voice will read." : undefined}
             onChange={(e) => { setScript(e.target.value); if (approved) onApproved(false); }} />
-          {own && fromScript && script.trim() === fromScript && <small className="cbp-muted">These are the words your script says, one beat to a paragraph. Edit anything, then approve.</small>}
+          {own && fromScript && script.trim() === fromScript && (
+            <small className="cbp-muted">
+              {scriptBeatCount > says ? `These are the words to say in ${says} of your script's ${scriptBeatCount} beats; the others have none here. Add any that are missing, then approve.` : "These are the words your script says, one beat to a paragraph. Edit anything, then approve."}
+              {fitted.left > 0 ? ` A voiceover holds ${VOICE_NOTES_MAX} characters, so the last ${fitted.left === 1 ? "part of your script is" : `${fitted.left} parts of your script are`} left out. Shorten the words above to fit more in.` : ""}
+            </small>
+          )}
           {script.trim() && (
             <small className={`cvo-time${long ? " is-long" : ""}`}>
               About {sec} seconds to say{long ? `, longer than the ${seconds}-second video: cut a line or two so it isn't rushed` : ` for a ${seconds}-second video`}.
