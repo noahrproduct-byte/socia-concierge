@@ -85,15 +85,26 @@ export function wrapParagraph(text: string, maxWidth: number, font: string, meas
 }
 
 /**
- * Wrapped into as few lines as the greedy wrap needs, but evened out, the way CSS text-wrap: balance does: of
- * every way to set the words on that many lines inside the width, the one whose lines are closest in length
- * (least sum of squared widths). No line of one hanging word (Noah, 2026-11-25: "one creamy bite at a / time"),
+ * Wrapped into as few lines as the greedy wrap needs, but evened out, the way CSS text-wrap: balance does. On three
+ * lines or more: of every way to set the words on that many lines inside the width, the one whose lines are closest
+ * in length (least sum of squared widths). No line of one hanging word (Noah, 2026-11-25: "one creamy bite at a / time"),
  * on two lines or on three ("this Christmas, stop / scrolling." read as a mistake, 2026-12-23). A paragraph with
  * a word broken at characters stays as it was.
  */
 export function wrapBalanced(text: string, maxWidth: number, font: string, measure: Measure): WrappedLine[] {
   const greedy = wrapParagraph(text, maxWidth, font, measure);
   if (greedy.length < 2 || greedy.some((l) => l.broke)) return greedy;
+  if (greedy.length === 2) {
+    // Two lines are set exactly as they always were: the narrowest width that still takes two lines.
+    let lo = Math.max(...text.split(" ").filter(Boolean).map((w) => measure(w, font)));
+    let hi = maxWidth, best = greedy;
+    for (let i = 0; i < 12 && hi - lo > 1; i++) {
+      const mid = (lo + hi) / 2;
+      const tryLines = wrapParagraph(text, mid, font, measure);
+      if (tryLines.length === greedy.length && !tryLines.some((l) => l.broke)) { best = tryLines; hi = mid; } else lo = mid;
+    }
+    return best;
+  }
   const words = text.split(" ").filter(Boolean);
   const n = words.length, k = greedy.length;
   // spans[i]: every line that can start at word i, as [end (exclusive), width].
@@ -229,6 +240,19 @@ export function layoutTextLayer({ preset, text, slot, width, height, measure, zo
 }
 
 /** A person-readable reason a line doesn't fit its preset. */
+/**
+ * The plain Caption a line is drawn as when its words do not fit its look, on one run of words: first as the Caption
+ * is, then (words too wide even for that: a line of capitals at its full length) smaller and on as many lines as it
+ * takes, up to eight. `plain` is the Caption in the cut's own style. Pure.
+ */
+export function fallbackLayout(plain: TextPreset, args: Omit<Parameters<typeof layoutTextLayer>[0], "preset">): { preset: TextPreset; layout: TextLayout } {
+  const text = args.text.replace(/\s*\n\s*/g, " ");
+  const first = layoutTextLayer({ ...args, text, preset: plain });
+  if (first.fits || first.reason !== "too_long") return { preset: plain, layout: first };
+  const roomy: TextPreset = { ...plain, maxLines: 8, size: { min: Math.min(32, plain.size.min), max: plain.size.min } };
+  return { preset: roomy, layout: layoutTextLayer({ ...args, text, preset: roomy }) };
+}
+
 export function fitMessage(preset: TextPreset, layout: TextLayout): string | null {
   if (layout.fits || layout.reason === "empty") return null;
   // A look with a lead holds two parts of different sizes, so one character count would mislead.
@@ -361,13 +385,14 @@ export function renderTextLayer(a: RenderArgs): Promise<RenderedText> {
     const layout = layoutTextLayer({ preset, text: a.text, slot: a.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
     // A line never vanishes: words that do not fit their look (a designed line too long for its lead and key, a
     // stored Step Label or Label that fitted the wider column centred text had before 2026-12-23, a tall block on
-    // a short frame) are drawn as a plain Caption in the same place, on one run of words.
-    if (!layout.fits && layout.reason === "too_long" && preset.id !== "caption_bar") {
+    // a short frame, a Caption of capitals at its full length) are drawn as a plain Caption in the same place
+    // (fallbackLayout).
+    if (!layout.fits && layout.reason === "too_long") {
       const plain = presetInStyle(TEXT_PRESETS.caption_bar, a.font, a.textBox, a.accent);
       await ensureTextFonts(presetFonts(plain));
-      const again = layoutTextLayer({ preset: plain, text: a.text.replace(/\s*\n\s*/g, " "), slot: a.slot ?? preset.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
-      drawTextLayer(ctx, plain, again);
-      return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, layout: again };
+      const again = fallbackLayout(plain, { text: a.text, slot: a.slot ?? preset.slot, width: canvas.width, height: canvas.height, measure, zone: a.zone });
+      drawTextLayer(ctx, again.preset, again.layout);
+      return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, layout: again.layout };
     }
     drawTextLayer(ctx, preset, layout);
     return { url: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height, layout };

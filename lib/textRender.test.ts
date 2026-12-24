@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ASPECTS } from "./studioClips/types";
-import { fitMessage, isRtl, layoutTextLayer, normalizeText, wrapBalanced, wrapParagraph, type Measure } from "./textRender";
+import { fallbackLayout, fitMessage, isRtl, layoutTextLayer, normalizeText, wrapBalanced, wrapParagraph, type Measure } from "./textRender";
 import { designedLine, PAIR_KEY_MAX, PAIR_LEAD_LONG_MAX, TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
 import { CAPCUT_FONTS } from "./studioClips/style";
 
@@ -470,3 +470,57 @@ describe("three balanced lines (2026-12-23)", () => {
     expect(lines.map((l) => l.text).join(" ")).toBe("If you're in Nashville this Christmas, stop scrolling.");
   });
 });
+
+describe("a line never vanishes (qa round 1, 2026-12-23)", () => {
+  // Capitals in a heavy face: every letter 0.95 of the size wide.
+  const wide: Measure = (text, font) => Array.from(text).length * Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 16) * 0.95;
+  const FRAMES = [[1080, 1920], [720, 1280], [1080, 1080], [1920, 1080]] as const;
+  it("draws a look's full length of capitals as a Caption on more lines, inside the zone, every letter kept", () => {
+    for (const [w, h] of FRAMES) {
+      for (const id of ["hook_title", "caption_bar", "subtitle", "step_label", "callout_box"] as const) {
+        for (const text of ["W".repeat(TEXT_PRESETS[id].maxChars), "WWWW ".repeat(20).slice(0, TEXT_PRESETS[id].maxChars).trim()]) {
+          const own = layoutTextLayer({ preset: TEXT_PRESETS[id], text, width: w, height: h, measure: wide });
+          if (own.fits) continue;
+          const { layout } = fallbackLayout(TEXT_PRESETS.caption_bar, { text, slot: TEXT_PRESETS[id].slot, width: w, height: h, measure: wide });
+          expect(layout.fits, `${id} ${w}x${h} ${text.length}: ${layout.reason}`).toBe(true);
+          expect(inside(layout.box, safeZoneFor(w, h)), `${id} ${w}x${h}`).toBe(true);
+          expect(layout.lines.map((l) => l.text).join("").replace(/ /g, ""), `${id} ${w}x${h}`).toBe(text.replace(/ /g, ""));
+        }
+      }
+    }
+  });
+  it("uses the Caption as it is when the words fit it, and puts a designed line's two parts on one run", () => {
+    const { preset, layout } = fallbackLayout(TEXT_PRESETS.caption_bar, { text: "Fresh out of\nthe oven", width: 1080, height: 1920, measure });
+    expect(preset).toBe(TEXT_PRESETS.caption_bar);
+    expect(layout.fits).toBe(true);
+    expect(layout.lines.map((l) => l.text).join(" ")).toBe("Fresh out of the oven");
+  });
+});
+
+describe("two balanced lines are set exactly as before (qa round 1, 2026-12-23)", () => {
+  // The rule as it was before three-line balancing (git 7081fc47).
+  const old = (text: string, maxWidth: number, font: string) => {
+    const greedy = wrapParagraph(text, maxWidth, font, measure);
+    if (greedy.length < 2 || greedy.some((l) => l.broke)) return greedy;
+    let lo = Math.max(...text.split(" ").filter(Boolean).map((w) => measure(w, font)));
+    let hi = maxWidth, best = greedy;
+    for (let i = 0; i < 12 && hi - lo > 1; i++) {
+      const mid = (lo + hi) / 2;
+      const tryLines = wrapParagraph(text, mid, font, measure);
+      if (tryLines.length === greedy.length && !tryLines.some((l) => l.broke)) { best = tryLines; hi = mid; } else lo = mid;
+    }
+    return best;
+  };
+  it("on every two-line case of many strings and widths", () => {
+    const texts = ["gift for you and your whole family tod", "Open every day from 7am, downtown", "one creamy bite at a time", "Wait for the cheese pull", "the cleanest fade in town", "Call today to place your holiday order", "we start the dough at 5am every single morning", "a b c d e f g h i j k l m n o p"];
+    let two = 0;
+    for (const text of texts) for (const px of [34, 40, 50, 56, 72]) for (let width = 300; width <= 1100; width += 47) {
+      const font = `800 ${px}px Montserrat`;
+      if (wrapParagraph(text, width, font, measure).length !== 2) continue;
+      two++;
+      expect(wrapBalanced(text, width, font, measure).map((l) => l.text), `${text} @${px} in ${width}`).toEqual(old(text, width, font).map((l) => l.text));
+    }
+    expect(two).toBeGreaterThan(40);
+  });
+});
+
