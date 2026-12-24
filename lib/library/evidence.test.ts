@@ -124,7 +124,7 @@ describe("the scan's saved state", () => {
     expect(sealed).not.toBeNull();
     const opened = openState(b, sealed, now, 3_600_000);
     expect(opened.ok).toBe(true);
-    if (opened.ok) expect(opened.state.watched.R1.evidence).toEqual(w.evidence);
+    if (opened.ok) expect((opened.state.watched.R1 as { evidence?: unknown }).evidence).toEqual(w.evidence);
     // A forged source the schema doesn't know is refused whole.
     expect(sealState(b, { ...state, watched: { R1: { ...w, evidence: { ...w.evidence, watchedWhole: true } as never } } })).toBeNull();
   });
