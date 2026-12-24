@@ -1,4 +1,4 @@
-// Where one planned post is, in the six words a business owner reads on Today and in Upcoming (Noah, 2026-12-20,
+// Where one planned post is, in the words a business owner reads on Today and in Upcoming (Noah, 2026-12-20,
 // docs/plans/today-content-2026-12-20.md): Needs footage, Ready to create, In creation, Ready for approval, Scheduled,
 // Published (plus Skipped, Didn't go out and Not out yet). And the one line that says what to do next.
 //
@@ -108,7 +108,7 @@ export const isPhotoPost = (format: string | null | undefined): boolean => /caro
 /** The furthest along of the Calendar entry and the editor's saved post: published beats scheduled beats a draft. */
 function furthest(a: StatusPost | null | undefined, b: StatusPost | null | undefined): StatusPost | null {
   const rank = (p: StatusPost | null | undefined) =>
-    !p ? -1 : p.state === "published" ? 5 : LIVE.includes(p.state) ? 4 : p.state === "failed" ? 3 : p.hasMedia ? 2 : 1;
+    !p ? -1 : p.state === "published" || p.mediaId ? 5 : LIVE.includes(p.state) ? 4 : p.state === "failed" ? 3 : p.hasMedia ? 2 : 1;
   return rank(b) > rank(a) ? b ?? null : a ?? null;
 }
 

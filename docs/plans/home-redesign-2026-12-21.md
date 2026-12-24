@@ -112,5 +112,5 @@ Fixes in 04ef2b21 (local, not pushed). tsc 0, eslint clean, 258 related tests (1
 - [x] A post stuck in publishing showed "Going out now" and counted as scheduled: now "Not out yet" (c3348bef).
 - [x] A post already on Instagram was named as the next to go out; clear-day noun; key entry for Going out now; greeting says ready for approval.
 - [x] Targeted sentinel re-check of c3348bef: pass.
-- [x] Follow-up: a plan post whose own Calendar entry is stuck in publishing read Scheduled: now "Not out yet" (status stuck, one six-hour limit in lib/contentStatus.ts), links to the Calendar; a post with an Instagram id reads posted (branch home-followups).
+- [x] Follow-up: a plan post whose own Calendar entry is stuck in publishing read Scheduled: now "Not out yet" (status stuck, one six-hour limit in lib/contentStatus.ts), links to the Calendar; a post with an Instagram id reads Published (branch home-followups).
 - [x] Follow-up: the owner's line now says "Your video is ready for approval.", as the chip and key do; "Ready for review" stays the team feature's name (branch home-followups).
