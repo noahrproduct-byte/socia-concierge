@@ -16,6 +16,18 @@ import type { StoredInsight } from "./insight";
 /** One finding the plan writer was shown: the id it cited it by, and the stored finding. */
 export type FindingRef = { ref: string; id: string; fingerprint: string };
 
+/** The experiment a stored finding is about and its verdict: the experiment's own finding, or the lesson it became once it ended (lib/growthEngine/lessons.ts). Null for any other finding. */
+export function experimentOf(fingerprint: string): { id: string; verdict: string } | null {
+  const [kind, id, verdict] = fingerprint.split(":");
+  return (kind === "experiment" || kind === "lesson") && id && verdict ? { id, verdict } : null;
+}
+
+/** Whether two findings give the same answer of the same experiment. */
+export function sameResult(a: string, b: string): boolean {
+  const x = experimentOf(a), y = experimentOf(b);
+  return Boolean(x && y && x.id === y.id && x.verdict === y.verdict);
+}
+
 /** The most findings the plan writer is shown. */
 export const FINDINGS_MAX = 6;
 /** Of those, the most from the account's own results (experiments, Overview); niche formats fill the rest, up to five as before. */
@@ -88,18 +100,22 @@ export type FindingUse = { index: number; id: string | null; title: string; day:
 /**
  * The plan's posts that cite this stored finding in their observed evidence, in plan order. The finding is
  * matched by its stored id, or by its fingerprint when no entry has that id (a finding SOCIA found again as a
- * new row). A post the person turned down isn't one it is used for. [] for a plan without `findingsUsed`. Pure.
+ * new row, or an experiment's result that is a lesson now). A result a post can build on is also used by the posts
+ * SOCIA kept as built on that experiment (`builtOn`, lib/planGenerate.ts). A post the person turned down isn't one
+ * it is used for. Pure.
  */
 export function postsUsingFinding(plan: Pick<Deliverable, "findingsUsed" | "weeklyPlan"> | null | undefined, finding: Pick<StoredInsight, "id" | "fingerprint">): FindingUse[] {
   const used = Array.isArray(plan?.findingsUsed) ? plan.findingsUsed : [];
-  if (!used.length) return [];
   const byId = used.filter((f) => f.id === finding.id);
-  const refs = new Set((byId.length ? byId : used.filter((f) => f.fingerprint === finding.fingerprint)).map((f) => f.ref));
-  if (!refs.size) return [];
+  const same = byId.length ? byId : used.filter((f) => f.fingerprint === finding.fingerprint);
+  const refs = new Set((same.length ? same : used.filter((f) => sameResult(f.fingerprint, finding.fingerprint))).map((f) => f.ref));
+  const exp = experimentOf(finding.fingerprint), lead = exp && (exp.verdict === "supported" || exp.verdict === "ahead") ? exp.id : null;
+  if (!refs.size && !lead) return [];
   return (plan?.weeklyPlan ?? []).flatMap((p, index) => {
     if (p.decision?.status === "rejected") return [];
     const lines = p.evidenceSplit?.observed ?? [];
-    if (!lines.some((l) => typeof l === "string" && citedFindings(l).some((r) => refs.has(r)))) return [];
+    const built = lead != null && Array.isArray(p.builtOn) && p.builtOn.includes(lead);
+    if (!built && !lines.some((l) => typeof l === "string" && citedFindings(l).some((r) => refs.has(r)))) return [];
     return [{ index, id: p.id ?? null, title: (p.title || p.hook || p.concept || "").trim(), day: p.day }];
   });
 }

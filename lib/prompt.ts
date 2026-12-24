@@ -188,7 +188,7 @@ export function buildUserPrompt(input: GenerateInput, brand?: BrandDetail | null
   if (evidence?.lessonsBlock) {
     parts.push(`\n# What finished experiments taught`);
     parts.push(evidence.lessonsBlock);
-    parts.push(`These are leads from small tests, not proof: follow each line's next step. Build on what was supported or ahead, don't repeat what wasn't supported, and don't rely on a line marked "Worth testing again". Never plan a post as a test of one of these (only the strategy's experiments are measured) and never call one proven.`);
+    parts.push(`These are leads from small tests, not proof: follow each line's next step. Build on what was supported or ahead, don't repeat what wasn't supported, and don't rely on a line marked "Worth testing again". When a post builds on one, put its id in brackets in front of that line in evidenceSplit's observed, like any other evidence. Never plan a post as a test of one of these (only the strategy's experiments are measured) and never call one proven.`);
   }
 
   if (evidence?.decisionsBlock) {
