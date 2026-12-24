@@ -36,6 +36,7 @@ import StudioEmpty from "./StudioEmpty";
 import QuickEdit from "./QuickEdit";
 import { measureHeads } from "@/lib/studioClips/measureHeads";
 import NicheReels from "./NicheReels";
+import NicheScanCard from "@/components/NicheScanCard";
 
 type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean; designs: boolean };
 
@@ -62,6 +63,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const params = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
   const input = useRef<HTMLInputElement>(null);
+  const oppReq = useRef(0);
 
   const [meta, setMeta] = useState<Meta | null>(null);
   const [migration, setMigration] = useState<string | null>(null);
@@ -367,12 +369,23 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   const openOpportunity = useCallback(async (o: Opportunity) => {
     if (!project) return;
+    // Each request has a number; leaving the idea or the project moves it on, so a late answer is dropped instead of
+    // landing on another idea or another project.
+    const req = ++oppReq.current;
+    const live = () => oppReq.current === req;
     setOpenOpp(o); setBuild(null); setBuildError(null);
-    const get = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`);
-    if (get.ok) { setBuild(await get.json()); return; }
-    await measurePeople(project);
-    const post = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`, { method: "POST" });
+    // A dropped connection reads as an error with Try again, never a card that waits forever.
+    const offline = "SOCIA couldn't reach the server. Check your connection and try again.";
+    const get = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`).catch(() => null);
+    if (!live()) return;
+    if (get?.ok) { const b = await get.json().catch(() => null); if (!live()) return; if (b) { setBuild(b); return; } }
+    await measurePeople(project).catch(() => null);
+    if (!live()) return;
+    const post = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`, { method: "POST" }).catch(() => null);
+    if (!live()) return;
+    if (!post) { setBuildError(offline); return; }
     const j = await post.json().catch(() => null);
+    if (!live()) return;
     if (!post.ok) { setBuildError(j?.error ?? "SOCIA couldn't build that idea just now. Try again."); return; }
     setBuild(j);
     setProject((p) => (p && !p.builds.includes(o.idx) ? { ...p, builds: [...p.builds, o.idx] } : p));
@@ -384,7 +397,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     setBuilding(true);
     void openOpportunity(o);
   }, [openOpportunity]);
-  const leaveOpportunity = useCallback(() => { setOpenOpp(null); setBuild(null); setBuildError(null); setBuilding(false); }, []);
+  const leaveOpportunity = useCallback(() => { oppReq.current++; setOpenOpp(null); setBuild(null); setBuildError(null); setBuilding(false); }, []);
 
   const openManual = useCallback(async () => {
     if (!project) return;
@@ -523,7 +536,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const limits = meta?.limits;
 
   const backToStart = () => {
-    setProject(null); setLocals([]); setOpenOpp(null); setBuilding(false); setAdding(false); setCustom(null); setManual(null);
+    oppReq.current++;
+    setProject(null); setLocals([]); setOpenOpp(null); setBuild(null); setBuildError(null); setBuilding(false); setMore(null); setAdding(false); setCustom(null); setManual(null);
     setRunning(false); setSession((n) => n + 1); setStartPrompt(null); setStartReference(null); setStartStyle(null); setStartTheirs(false); setStartGuide(null); setStartPlan(null);
     router.replace(`/studio?mode=${modeParam}`, { scroll: false });
     void loadMeta();
@@ -565,7 +579,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
       {/* What goes viral in the niche, as the Reels' own covers (components/studio/NicheReels.tsx). The cuts still follow
           the written playbook (lib/nicheScan); it is no longer printed here. The Video editor has its own row of
           Reels to make the video like (components/studio/Inspiration.tsx). */}
-      {!audio && !editing && view !== "builder" && view !== "custom" && view !== "manual" && <NicheReels />}
+      {!audio && !editing && view !== "builder" && view !== "custom" && view !== "manual" && <><NicheScanCard statusOnly /><NicheReels /></>}
 
       {migration && (
         <div className="ov-card st-error cb-notice"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Build from Clips isn&apos;t set up in the database yet</b><p>{migration}</p></div></div>
@@ -691,7 +705,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
       {!editing && view === "yield" && project?.yield && (
         <>
-          <YieldView y={project.yield} clips={project.clips} builds={project.builds} onMake={makeOpportunity} canMake={meta ? meta.autoBuild : null} onAddMore={() => setAdding(true)} stale={stale} outcomes={learn?.outcomes} />
+          <YieldView y={project.yield} clips={project.clips} onMake={makeOpportunity} canMake={meta ? meta.autoBuild : null} onAddMore={() => setAdding(true)} stale={stale} outcomes={learn?.outcomes} />
           {/* The other ways to make videos from these clips, one click away instead of three panels open at once. */}
           <div className="sd-other" role="group" aria-label="Other ways to make videos from these clips">
             <span>Or</span>
@@ -710,7 +724,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
         buildError ? (
           <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t get &ldquo;{openOpp.title}&rdquo; ready</b><p>{buildError}</p><div className="st-row-actions"><button type="button" className="ov-btn ghost small" onClick={() => void openOpportunity(openOpp)}><RefreshCw size={12} /> Try again</button><button type="button" className="ov-btn ghost small" onClick={leaveOpportunity}>Back to the ideas</button></div></div></div>
         ) : (
-          <div className="ov-card sd-making" role="status"><Loader2 size={18} className="spin" aria-hidden /><div><b>Getting &ldquo;{openOpp.title}&rdquo; ready</b><small>SOCIA is planning the cut from your clips. It opens in the editor next.</small></div></div>
+          <div className="ov-card sd-making" role="status"><Loader2 size={18} className="spin" aria-hidden /><div><b>Getting &ldquo;{openOpp.title}&rdquo; ready</b><small>SOCIA is planning the cut from your clips. It opens in the editor next.</small></div><button type="button" className="ov-btn ghost small" onClick={leaveOpportunity}>Cancel</button></div>
         )
       )}
 

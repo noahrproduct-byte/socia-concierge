@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Play } from "lucide-react";
 import type { ViralPick, ViralReel } from "@/lib/viralPick";
+import { day } from "@/lib/nicheScan/cardLines";
 
 const PLATFORM: Record<string, string> = { instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", facebook: "Facebook" };
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}K` : String(n));
@@ -56,7 +57,7 @@ export default function NicheReels() {
           );
         })}
       </ul>
-      <p className="sd-trend-src">Each account&apos;s own numbers, as of SOCIA&apos;s last read. &ldquo;Their usual&rdquo; is that account&apos;s median.</p>
+      <p className="sd-trend-src">Each account&apos;s own numbers{d.readAt ? `, read ${day(d.readAt)}` : ", as of SOCIA's last read"}. &ldquo;Their usual&rdquo; is that account&apos;s median.</p>
     </section>
   );
 }

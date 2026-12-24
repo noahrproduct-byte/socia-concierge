@@ -148,10 +148,9 @@ function coverOf(o: Opportunity, byId: Map<string, StudioClip>): string | null {
  * action, Make this video, which has SOCIA's editor cut it and opens it there. SOCIA's own notes on the batch and
  * the ideas that didn't make it sit behind one disclosure.
  */
-export function YieldView({ y, clips, builds, onMake, canMake, onAddMore, stale, outcomes }: {
+export function YieldView({ y, clips, onMake, canMake, onAddMore, stale, outcomes }: {
   y: YieldResult;
   clips: StudioClip[];
-  builds: number[];
   onMake: (o: Opportunity) => void;
   /** null = plan unknown yet; false = making videos isn't on this plan */
   canMake: boolean | null;
@@ -186,14 +185,14 @@ export function YieldView({ y, clips, builds, onMake, canMake, onAddMore, stale,
                 </span>
                 <span className="sd-idea-body">
                   <b>{o.title}</b>
-                  <small>{o.evidence.clips} clip{o.evidence.clips === 1 ? "" : "s"}, {o.evidence.usableSec} sec</small>
+                  <small>{o.evidence.clips} clip{o.evidence.clips === 1 ? "" : "s"}, {o.evidence.usableSec} sec usable</small>
                   {oc && <ResultChip o={oc} />}
                 </span>
                 {canMake === false ? (
                   <Link className="ov-btn ghost small sd-idea-act" href="/pricing">Make this video: from Starter</Link>
                 ) : (
                   <button type="button" className="ov-btn primary small sd-idea-act" disabled={canMake == null} onClick={() => onMake(o)}>
-                    <Clapperboard size={13} /> {builds.includes(o.idx) ? "Open the video" : "Make this video"}
+                    <Clapperboard size={13} /> Make this video
                   </button>
                 )}
               </Reveal>
@@ -201,7 +200,7 @@ export function YieldView({ y, clips, builds, onMake, canMake, onAddMore, stale,
           })}
         </ul>
       )}
-      {n > 0 && canMake !== false && <p className="sd-yield-note">SOCIA cuts the video from these clips and opens it in the editor to finish. Each new video counts one AI-made video on your plan.</p>}
+      {n > 0 && canMake !== false && <p className="sd-yield-note">SOCIA cuts the video from these clips and opens it in the editor to finish. Each video counts one AI-made video on your plan, once, the first time it opens.</p>}
 
       {(y.summary || y.rejected.length > 0) && (
         <details className="sd-yield-more">
