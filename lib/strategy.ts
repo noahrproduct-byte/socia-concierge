@@ -17,6 +17,8 @@ export type ExperimentStatus = "running" | "done" | "stopped";
 export const EXPERIMENT_DIMENSIONS = ["hook", "topic", "format", "length", "story"] as const;
 export type ExperimentDimension = (typeof EXPERIMENT_DIMENSIONS)[number];
 export const DIMENSION_LABEL: Record<ExperimentDimension, string> = { hook: "Hooks", topic: "Topics", format: "Video formats", length: "Video length", story: "Storytelling" };
+/** The same, as what is different between a test's two versions. */
+export const DIFFERENCE_LABEL: Record<ExperimentDimension, string> = { hook: "The opening", topic: "The topic", format: "The video format", length: "The length", story: "The order the story is told in" };
 /** What a test compares: two or three versions that differ in the one thing it varies. Without them, its posts are compared with the account's usual. */
 export const VERSION_KEYS = ["a", "b", "c"] as const;
 export type VersionKey = (typeof VERSION_KEYS)[number];
@@ -214,6 +216,10 @@ export function cleanVersions(v: unknown): ExperimentVersion[] {
 }
 /** A new experiment with one version named, or the same name twice, has nothing to compare: worth saying before it's saved without them. */
 export const halfNamed = (v: unknown): boolean => Array.isArray(v) && v.some((x) => plainWords(String(x?.label ?? ""))) && !cleanVersions(v).length;
+/** Two versions but not what differs between them: SOCIA can't write the second version of a post without knowing (canMakeVersions). */
+export const differenceMissing = (e: Pick<StrategyExperiment, "versions" | "dimension">): boolean => !isDimension(e.dimension) && cleanVersions(e.versions).length > 0;
+/** A new experiment whose version names were cleared again keeps no choice of what differed between them. */
+export const withoutLeftover = (e: StrategyExperiment): StrategyExperiment => (e.id || cleanVersions(e.versions).length ? e : { ...e, dimension: undefined });
 function versionFields(e: Record<string, unknown>): Pick<StrategyExperiment, "versions" | "same"> {
   const versions = cleanVersions(e.versions), same = clip(e.same, 200);
   return versions.length ? { versions, ...(same ? { same } : {}) } : {};
