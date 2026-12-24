@@ -56,7 +56,7 @@ export default function TeamLab() {
       </section>
       <section aria-label="Planner, a member's view">
         <h2 className="tw-sub">Planner, a member on the owner&apos;s plan</h2>
-        <p className="tw-locked" role="note"><Lock size={14} aria-hidden /><span>The owner or an admin made this plan, so only they can change it. Add your footage to the videos and shots given to you.</span></p>
+        <p className="tw-locked" role="note"><Lock size={14} aria-hidden /><span>Only the owner or an admin can change this plan. Film what was given to you.</span></p>
         <PlanTaskRow planId="plan" item={item} state={memberState} reload={noop} />
       </section>
       <section aria-label="Home, a member's tasks">

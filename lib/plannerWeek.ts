@@ -1,5 +1,5 @@
 // The Planner's week as a list (docs/plans/planner-redesign.md phase 1): one row per planned post, in the same status
-// words as Home (lib/contentStatus.ts), and four counts for the top of the week. The facts come from the same server
+// words as Home (lib/contentStatus.ts). The facts come from the same server
 // read as Home (lib/todayContent.ts statusFactsFor, through GET /api/plans/[id]/outcomes). Pure.
 import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusFacts, type StatusPost, type StatusResult } from "./contentStatus";
 import type { PlanItem } from "./planItems";
@@ -16,8 +16,6 @@ export type WeekRow = {
   shots: string | null;
   result: StatusResult;
 };
-
-export type WeekCounts = { planned: number; needsFootage: number; inProgress: number; done: number };
 
 /** The Calendar post as lib/contentStatus.ts reads it, from the Planner's outcome read: only where the shared facts
  *  are missing (a plan not saved yet has no Calendar posts at all). */
@@ -45,17 +43,6 @@ export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number
       result,
     };
   });
-}
-
-export function weekCounts(rows: WeekRow[]): WeekCounts {
-  const live = rows.filter((r) => r.status !== "skipped");
-  return {
-    planned: live.length,
-    needsFootage: live.filter((r) => r.status === "needs_footage").length,
-    // Being made or waiting for approval: not a post nobody has started, and not one that didn't go out.
-    inProgress: live.filter((r) => r.status === "in_creation" || r.status === "ready_for_approval").length,
-    done: live.filter((r) => r.status === "scheduled" || r.status === "published").length,
-  };
 }
 
 /** Most urgent first: a post that didn't go out, then one not out yet (stuck in publishing), then waiting for approval, then needing footage, in week order. */

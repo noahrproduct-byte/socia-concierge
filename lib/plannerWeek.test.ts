@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgent, postOf, weekCounts, weekRows, whoHas } from "./plannerWeek";
+import { mostUrgent, postOf, weekRows, whoHas } from "./plannerWeek";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -29,17 +29,15 @@ describe("the Planner week as a list", () => {
     const o = (i: number): ItemOutcome | null => (i === 0 ? out("draft", { hasMedia: true }) : i === 1 ? out("draft") : i === 2 ? out("scheduled") : null);
     const rows = weekRows(items, [0, 1, 2, 3], (i) => ({ calendar: postOf(o(i)) }));
     expect(rows.map((r) => r.status)).toEqual(["ready_for_approval", "needs_footage", "scheduled", "skipped"]);
-    expect(weekCounts(rows)).toEqual({ planned: 3, needsFootage: 1, inProgress: 1, done: 1 });
     expect(mostUrgent(rows)?.index).toBe(0);
   });
 
-  it("a post stuck in publishing reads Not out yet: counted as planned only, and second most urgent", () => {
+  it("a post stuck in publishing reads Not out yet, and comes second in urgency", () => {
     const items = [item("Monday"), item("Tuesday"), item("Wednesday")];
     const o = (i: number): ItemOutcome | null =>
       i === 0 ? out("draft", { hasMedia: true }) : i === 1 ? out("publishing", { hasMedia: true, scheduledAt: "2026-12-21T09:00:00Z" }) : out("failed", { hasMedia: true });
     const rows = weekRows(items, [0, 1, 2], (i) => ({ calendar: postOf(o(i)) }), new Date("2026-12-22T14:00:00Z"));
     expect(rows.map((r) => [r.status, r.label])).toEqual([["ready_for_approval", "Ready for approval"], ["stuck", "Not out yet"], ["failed", "Didn't go out"]]);
-    expect(weekCounts(rows)).toEqual({ planned: 3, needsFootage: 0, inProgress: 1, done: 0 });
     expect(mostUrgent(rows.slice(0, 2))?.index).toBe(1);
     // Without a clock it reads as before.
     expect(weekRows(items, [1], (i) => ({ calendar: postOf(o(i)) }))[0].status).toBe("scheduled");
@@ -69,7 +67,6 @@ describe("the Planner week, more cases", () => {
     const o = (i: number): ItemOutcome | null => (i === 1 ? out("failed") : i === 2 ? out("draft", { hasMedia: true, review: "rejected" }) : null);
     const rows = weekRows(items, [0, 1, 2, 3], (i) => ({ calendar: postOf(o(i)) }));
     expect(rows.map((r) => r.status)).toEqual(["published", "failed", "in_creation", "ready_to_create"]);
-    expect(weekCounts(rows)).toEqual({ planned: 4, needsFootage: 0, inProgress: 1, done: 1 });
     expect(mostUrgent(rows)?.index).toBe(1);
   });
 });

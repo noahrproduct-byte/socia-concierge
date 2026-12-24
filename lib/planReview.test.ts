@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { kindOf, kindsLine, managerLine, reviewPlan } from "./planReview";
+import { kindOf, managerLine, reviewPlan } from "./planReview";
 import type { PlanItem } from "./planItems";
 import type { ItemState } from "./planOutcomes";
 
@@ -14,7 +14,6 @@ describe("plan at a glance", () => {
     expect(kindOf({ format: "Carousel" })).toBe("other");
     const r = reviewPlan([item("Monday"), item("Tuesday", { animated: true }), item("Wednesday", { format: "Carousel" }), item("Thursday")], none, yes);
     expect(r.kinds).toEqual({ filmed: 2, animated: 1, other: 1 });
-    expect(kindsLine(r)).toBe("2 filmed videos, 1 animated video, 1 other post");
   });
 
   it("a fresh plan is ready for one approval, and says nothing about checks", () => {

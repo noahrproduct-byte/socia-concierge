@@ -42,7 +42,7 @@ export function dueReading(p: Pick<TestPostRead, "platform" | "publishedAt" | "v
 }
 
 /** The exact brand: the default brand's rows have no workspace. */
-const exactBrand = (q: Supa, wsId: string | null): Supa => (wsId ? q.eq("workspace_id", wsId) : q.is("workspace_id", null));
+export const exactBrand = (q: Supa, wsId: string | null): Supa => (wsId ? q.eq("workspace_id", wsId) : q.is("workspace_id", null));
 
 /** Each post's kept number from a week after it went out, by platform and id. Empty until the SQL has run; any other failed read throws. */
 export async function weekNumbers(client: Supa, ownerId: string, externalIds: string[]): Promise<Map<string, number>> {
@@ -90,6 +90,12 @@ export async function pastQuestions(client: Supa, ownerId: string, wsId: string 
 /** What is kept of an answer: the verdict and how much is behind it, no platform numbers. */
 export const resultOf = (r: ExperimentRow["result"]) => (r.verdict === "too_early" ? null : { verdict: r.verdict, measured: r.measured, ahead: r.versions?.ahead ?? null, posts: r.versions ? Object.fromEntries(r.versions.results.map((v) => [v.key, v.measured])) : null });
 
+/** A fresh copy of the same verdict keeps what its regular posts showed since (lib/growthEngine/since.ts). */
+const withSince = (fresh: ReturnType<typeof resultOf> | undefined, had: unknown) => {
+  const old = had as LessonRow["result"] | undefined;
+  return fresh && old?.since && old.verdict === fresh.verdict && old.ahead === fresh.ahead ? { ...fresh, since: old.since } : fresh;
+};
+
 /**
  * Keep the strategy's experiments and today's reading of their posts. An experiment the strategy no longer has is
  * closed, never deleted. Returns false when there was nowhere to write (no service role, or the SQL hasn't run).
@@ -109,7 +115,7 @@ export async function recordExperiments(ctx: Pick<Ctx, "ownerId" | "workspace">,
       objective: strategy.primary_objective, hypothesis: e.hypothesis, variable: e.dimension ?? null, stays_same: e.same ?? null, versions: e.versions ?? [],
       status, platform: row?.result.versions?.platform ?? row?.result.tests.find((t) => t.multiplier != null)?.platform ?? had?.platform ?? null,
       // A result or platform that can't be read today doesn't erase the one kept.
-      result: (row && resultOf(row.result)) ?? had?.result ?? null,
+      result: withSince(row && resultOf(row.result), had?.result) ?? had?.result ?? null,
       started_at: e.started_at ?? null, closed_at: status === "running" ? null : had?.closed_at ?? at, updated_at: at,
     };
     const w = had

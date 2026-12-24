@@ -38,7 +38,7 @@ describe("what finished experiments taught (stage 6)", () => {
   });
 
   it("marks a lesson worth testing again once it is old, or when it faded", () => {
-    expect(lessonsFrom([row({ closed_at: ago(RECHECK_AFTER_DAYS + 1) })], new Set(), NOW)[0].recheck).toBe(true);
+    expect(lessonsFrom([row({ closed_at: ago(RECHECK_AFTER_DAYS + 1) })], new Set(), NOW)[0].recheck).toBe("old");
     expect(lessonsFrom([row({ closed_at: ago(RECHECK_AFTER_DAYS - 1) })], new Set(), NOW)[0].recheck).toBe(false);
     const faded = lessonsFrom([row({ result: { verdict: "faded", measured: 6, ahead: null, posts: null } })], new Set(), NOW);
     expect(lessonsEvidence(faded)).toContain("Worth testing again: it stopped holding.");
@@ -58,8 +58,8 @@ describe("what finished experiments taught (stage 6)", () => {
     expect(lessonAction({ verdict: "not_supported", recheck: false })).toBe("Leave it out of your plans, or start it again as a new experiment in your strategy with one thing changed.");
     expect(lessonAction({ verdict: "mixed", recheck: false })).not.toMatch(/^Use/);
     expect(lessonAction({ verdict: "level", recheck: false })).toBe("Use whichever version is easier to make.");
-    expect(lessonAction({ verdict: "supported", recheck: true })).toContain("new experiment in your strategy");
-    expect(lessonAction({ verdict: "faded", recheck: true })).toMatch(/^Leave it out of the next plan/);
+    expect(lessonAction({ verdict: "supported", recheck: "old" })).toContain("new experiment in your strategy");
+    expect(lessonAction({ verdict: "faded", recheck: "faded" })).toMatch(/^Leave it out of the next plan/);
     const notSupported = lessonInsights(lessonsFrom([row({ result: { verdict: "not_supported", measured: 3, ahead: null, posts: null } })], new Set(), NOW), NOW)[0];
     expect(notSupported.recommendation!.action).not.toMatch(/^Use/);
     expect(lessonsEvidence(lessonsFrom([row({ closed_at: ago(200) })], new Set(), NOW))).not.toMatch(/plan (one|a) test post/i);
@@ -77,10 +77,13 @@ describe("lessons for Autopilot's discovery", () => {
   it("gives the newest few in one line, says they aren't proof, and nothing when there are none or the read failed", () => {
     const rows = Array.from({ length: AUTOPILOT_LESSONS + 2 }, (_, i) => row({ experiment_id: `e${i}aaa`, hypothesis: `Idea ${i}.`, closed_at: ago(i + 1) }));
     const line = lessonsForAutopilot(lessonsFrom(rows, new Set(), NOW))!;
-    expect(line).toMatch(/^Finished experiments on this account \(leads from small tests, not proof; never propose a video as a test of one\): /);
+    expect(line).toMatch(/^Finished experiments on this account \(leads from small tests, not proof; .*take no name, place or fact from them; never propose a video in order to test one of them\): /);
+    // Discovery writes no plan and no strategy: the customer's next steps would mean nothing to it.
+    expect(line).toContain("Lean towards it where the footage suits it.");
+    expect(line).not.toMatch(/your strategy|your regular posts|next plan/);
     expect(line).toContain("Idea 0");
     expect(line).not.toContain(`Idea ${AUTOPILOT_LESSONS}`);
-    expect(lessonsForAutopilot(lessonsFrom([row({ closed_at: ago(200) })], new Set(), NOW))).toContain("(may no longer hold: it ended over");
+    expect(lessonsForAutopilot(lessonsFrom([row({ closed_at: ago(200) })], new Set(), NOW))).toContain("It may no longer hold: it ended over");
     expect(lessonsForAutopilot([])).toBeNull();
     expect(lessonsForAutopilot(null)).toBeNull();
   });
