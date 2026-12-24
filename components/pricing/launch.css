@@ -75,3 +75,48 @@
   color: var(--hm-iron);
 }
 .ln-terms li { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+
+/* ---- the offer badge in the homepage hero (LaunchBadge) ------------------- */
+.ln-hero { display: grid; justify-items: center; gap: 8px; margin: 4px 0; width: 100%; }
+.ln-badge {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(14px, 2.4vw, 24px);
+  padding: 14px clamp(24px, 4vw, 44px);
+  color: #fff;
+  transition: transform 160ms ease;
+}
+/* the slanted cobalt slab behind the words */
+.ln-badge::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--hm-r-card);
+  background: #0c3f9f;
+  box-shadow: 0 0 0 3px #fff, 0 14px 30px rgba(12, 63, 159, 0.32);
+  transform: skewX(-10deg);
+}
+.ln-badge:hover { transform: translateY(-2px); }
+.ln-badge:hover::before { background: #1049b8; }
+.ln-badge-icon { position: relative; display: grid; place-items: center; flex: none; padding-right: clamp(14px, 2.4vw, 24px); border-right: 2px solid rgba(255, 255, 255, 0.45); }
+.ln-badge-icon svg { width: clamp(36px, 5vw, 50px); height: clamp(36px, 5vw, 50px); stroke-width: 1.6; }
+.ln-badge-icon b { position: absolute; left: calc(50% - clamp(7px, 1.2vw, 12px)); top: 50%; transform: translate(-50%, -38%); font-size: var(--hm-fs-lg); font-weight: 700; color: #fff; }
+.ln-badge-text { display: grid; justify-items: center; font-family: var(--hm-head); font-style: italic; text-transform: uppercase; line-height: 1; }
+.ln-badge-text strong { font-size: clamp(30px, 4.6vw, 50px); font-weight: 700; letter-spacing: -0.02em; color: #fff; white-space: nowrap; }
+.ln-badge-text span { margin-top: 6px; font-size: clamp(12px, 1.6vw, 17px); font-weight: 600; letter-spacing: 0.22em; white-space: nowrap; }
+.ln-burst { position: absolute; top: -26px; right: -28px; width: 38px; height: 38px; fill: none; stroke: #2458e6; stroke-width: 3.5; stroke-linecap: round; }
+.ln-hero-note { margin: 0; font-size: var(--hm-fs-sm); color: var(--hm-ash); text-align: center; }
+@media (max-width: 520px) {
+  .ln-badge { padding: 12px 18px; gap: 12px; }
+  .ln-badge-icon { padding-right: 12px; }
+  .ln-burst { right: -14px; }
+  .ln-badge-text span { letter-spacing: 0.14em; }
+}
+@media (prefers-reduced-motion: reduce) { .ln-badge { transition: none; } .ln-badge:hover { transform: none; } }
+
+/* The hero's screens hang from its bottom edge, so while the badge is there the hero is that much taller. */
+.hm-cine:has(.ln-hero) { min-height: clamp(1010px, 94svh + 160px, 1070px); }
+@media (max-width: 520px) { .hm-cine:has(.ln-hero) { min-height: 1000px; } }

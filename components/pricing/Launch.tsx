@@ -5,6 +5,8 @@
 // a term, stated once. Everything reads the clock in the browser, so a page
 // rendered before the end drops the offer the moment it ends.
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Tag } from "lucide-react";
 import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_ENDS_AT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, launchFullPrice, launchOn, launchSaving, usdText } from "@/lib/launch";
 import type { PlanId } from "@/lib/plans";
 import "./launch.css";
@@ -53,6 +55,27 @@ export function LaunchKeep({ plan, className }: { plan: PlanId; className?: stri
     <span className={["ln-keep", className].filter(Boolean).join(" ")}>
       {usdText(launchSaving(plan))} off every month you stay on this plan.
     </span>
+  );
+}
+
+/** The offer as a badge in the homepage's first screen; a press goes to the plans. Gone the moment the offer ends. */
+export function LaunchBadge() {
+  const now = useEndClock();
+  if (!launchOn(now)) return null;
+  return (
+    <div className="ln-hero">
+      <Link href="#pricing" className="ln-badge">
+        <svg className="ln-burst" aria-hidden viewBox="0 0 40 40">
+          <path d="M6 24 9 7M17 28 31 12M24 36l13-7" />
+        </svg>
+        <span className="ln-badge-icon" aria-hidden><Tag /><b>%</b></span>
+        <span className="ln-badge-text">
+          <strong>Get {LAUNCH_PERCENT_OFF}% off</strong>
+          <span>on every paid plan</span>
+        </span>
+      </Link>
+      <p className="ln-hero-note">Join by {LAUNCH_END_TEXT} and keep that price while you stay subscribed.</p>
+    </div>
   );
 }
 

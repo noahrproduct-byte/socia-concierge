@@ -17,7 +17,7 @@ import IntroGate from "@/components/intro/IntroGate";
 import { AskDemo, Engine, Orbit, Problem, Results, Steps } from "./HomeStory";
 import Transform from "./Transform";
 import Evidence from "./Evidence";
-import { LaunchKeep, LaunchOffer, LaunchWas } from "@/components/pricing/Launch";
+import { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas } from "@/components/pricing/Launch";
 import "./home.css";
 import { START_HREF, START_LABEL } from "@/lib/signups";
 
@@ -143,6 +143,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
               SOCIA connects your social accounts, analyzes your content and audience, identifies opportunities, and helps
               you decide what to create next.
             </p>
+            <LaunchBadge />
             <div className="hm-hero-cta">
               <Link href={startHref} className="hm-btn hm-btn--primary hm-btn--lg">
                 {startLabel} <ArrowRight aria-hidden />
