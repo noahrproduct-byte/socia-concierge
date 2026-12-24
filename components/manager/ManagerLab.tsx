@@ -4,7 +4,7 @@
 // are answered here in the browser by the same code the server runs: what is saved at once and what waits for
 // approval (lib/manager/converse.ts readChanges), saving and undoing (lib/manager/changes.ts), and the Planner's
 // step engine (lib/planSteps.ts). Only the model's words are scripted, and no AI or database is called.
-// ?as=member shows a Member, who can't change the brand; ?new=1 a brand with nothing saved or connected yet.
+// ?as=member shows a Member, who can't change the brand; ?new=1 a brand with nothing saved or connected yet; ?lessons=unread a failed read of what finished tests taught.
 import { useRef } from "react";
 import ManagerWorkspace from "./ManagerWorkspace";
 import { commit, makeChange, undo, type BrandState, type ChangeField } from "@/lib/manager/changes";
@@ -12,6 +12,7 @@ import { countsFrom, knowsFrom, likeTextFor, performanceFrom, refOf, sinceFrom, 
 import { noticeFor, readChanges, shapeAnswer, type ChangeCard, type ModelReply } from "@/lib/manager/converse";
 import { followerChange, growthState, type PostNumbers } from "@/lib/growthEngine/state";
 import { testsView } from "@/lib/growthEngine/tests";
+import { lessonsFrom, type LessonRow } from "@/lib/growthEngine/lessons";
 import { evaluateExperiment, type ExperimentTest } from "@/lib/experiments";
 import { evaluateVersions } from "@/lib/experimentVersions";
 import type { ThreadMsg } from "@/lib/manager/thread";
@@ -25,6 +26,8 @@ function mondayOf(d: Date, plusWeeks = 0): string {
   x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7) + plusWeeks * 7);
   return iso(x);
 }
+
+const unreadLessons = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("lessons") === "unread";
 
 function brand(fresh: boolean): BrandState {
   if (fresh) return { niche: null, brand_name: "Northside Bakery", goals: null, detail: {} };
@@ -67,8 +70,22 @@ function posts(fresh: boolean): PostView[] {
   }));
 }
 
+/** What finished tests taught, some no longer in the strategy: one that still holds, one that stopped, an old one, and enough others to fill the older list. */
+function lessons(now: Date) {
+  const ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
+  const row = (id: string, hypothesis: string, days: number, result: LessonRow["result"], versions: LessonRow["versions"] = null): LessonRow => ({ id, experiment_id: id, hypothesis, status: "done", versions, result, closed_at: ago(days), updated_at: ago(days) });
+  const kept = (verdict: "supported" | "not_supported" | "mixed", measured: number, since?: "supported" | "not_supported", days = 0): LessonRow["result"] => ({ verdict, measured, ahead: null, posts: null, since: since ? { verdict: since, measured: 4, endedAt: ago(days), lastAt: ago(8), at: ago(1) } : null });
+  return lessonsFrom([
+    row("e0lab3", "Reels over 40 seconds do better than short ones", 6, kept("not_supported", 3)),
+    row("e0old1", "Naming the street in the first line brings more local comments", 30, kept("supported", 7, "supported", 30)),
+    row("e0old2", "Closing on the price brings more saves", 45, kept("supported", 4, "not_supported", 45)),
+    row("e0old3", "A cover with the loaf cut open or whole", 120, { verdict: "ahead", measured: 8, ahead: "a", posts: { a: 4, b: 4 } }, [{ key: "a", label: "Cut open", does: "" }, { key: "b", label: "Whole", does: "" }]),
+    ...["Filming at the counter beats filming at the oven", "Two-line captions beat long ones", "Showing the queue brings more shares", "Asking for a favourite brings more comments", "Rye posts do better than white bread posts"].map((h, i) => row(`e0old${4 + i}`, h, 50 + i * 6, kept("mixed", 5))),
+  ], new Set(), now, 50);
+}
+
 /** Sixteen Reels over eight weeks and three experiments, read by the engine's own code (lib/growthEngine). */
-function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
+function growth(s: BrandState, fresh: boolean, unread: boolean): ManagerData["growth"] {
   const now = new Date(), ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
   const views = [1_310, 2_140, 1_020, 1_880, 1_480, 1_360, 1_540, 1_250, 900, 1_010, 840, 1_120, 760, 980, 1_060, 890];
   const own: PostNumbers[] = fresh ? [] : views.map((v, i) => ({ platform: "instagram", id: `g${i}`, at: ago(4 + i * 3.4), reel: true, numbers: { views: v, shares: 8 + ((i * 5) % 7), saves: 6 + (i % 4), comments: 3 } }));
@@ -81,7 +98,7 @@ function growth(s: BrandState, fresh: boolean): ManagerData["growth"] {
   return { ...state, ...testsView(exps.map((e) => ({ id: e.id!, hypothesis: e.hypothesis, status: e.status ?? "running", result: e.versions ? evaluateVersions(versioned(), e.versions) : evaluateExperiment(tests(xs[e.id!] ?? []), now) })), exps, fresh ? [] : [{
     id: "hook:comparison", kind: "hook", title: "Try the comparison hook", observed: "9 recent Reels from 6 accounts in your niche open this way; their median is 2.1x their creators' usual (7 of 9 beat it).",
     you: "None of your last 16 posts opens this way.", why: "", how: "Put two things side by side in the first second (before and after, cheap and premium, yours and the usual way).", examples: [], strength: 1,
-  }], now) };
+  }], now, [], unread ? null : fresh ? [] : lessons(now)) };
 }
 
 function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData {
@@ -121,7 +138,7 @@ function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData 
           { title: "Film another process Reel", why: "They get about twice your usual views.", evidence: "9 posts, last 28 days", href: "/create", cta: "Create" },
         ],
     knows: knowsFrom(s),
-    growth: growth(s, fresh),
+    growth: growth(s, fresh, unreadLessons()),
     ...(() => {
       const ps = posts(fresh), performance = performanceFrom(ps);
       const week = fresh ? null : { waiting: { team: 1, plan: 1 } };
