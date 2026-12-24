@@ -239,6 +239,23 @@ all", "Is it just me or is / it hot"; and an 81-character edit is still shortene
 
 A third review round needs Noah's word.
 
+## Review round 3, 2026-12-23 (Noah: "yes, do a third round"): sentinel PASS, qa PASS at 048a449b
+
+- sentinel: PASS, no blockers. A, B, C and the "See you at 6" break confirmed fixed; round 1 finding 2 fixed for a
+  chosen setting. One should-fix: a length typed in words above a script ("Make it 20 seconds.") is no longer
+  read, so the guide states the script's length against the typed one (the person's words still reach the editor
+  in `prompt`). Four nits in the text panel: a false "Too long" note on some designed lines (there before this
+  branch), picking Hook Pair again on a line with a typed break drops its designed mark, a line too long for a
+  new look can be blank in the preview until saved, typing in the middle of an over-long line removes its last
+  character.
+- qa: PASS on all seven checks. Type check clean, lint clean on the 34 changed files, 1,859 targeted tests, the
+  ratchet unchanged, full suite 828 files / 8,837 tests passed with no failures. Breaks that still read a little
+  off are recorded above.
+- Known limits, left on purpose: D (two close lines can overlap for about half a second after the reading-time
+  extension); the 78-character opening hook stays plain; a third typed line joins the second.
+- The should-fix and the nits go with the next branch (`script-voiceover`, stacked on this one), reviewed there.
+- Not done by any review: a real remake in the browser.
+
 ## Risks
 
 - Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.
