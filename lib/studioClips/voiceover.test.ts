@@ -260,6 +260,7 @@ describe("an approved script", () => {
       ["It is 50% off this week. Come by.", "It is 50 off this week. Come by."],
       ["Open until 9 tonight. Come by.", "Open until 10 tonight. Come by."],
       ["Fresh pasta daily. Come by.", "fresh pasta daily. Come by."],
+      ["We're open. Come by.", "Were open. Come by."],
     ] as const) {
       const lines = approvedLines(script, { lines: [{ at: 0, text: changed }] }, 12);
       expect(all(lines), script).toBe(script);

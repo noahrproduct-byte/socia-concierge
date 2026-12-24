@@ -122,6 +122,8 @@ export function fitScript(raw: unknown, totalSec: number, opts: { /** an approve
 
 /** A script's text for comparing: spaces, quote marks and apostrophes out, nothing else. A "$", a "%", every figure and every letter still count. */
 const tight = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/['"\u2018\u2019\u201c\u201d]/g, "").replace(/\s+/g, "");
+/** The same, for a model's answer: an apostrophe inside a word counts too ("We're" is not "Were"); only its style may differ. */
+const exact = (s: string) => s.replace(/\s*[\u2014\u2013]\s*/g, ", ").replace(/[\u2018\u2019]/g, "'").replace(/(?<![A-Za-z0-9])'|'(?![A-Za-z0-9])/g, "").replace(/["\u201c\u201d]/g, "").replace(/\s+/g, "");
 
 /** The sentences of a text, split only where a sentence end is followed by a space: "$9.99" and "sociaos.com" stay whole. */
 const sentences = (s: string) => s.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
@@ -161,7 +163,7 @@ function boundLines(list: { at: number; text: string }[]): { at: number; text: s
  */
 export function approvedLines(said: string, raw: unknown, totalSec: number): VoiceLine[] {
   const fitted = fitScript(raw, totalSec, { whole: true });
-  if (fitted.length && tight(fitted.map((l) => l.text).join(" ")) === tight(said)) return fitted;
+  if (fitted.length && exact(fitted.map((l) => l.text).join(" ")) === exact(said)) return fitted;
   let parts = said.split(/\n\s*\n/).map(cleanLine).filter(Boolean);
   if (parts.length < 2) parts = sentences(said).map(cleanLine).filter(Boolean);
   // The split itself may lose nothing: if it would, the script is one line.

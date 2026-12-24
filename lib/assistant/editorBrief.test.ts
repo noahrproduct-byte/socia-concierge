@@ -198,7 +198,10 @@ describe("the words a script says", () => {
   it("reads words that start under the heading, quoted lines, and stops at a blank line", () => {
     const beat2 = "\n\n2. 4 to 10s\nFilm: the counter.\nOn screen: \"Come by\"\nSay: Come by any day.";
     expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay:\nFresh dough,\nevery single morning.${beat2}`)).toBe("Fresh dough, every single morning.\n\nCome by any day.");
-    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough." then "Every day."${beat2}`)).toBe("Fresh dough. Every day.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough." then "Every day."${beat2}`)).toBe("\"Fresh dough.\" then \"Every day.\"\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Salvo's Kitchen" is open tonight.${beat2}`)).toBe("\"Salvo's Kitchen\" is open tonight.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough," says Sal, every single day.${beat2}`)).toBe("\"Fresh dough,\" says Sal, every single day.\n\nCome by any day.");
+    expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: "Fresh dough, every day."${beat2}`)).toBe("Fresh dough, every day.\n\nCome by any day.");
     expect(scriptSpoken(`1. 0 to 4s\nFilm: the oven.\nSay: Come to "Salvo's Kitchen" tonight.${beat2}\n\nHashtags: #pizza #nashville`)).toBe("Come to \"Salvo's Kitchen\" tonight.\n\nCome by any day.");
   });
   it("leaves out a direction in brackets", () => {

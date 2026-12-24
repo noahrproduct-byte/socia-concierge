@@ -179,15 +179,16 @@ export function scriptSpoken(body: string | null | undefined): string {
   return said.map(spokenWords).filter(Boolean).join("\n\n");
 }
 
-/** The words of one Say entry: its quoted lines joined when it is written as quotes ("A" then "B"), no direction in brackets, nothing for "none". */
+/**
+ * The words of one Say entry, as written: nothing for "none" or for a direction wholly in brackets, and the quote
+ * marks off a line that is one quoted sentence. Anything else is left exactly as the script has it, for the person
+ * to read and edit before approving (sentinel, 2026-12-23: joining quoted phrases lost the words around them).
+ */
 function spokenWords(entry: string): string {
   const text = entry.replace(/\s+/g, " ").trim();
   if (!text || /^(none|nothing)\.?$/i.test(text) || /^[[(][^\])]*[\])]\.?$/.test(text)) return "";
-  if (/^["\u201c]/.test(text)) {
-    const quoted = [...text.matchAll(/["\u201c]([^"\u201c\u201d]{1,600})["\u201d]/g)].map((q) => q[1].trim()).filter(Boolean);
-    if (quoted.length) return quoted.join(" ");
-  }
-  return text;
+  const whole = /^["\u201c]([^"\u201c\u201d]+)["\u201d]$/.exec(text);
+  return whole ? whole[1].trim() : text;
 }
 
 /**

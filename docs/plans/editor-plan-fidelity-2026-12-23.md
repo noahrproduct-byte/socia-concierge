@@ -295,7 +295,20 @@ with the video). What was missing for a script from Ask SOCIA: its own "Say:" li
   - Left with a reason: sentinel finding 4 (a script's own title that names seconds, once the person edits the
     text, is read as their length): a script whose title says 30 seconds and whose beats run to 38 contradicts
     itself, and the words above the beats are the only place a person can type a length.
-  - Next: type check, lint, targeted tests, commit, round 2 (a second fail means Blocked for Noah).
+  - Round 2 at 5eb6e235: sentinel PASS, qa PASS (all eight checks; full suite 8,856 passed, two 5 s time limits
+    under load in files the diff does not touch, both passing alone). Both round 1 blockers confirmed fixed.
+  - After round 2, two of sentinel's should-fixes were corrected (targeted re-check asked for): a Say line that
+    starts with a quoted phrase is left as written instead of keeping only the quoted part (A, a regression from
+    the round 1 fix); a model answer that drops an apostrophe inside a word ("We're" to "Were") is not used (C).
+  - Still open, none blocking (sentinel round 2): B the voiceover box keeps its words when the script's Say line
+    is edited afterwards; D captions asked for in typed words above a script are not turned on with the voice;
+    E a very long script can join a trailing paragraph (hashtags) onto the last Say line when it is fitted;
+    F a script title that names seconds counts as the person's length once they edit the text; G an en dash in an
+    approved line is read as a comma; H a second paragraph under one Say heading is left out, and "No dialogue"
+    is offered as words; I going back to "The style's own" captions still counts as choosing captions; J the
+    left-out notice and the "have none here" note can both show. qa: a single sentence over 800 characters shows
+    an empty box with no notice.
+  - No browser check of the voiceover option by anyone, and no real audio: the real remake is still owed.
 - [ ] A real remake of the Salvo's script with the voiceover on (needs Noah signed in on the local server).
 
 ## Risks
