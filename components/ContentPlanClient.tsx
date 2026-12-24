@@ -1288,9 +1288,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             // steps back to who has it, its details one tap away (Noah, 2026-12-24). Owners and admins always see it all.
             const w = who(i);
             const aside = w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(post.id).length > 0 }) ? w : null;
+            // The owner or an admin, on a video handed out whole to someone still in the workspace: it steps back the same
+            // way, the filming one tap away, who has it and Change / Take back in view (Noah, 2026-12-24).
+            const handedWhole = !aside && team.state?.canAssign && w?.handed ? w : null;
+            const quiet = aside ?? handedWhole;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
-                <article className={`pf-card${aside ? " is-aside" : ""}${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
+                <article className={`pf-card${quiet ? " is-aside" : ""}${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
@@ -1334,15 +1338,16 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   {/* The video at a glance (Noah's mockup, 2026-12-05): title and the next step, then goal, audience, length and the ask, then the hook. */}
                   <div className="pf-head">
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
-                    {headActs && <div className="pf-head-acts">{headActs}</div>}
+                    {headActs && !quiet && <div className="pf-head-acts">{headActs}</div>}
                   </div>
-                  {aside && (
+                  {quiet && (
                     <p className="pf-aside-line">
                       <UserRound size={14} aria-hidden />
-                      <span>{aside.handed ? `Handed to ${aside.text}` : aside.text}{aside.due ? `. ${aside.due.text}` : ""}. Nothing here is yours to film.</span>
+                      <span>{quiet.handed ? `Handed to ${quiet.text}` : quiet.text}{quiet.due ? `. ${quiet.due.text}` : ""}.{aside ? " Nothing here is yours to film." : ""}</span>
                     </p>
                   )}
-                  <AsideFold on={Boolean(aside)}>
+                  <AsideFold on={Boolean(quiet)}>
+                  {quiet && headActs && <div className="pf-head-acts">{headActs}</div>}
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
                       {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {plainReason(post.successMetric)}</span></li>}
