@@ -20,14 +20,17 @@ export type PlanTasksState = { enabled: boolean; canAssign: boolean; stages?: bo
 /** One plan's tasks and who can take them; nothing while loading or without a team. */
 export function usePlanTasks(planId: string | null) {
   const [state, setState] = useState<PlanTasksState | null>(null);
+  // The plan whose team answer is in (null state included: no team); until then who has what isn't known yet.
+  const [readFor, setReadFor] = useState<string | null>(null);
   const reload = useCallback(async () => {
     if (!planId) { setState(null); return; }
     const r = await fetch(`/api/tasks?plan=${encodeURIComponent(planId)}`).catch(() => null);
     const j = r?.ok ? ((await r.json().catch(() => null)) as PlanTasksState | null) : null;
     setState(j?.enabled ? j : null);
+    setReadFor(planId);
   }, [planId]);
   useEffect(() => { void reload(); }, [reload]);
-  return { state, reload };
+  return { state, reload, known: !planId || readFor === planId };
 }
 
 async function send(url: string, method: string, body?: unknown): Promise<string | null> {

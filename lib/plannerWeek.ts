@@ -92,7 +92,8 @@ export function whoHas(
   const handed = Boolean(whole && whole.assigneeId !== me && people.some((p) => p.userId === whole.assigneeId));
   const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
   const left = Boolean(whole && whole.assigneeId !== me && !people.some((p) => p.userId === whole.assigneeId));
-  const holder = whole && handed ? name(whole.assigneeId) : null;
+  // Only when nothing on it is the viewer's: otherwise it is waiting on them too.
+  const holder = whole && handed && !mine ? name(whole.assigneeId) : null;
   return { text, mine, handed, aside: handed && !mine, left, holder, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
 }
 

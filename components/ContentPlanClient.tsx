@@ -848,6 +848,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   }, [planId]);
   // The post opened by a tap on this visit (a stored one is not reopened when it was handed out).
   const [openedNow, setOpenedNow] = useState(-1);
+  useEffect(() => { setOpenedNow(-1); }, [planId]);
   const pickFocus = (i: number) => {
     setFocus(i); setOpenedNow(i);
     if (planId) { try { localStorage.setItem(focusKey(planId), String(i)); } catch { /* storage may be off */ } }
@@ -1524,7 +1525,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             );
             };
             // A video handed out to someone else stays a closed row unless it was opened on this visit (Noah, 2026-12-24).
-            const open = weekIdx.includes(focus) && (!who(focus)?.aside || openedNow === focus) ? focus : -1;
+            // The stored post waits for the team read, so a handed-out one never opens and then snaps shut.
+            const open = weekIdx.includes(focus) && (openedNow === focus || (team.known && !who(focus)?.aside)) ? focus : -1;
             const mineCount = mineIdx.length;
             const shown = filtering ? rows.filter((r) => mineIdx.includes(r.index) || r.index === open) : rows;
             // Closing a post that only shows because it is open removes its row: focus moves to the filter, never to the page.

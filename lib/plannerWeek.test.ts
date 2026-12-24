@@ -119,7 +119,7 @@ describe("who has a video", () => {
   });
   it("names who films the whole video and keeps it open when a shot is the viewer's", () => {
     const r = whoHas([t(-1, "u"), t(1, "o")], people, item);
-    expect(r).toMatchObject({ holder: "umar", handed: true, mine: true, aside: false });
+    expect(r).toMatchObject({ holder: null, handed: true, mine: true, aside: false });
     expect(whoHas([t(-1, "u")], people, item)).toMatchObject({ holder: "umar", aside: true });
   });
   it("names someone no longer in the workspace", () => {
