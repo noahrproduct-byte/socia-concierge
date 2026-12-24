@@ -7,7 +7,8 @@ import { finishedRepair, buildPlayerData, clipRows } from "@/lib/studioClips/ser
 import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
-import { scriptChecksFor } from "@/lib/assistant/editorBrief";
+import { followsScript, scriptBeats, scriptChecksFor } from "@/lib/assistant/editorBrief";
+import { fillScriptLines } from "@/lib/studioClips/scriptLinesFill";
 import type { Edl } from "@/lib/studioClips/types";
 import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 
@@ -50,7 +51,19 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
     const repaired = rows.length ? finishedRepair(checked.edl, rows, { moments: true }) : null;
     if (repaired) cutAfter("Finished-video repairs", repaired.edl, { notes: repaired.notes });
-    return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked);
+    const out = repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked;
+    // A script's on-screen line the cut still lacks is put on inside its own beat: no model call (scriptLinesFill.ts).
+    const brief = data.build.edl?.brief;
+    const script = followsScript(brief) ? (scriptBeats(brief?.prompt).length ? brief?.prompt : brief?.expanded) : null;
+    const filled = script ? fillScriptLines(out.edl, script) : null;
+    if (!filled || (!filled.added.length && !filled.left.length)) return NextResponse.json(out);
+    const quoted = (lines: string[]) => lines.map((l) => `\u201c${l}\u201d`).join(", ");
+    const notes = [
+      ...(filled.added.length ? [`Put on ${filled.added.length === 1 ? "a line" : `${filled.added.length} lines`} of your script that the cut was missing: ${quoted(filled.added)}.`] : []),
+      ...(filled.left.length ? [`Still missing from your script, because the video has no room for more text: ${quoted(filled.left)}. Add ${filled.left.length === 1 ? "it" : "them"} in the editor, under Words.`] : []),
+    ];
+    if (filled.added.length) cutAfter("Script lines put on", filled.edl, { notes });
+    return NextResponse.json({ ...out, edl: filled.edl, changed: out.changed || filled.added.length > 0, notes: [...out.notes, ...notes] });
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/check", e);

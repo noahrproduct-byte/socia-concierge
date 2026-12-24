@@ -353,14 +353,20 @@ parts missing. Its two "add this line" steps were not in a shape the editor acce
 build 8d5d8915 had "Merry Christmas from our family to yours" as a text layer and "Call today..." in `cta`,
 which is a note and is never drawn, edl.ts:684). The screen never says which lines are missing.
 
-### Next (board row EP3, not started): the script's last lines
+### The script's last lines (board row EP3, branch `script-last-lines` on top of `script-voiceover`)
 
-- [ ] Find why the two add-text steps "did not fit the editor" (lib/studioClips/requestCheck*.ts apply step) and
-      let a missing script line be put on, inside its beat, without a model call where the line and beat are known.
-- [ ] "No ending card" must never remove a text that is one of the script's own lines.
-- [ ] A script line the model put in `cta` is drawn as the closing text, or the model is told `cta` is not drawn.
-- [ ] When a script line is still missing after the check, the result screen names it.
-- [ ] The result screen says the words are from the person's script, not "SOCIA wrote the words on screen from
-      what it saw in the clips", when the lines are the script's own.
-- [ ] Review (sentinel, qa), then one more real remake, and the voiceover's audio on a copy that has the voice key.
-
+- [x] A script line the finished cut lacks is put on inside its own beat, with no model call:
+      `lib/studioClips/scriptLinesFill.ts` `fillScriptLines`, run at the end of the check route
+      (`app/api/studio/builds/[id]/check/route.ts`) on a cut that follows a script. The beat's lines share the
+      beat's part of the video in the script's order; a beat with all its lines is untouched; a line the person
+      timed is never moved. Test uses the cut the real remake produced (7 lines in, 9 out, none up together).
+- [x] The result names what it did ("Put on 2 lines of your script that the cut was missing: ...") and names any
+      line there was no room for (the cut holds 12 text layers).
+- [x] The result screen says "The words on screen are your script's own lines" on a cut that follows a script,
+      not "SOCIA wrote the words on screen from what it saw in the clips" (QuickEdit `result.scripted`).
+- [ ] Not done, and not needed for the outcome: why the check's own add-line steps were rejected (the raw steps
+      are not kept anywhere I can read without a paid call), and whether its "no ending card" change removed a
+      script line. `cta` is still a note that is never drawn; with the fill step a script line placed there is
+      put on as text.
+- [ ] Review (sentinel, qa).
+- [ ] One more real remake (3 credits, needs Noah's word), and the voiceover's audio on a copy with the voice key.
