@@ -91,8 +91,18 @@ export function whoHas(
   // Not for someone no longer in the workspace: nobody will film it, so it must not look taken care of.
   const handed = Boolean(whole && whole.assigneeId !== me && people.some((p) => p.userId === whole.assigneeId));
   const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
-  return { text, mine, handed, aside: handed, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
+  const left = Boolean(whole && whole.assigneeId !== me && !people.some((p) => p.userId === whole.assigneeId));
+  return { text, mine, handed, aside: handed, left, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
+}
+
+/**
+ * Whether a video steps back for this viewer (Noah, 2026-12-24): a teammate who can't hand out work, on the owner's
+ * plan, with no task of theirs on it (finished ones included), while someone still in the workspace has work on it.
+ * Owners and admins never: they see and manage everything.
+ */
+export function stepsAside(w: WhoHas | null, viewer: { canAssign: boolean; locked: boolean; hasAnyTask: boolean }): boolean {
+  return Boolean(w && !viewer.canAssign && viewer.locked && !viewer.hasAnyTask && !w.mine && !w.left);
 }
 
 /** Who has a video and by when, for its row. */
-export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number; /** Steps back on the row: handed out, or (set by the Planner for a teammate) nothing on it is theirs. */ aside?: boolean };
+export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number; /** The whole video is held by someone no longer in the workspace. */ left?: boolean; /** Steps back on the row: handed out, or (set by the Planner for a teammate) nothing on it is theirs. */ aside?: boolean };

@@ -105,8 +105,9 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
     if (resumeKey) try { const raw = window.localStorage.getItem(`socia.gc.at.${resumeKey}`); if (raw !== null) k = Number(raw); } catch { /* start at the first shot */ }
     if (!Number.isInteger(k) || k < 0) k = filmable ? beats.findIndex((_, j) => filmable(j)) : 0;
     if (k > 0) setAtState(k);
+    // Again when the shots given to this person become known (the team read can land after the first render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeKey]);
+  }, [resumeKey, Boolean(filmable)]);
   const setAt = (k: number) => {
     setAtState(k); setPlaying(null); setMoved(null);
     if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
@@ -600,7 +601,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
                 : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
-              <span className="gc-step-text"><b>{x.label}</b><small>{handedTo?.(k) ? `${handedTo(k)} films it` : !mayFilm(k) ? "Not given to you" : `${clock(x.from)}–${clock(x.to)}`}</small></span>
+              <span className="gc-step-text"><b>{x.label}</b>{yours(k) && <span className="sr-only"> (given to you)</span>}<small>{handedTo?.(k) ? `${handedTo(k)} films it` : !mayFilm(k) ? "Not given to you" : `${clock(x.from)}–${clock(x.to)}`}</small></span>
               {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
             </button>
           </li>

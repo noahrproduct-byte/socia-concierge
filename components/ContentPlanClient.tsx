@@ -99,7 +99,7 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { postOf, weekRows, whoHas } from "@/lib/plannerWeek";
+import { postOf, stepsAside, weekRows, whoHas } from "@/lib/plannerWeek";
 import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
@@ -174,12 +174,13 @@ function MiniAvatar({ c }: { c: PlanCompetitor }) {
 const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
-/** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
-/** Someone else's video, for a teammate: what it is and how far it got, folded until they want to look. */
+/** Someone else's video, for a teammate: what it is and its shots, folded until they want to look. */
 function AsideFold({ on, children }: { on: boolean; children: ReactNode }) {
   if (!on) return <>{children}</>;
-  return <details className="pl-more pf-aside"><summary>See the video and its progress</summary>{children}</details>;
+  return <details className="pl-more pf-aside"><summary>See the video and its shots</summary>{children}</details>;
 }
+
+/** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
 
 function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
   if (!on) return <>{children}</>;
@@ -1232,7 +1233,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const who = (k: number) => {
               const w = team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null;
               // For a teammate who can't hand out work, a video with nothing of theirs on it steps back too, shots handed out included.
-              return w && team.state && !team.state.canAssign && !w.mine ? { ...w, aside: true } : w;
+              const k2 = data.weeklyPlan[k]?.id;
+              return w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(k2).length > 0 }) ? { ...w, aside: true } : w;
             };
             // A teammate who can't hand out work sees what was given to them first: only those rows, with the rest one tap away.
             const mineIdx = weekIdx.filter((k) => who(k)?.mine);
@@ -1285,10 +1287,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             // A teammate who can't hand out work, on a video where nothing is theirs but something is handed out: the video
             // steps back to who has it, its details one tap away (Noah, 2026-12-24). Owners and admins always see it all.
             const w = who(i);
-            const aside = team.state?.enabled && !team.state.canAssign && w && !w.mine ? w : null;
+            const aside = w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(post.id).length > 0 }) ? w : null;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
-                <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
+                <article className={`pf-card${aside ? " is-aside" : ""}${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
