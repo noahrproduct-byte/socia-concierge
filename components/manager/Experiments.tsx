@@ -43,6 +43,10 @@ function Test({ t }: { t: TestView }) {
         <h3>{t.title}</h3>
         <span className={`mg-status is-${TONE[t.standing]}`}>{STANDING_LABEL[t.standing]}</span>
       </div>
+      <p className="mg-next">{t.next || t.reading}</p>
+      <details>
+        <summary>Details</summary>
+        <div className="mg-test-more">
       {(t.how || t.measure) && <p>{t.how && t.how.replace(/\.?\s*$/, ".")}{t.measure && ` Meant to be judged by ${t.measure.replace(/\.?\s*$/, ".")}`}</p>}
       {t.versions && (
         <dl className="mg-versions">
@@ -55,12 +59,11 @@ function Test({ t }: { t: TestView }) {
         </dl>
       )}
       {t.same && <p>The same in each: {t.same.replace(/^\w/, (c) => c.toLowerCase())}</p>}
-      <p>{t.reading}</p>
-      {t.next && <p className="mg-next">{t.next}</p>}
+      {t.next && <p>{t.reading}</p>}
       {t.ended && <p className="mg-source">Ended {t.ended}</p>}
       {t.posts.length > 0 && (
-        <details>
-          <summary>{t.posts.length} test {t.posts.length === 1 ? "post" : "posts"}, {t.posted} out, {t.measured} measured</summary>
+        <>
+          <p>{t.posts.length} test {t.posts.length === 1 ? "post" : "posts"}, {t.posted} out, {t.measured} measured</p>
           <ul>
             {t.posts.map((p, i) => (
               <li key={`${p.day}-${i}`}>
@@ -69,8 +72,10 @@ function Test({ t }: { t: TestView }) {
               </li>
             ))}
           </ul>
-        </details>
+        </>
       )}
+        </div>
+      </details>
     </li>
   );
 }

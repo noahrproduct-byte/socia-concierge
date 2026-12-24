@@ -82,7 +82,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
       open
       onOpenChange={(o) => { if (!o && !busy) onClose(); }}
       title="Make versions to test"
-      description={versions ? "Read what changes, then add them to your plan. Your post stays as it is." : `SOCIA writes the other versions of this post for you to read first. Uses ${COST} credits in all. Nothing is added until you choose it, and nothing is posted.`}
+      description={versions ? "Your post stays as it is." : test.versions.length > 2 ? "SOCIA writes the other versions. You read them before they're added." : "SOCIA writes the other version. You read it before it's added."}
       actions={versions ? (
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>Don&apos;t add them</Button>
@@ -122,7 +122,7 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
               </fieldset>
             )}
             {own && !wanted.length && <p className="pd-muted" role="status">Every version of this post is already in your plan.</p>}
-            {short && <p className="pd-muted" role="status">Each version needs a day that isn&apos;t over yet and has no other filmed post, and this plan has {room === 0 ? "none" : `only ${room}`} left. Make versions from a newer plan with more room.</p>}
+            {short && <p className="pd-muted" role="status">{room === 0 ? "This plan has no free day left." : `This plan has only ${room} free ${room === 1 ? "day" : "days"} left.`} Use a newer plan.</p>}
           </>
         ) : (
           <div className="pi-compare">
@@ -130,18 +130,16 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
               const kept = v.beats.filter((b) => b.keep).length;
               return (
                 <section key={v.key} aria-label={v.label}>
-                  <h4>{v.label}: {v.title}</h4>
-                  <p>Hook: {v.hook}</p>
+                  <h4>{v.label}</h4>
+                  <p className="pv-hook">{v.hook}</p>
                   {v.concept !== post.concept && <p>{v.concept}</p>}
-                  <ol className="pi-shots">{v.beats.map((b, k) => <li key={k}>{b.label} ({b.from} to {b.to}s), {b.keep ? `your shot ${b.keep}` : "new"}: {b.show}{b.say ? `, "${b.say}"` : ""}</li>)}</ol>
-                  <p className="pd-muted">{v.beats.length - kept} new {v.beats.length - kept === 1 ? "shot" : "shots"} to film.{kept ? ` The other ${kept === 1 ? "one is" : `${kept} are`} the same as in your post.` : ""}</p>
-                  {(v.direction || v.editing) && (
-                    <details className="pv-notes">
-                      <summary>Filming and editing notes</summary>
-                      {v.direction && <p>{v.direction}</p>}
-                      {v.editing && <p>{v.editing}</p>}
-                    </details>
-                  )}
+                  <p>{kept === v.beats.length ? "Nothing new to film." : `Film ${v.beats.length - kept} new ${v.beats.length - kept === 1 ? "shot" : "shots"}.`}{kept && kept < v.beats.length ? " The rest is the same." : ""}</p>
+                  <details className="pv-notes">
+                    <summary>See the shots</summary>
+                    <ol className="pi-shots">{v.beats.map((b, k) => <li key={k}><b>{b.label}</b>{b.keep ? " (same as in your post)" : <>: {b.show}{b.say ? ` "${b.say}"` : ""}</>}</li>)}</ol>
+                    {v.direction && <p>{v.direction}</p>}
+                    {v.editing && <p>{v.editing}</p>}
+                  </details>
                   <label className="pv-day">Day
                     <select className="pd-input" value={dayFor(n)} onChange={(e) => { setOn((d) => d.map((x, i) => (i === n ? e.target.value : x))); setError(null); }}>
                       {!dayFor(n) && <option value="">Choose a day</option>}
@@ -151,7 +149,6 @@ export default function VersionsDialog({ planId, plan, post, tests, days: shown,
                 </section>
               );
             })}
-            <p className="pd-muted">SOCIA compares them a week after each post goes out, and needs four posts of each version before it says which did better.</p>
           </div>
         )}
         {error && <p className="pd-err" role="alert">{error}</p>}

@@ -304,7 +304,8 @@
 .mg-growth li, .mg-test-head, .mg-test li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
 .mg-growth li { padding: var(--sp-2) 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .mg-growth .mg-status, .mg-test-head .mg-status, .mg-test .mg-k { flex: none; white-space: nowrap; }
-.mg-tests { gap: var(--sp-8); }
+.mg-tests { gap: var(--sp-6); }
+.mg-test-more { display: grid; gap: var(--sp-2); margin-top: var(--sp-2); }
 .mg-older > .mg-tests { margin-top: var(--sp-6); }
 .mg-test { display: grid; gap: var(--sp-2); min-width: 0; }
 .mg-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--sp-4); margin: 0; }
