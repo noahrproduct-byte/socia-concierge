@@ -91,6 +91,8 @@ function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean
     case "inconclusive": return running ? "Post two more before deciding." : "It ended without an answer. If you run it again, change one thing.";
     case "unsuccessful": return running ? "Stop this test, or change one thing about it and run it again." : "Leave it out, unless you change one thing about it.";
     case "unfinished": return r.measured < MIN_TESTS ? "It ended before there were enough results to say." : "It ended below your usual, before the posts had two weeks to collect numbers.";
+    // Only a kept lesson stands here, and lessonView gives its next step.
+    case "recheck": return "";
   }
 }
 
