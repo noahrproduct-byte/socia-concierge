@@ -247,7 +247,7 @@ export async function assignTask(svc: Supa, ctx: Ctx, input: { planId: unknown; 
       fingerprint: `task:${task.id}:assigned:${task.assigneeId}:${now}`,
       title: `For you to film: “${task.title}”`,
       body: `${actorName(people, ctx.viewerId)} gave you ${workWords(task)} from the plan.${dueWords(task.dueOn)}${task.note ? ` Their note: “${task.note.slice(0, 160)}”` : ""} Open it to see what to film.`,
-      evidence: {}, entityRef: `/plan?post=${encodeURIComponent(task.itemId)}`,
+      evidence: {}, entityRef: `/plan?plan=${encodeURIComponent(task.planId)}&post=${encodeURIComponent(task.itemId)}${task.shot >= 0 ? `&shot=${task.shot}` : ""}`,
     }]);
   }
   return { ok: true, task };

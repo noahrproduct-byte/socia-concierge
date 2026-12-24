@@ -115,8 +115,9 @@ describe("who has a video", () => {
     expect(whoHas([t(-1, "u", { dueOn: "2026-12-26" }), t(1, "o", { dueOn: "2026-12-24" })], people, item, now)?.due).toEqual({ text: "Film by tomorrow", late: false });
     expect(whoHas([t(-1, "u", { dueOn: "2026-12-21" })], people, item, now)?.due?.late).toBe(true);
     expect(whoHas([t(-1, "u")], people, item, now)?.due).toBeNull();
+    expect(whoHas([t(-1, "u", { dueOn: "2026-12-24" })], people, item, now)?.due?.text).toBe("Due tomorrow");
   });
   it("names someone no longer in the workspace", () => {
-    expect(whoHas([t(-1, "x")], people, item)).toMatchObject({ text: "Someone who left", mine: false });
+    expect(whoHas([t(-1, "x")], people, item)).toMatchObject({ text: "Someone who left", mine: false, handed: false });
   });
 });

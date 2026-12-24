@@ -84,9 +84,12 @@ export function whoHas(
   const text = whole ? `${name(whole.assigneeId)}${shotText ? `, ${shotText}` : ""}` : shotText;
   // The deadline that matters to the viewer: the soonest of their own tasks, else the whole video's.
   const dueOf = (list: typeof on) => list.map((t) => t.dueOn ?? null).filter((d): d is string => Boolean(d)).sort()[0] ?? null;
-  const due = dueLabel(mine ? dueOf(on.filter((t) => t.assigneeId === me)) : dueOf(whole ? [whole] : on), now);
+  const label = dueLabel(mine ? dueOf(on.filter((t) => t.assigneeId === me)) : dueOf(whole ? [whole] : on), now);
+  // Someone else's deadline reads as theirs ("Due tomorrow"), not as the viewer's own job ("Film by tomorrow").
+  const due = label && !mine ? { ...label, text: label.text.replace(/^Film by /, "Due ") } : label;
   // The whole video is someone else's: the viewer can move on to the next one.
-  const handed = Boolean(whole && whole.assigneeId !== me);
+  // Not for someone no longer in the workspace: nobody will film it, so it must not look taken care of.
+  const handed = Boolean(whole && whole.assigneeId !== me && people.some((p) => p.userId === whole.assigneeId));
   const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
   return { text, mine, handed, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
 }

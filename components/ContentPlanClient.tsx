@@ -259,7 +259,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         try { linked = new URLSearchParams(window.location.search).get("plan"); } catch { /* no-op */ }
         try { want = localStorage.getItem(OPEN_KEY); } catch { /* storage may be off */ }
         const open = plans.find((p) => p.id === linked) ?? plans.find((p) => p.id === want) ?? plans[0];
-        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home) opens that post at that shot.
+        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home and the hand-out bell) opens that post at that shot.
         try {
           const q = new URLSearchParams(window.location.search);
           const item = q.get("post");
@@ -763,8 +763,9 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     const open = team.state.tasks.filter((t) => t.itemId === itemId && t.status !== "done" && sameShot(post?.beats, t.shot, t.shotLabel));
     const t = responsibleFor(open, itemId, k);
     if (!t || t.assigneeId === me) return null;
+    // Someone no longer in the workspace films nothing: the shot stays the viewer's to sort out, not crossed out.
     const p = team.state.people.find((x) => x.userId === t.assigneeId);
-    return p ? shortName(p.label) : "someone who left";
+    return p ? shortName(p.label) : null;
   };
   const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
   // Times are SOCIA's, from the audience data, never the model's guess. The
@@ -835,16 +836,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // The video left open in this plan is the one shown on the way back.
   useEffect(() => {
     if (!planId) return;
-    // A link to one video (the bell for work handed to someone: /plan?post=<item id>) opens that video.
-    try {
-      const want = new URLSearchParams(window.location.search).get("post");
-      const k = want ? (data.weeklyPlan ?? []).findIndex((p) => p.id === want) : -1;
-      if (k >= 0) { setFocus(k); requestAnimationFrame(() => document.getElementById(`wl-row-${k}`)?.scrollIntoView({ block: "start" })); return; }
-    } catch { /* fall through to the stored post */ }
     // Only a post the person opened before: with nothing stored the week starts as a closed list.
     try { const raw = localStorage.getItem(focusKey(planId)); const v = raw === null ? NaN : Number(raw); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
-    // Read once per plan: a later edit to the week must not reopen the linked video.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planId]);
   const pickFocus = (i: number) => {
     setFocus(i);
