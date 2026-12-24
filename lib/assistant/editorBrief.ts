@@ -146,6 +146,44 @@ export function scriptSeconds(body: string | null | undefined): number | null {
 }
 
 /**
+ * What the person wrote before the first beat of a timed script ("Make it 20 seconds." above the beats). Empty when
+ * the text is not a timed script. A length is read from here only, never from a beat's own times.
+ */
+export function scriptIntro(body: string | null | undefined): string {
+  if (!scriptBeats(body).length) return "";
+  const lines = (body ?? "").replace(/\r/g, "").split("\n");
+  const first = lines.findIndex((l) => /^\d{1,2}\.\s*\d+(?:\.\d+)?\s*(?:to|-|\u2013)\s*\d+(?:\.\d+)?\s*s\b/i.test(l.trim()));
+  return first > 0 ? lines.slice(0, first).join("\n").trim() : "";
+}
+
+/**
+ * The words a timed script has someone say, one beat to a paragraph, in the script's order: each beat's "Say:"
+ * line as written. Empty when the text is not a timed script or nothing is said in it. Reads the format's fixed
+ * headings only. These are the words the editor offers as the voiceover script (QuickEdit, Add a voiceover).
+ */
+export function scriptSpoken(body: string | null | undefined): string {
+  if (!scriptBeats(body).length) return "";
+  const out: string[] = [];
+  let inBeat = false, inSay = false;
+  for (const raw of (body ?? "").replace(/\r/g, "").split("\n")) {
+    const line = raw.trim();
+    if (/^\d{1,2}\.\s*\d+(?:\.\d+)?\s*(?:to|-|\u2013)\s*\d+(?:\.\d+)?\s*s\b/i.test(line)) { inBeat = true; inSay = false; continue; }
+    if (/^(Caption|Sound|Your lines|Filming notes|Editing):/i.test(line)) { inBeat = false; inSay = false; continue; }
+    if (!inBeat) continue;
+    const m = BEAT_LINE.exec(line);
+    if (m) {
+      inSay = /^say$/i.test(m[1]);
+      const said = m[2].trim().replace(/^["\u201c]+|["\u201d]+$/g, "").trim();
+      if (inSay && said && !/^\(?(none|nothing|no voiceover|no voice|silent|silence)\)?\.?$/i.test(said)) out.push(said);
+      else if (inSay) inSay = false;
+      continue;
+    }
+    if (inSay && line && out.length) out[out.length - 1] += ` ${line}`;
+  }
+  return out.join("\n\n");
+}
+
+/**
  * What SOCIA tells the editor when the brief is a timed script, as its own guidance: the script's length instead of
  * the general "15 to 30 seconds", and every on-screen line, word for word, inside its beat. Null when the text is
  * not a timed script with on-screen lines.
@@ -187,6 +225,9 @@ export function scriptChecksFor(brief: { prompt?: string | null; expanded?: stri
   const own = scriptCheckLines(brief?.prompt, opts);
   return own.length ? own : scriptCheckLines(brief?.expanded, opts);
 }
+
+/** Whether the editor was told to follow a timed script for this cut: its guidance starts with SOCIA's script mark. */
+export const followsScript = (brief: { guide?: string | null } | null | undefined): boolean => (brief?.guide?.trim() ?? "").startsWith(SCRIPT_GUIDE_MARK);
 
 /** Whether a draft is a script someone films (not a caption, hooks or a reply). */
 export const isFilmedScript = (d: { kind: string; body: string } | null | undefined): boolean =>

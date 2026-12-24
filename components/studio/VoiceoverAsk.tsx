@@ -47,7 +47,9 @@ function VoiceCard({ v, on, playing, disabled, onPick, onPlay }: { v: VoiceChoic
   );
 }
 
-export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approved, onApproved, onPending, prompt, disabled, mustApprove = false }: {
+export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approved, onApproved, onPending, prompt, disabled, mustApprove = false, scriptLines = "" }: {
+  /** the words the script in the prompt box has someone say (lib/assistant/editorBrief.ts scriptSpoken): the script starts as these, for the person to read, edit and approve */
+  scriptLines?: string;
   /** the video waits for an approved script (the Video editor's one screen): no "leave it and SOCIA writes it later" */
   mustApprove?: boolean;
   /** what goes with the video: the script when there is one, else what it should be about */
@@ -65,9 +67,12 @@ export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approve
   const [playing, setPlaying] = useState<string | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
 
-  const [own, setOwn] = useState(false);
-  const [theme, setTheme] = useState(notes);
-  const [script, setScript] = useState("");
+  // A script with words to say starts on those words, as the person's own script: nothing is written, nothing is
+  // counted, and nothing is read aloud until they approve it.
+  const fromScript = scriptLines.trim().slice(0, VOICE_NOTES_MAX);
+  const [own, setOwn] = useState(Boolean(fromScript));
+  const [theme, setTheme] = useState(fromScript ? "" : notes);
+  const [script, setScript] = useState(fromScript);
   const [busy, setBusy] = useState<Change | "write" | null>(null);
   const [improved, setImproved] = useState<Improved | null>(null);
   const [answers, setAnswers] = useState("");
@@ -129,7 +134,7 @@ export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approve
   };
   const switchTo = (next: boolean) => {
     if (next === own) return;
-    setOwn(next); setScript(""); setImproved(null); setError(null); onApproved(false);
+    setOwn(next); setScript(next ? fromScript : ""); setImproved(null); setError(null); onApproved(false);
   };
 
   const sec = speakSec(script);
@@ -184,6 +189,7 @@ export default function VoiceoverAsk({ notes, onNotes, voiceId, onVoice, approve
           <textarea value={script} rows={6} maxLength={VOICE_NOTES_MAX} disabled={disabled || Boolean(busy)}
             placeholder={own ? "The exact words the voice will read." : undefined}
             onChange={(e) => { setScript(e.target.value); if (approved) onApproved(false); }} />
+          {own && fromScript && script.trim() === fromScript && <small className="cbp-muted">These are the words your script says, one beat to a paragraph. Edit anything, then approve.</small>}
           {script.trim() && (
             <small className={`cvo-time${long ? " is-long" : ""}`}>
               About {sec} seconds to say{long ? `, longer than the ${seconds}-second video: cut a line or two so it isn't rushed` : ` for a ${seconds}-second video`}.

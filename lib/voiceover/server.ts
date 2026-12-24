@@ -15,12 +15,13 @@ import { edlDurationSec } from "@/lib/studioClips/edl";
 import { timeline } from "@/lib/studioClips/timeline";
 import { STUDIO_BUCKET, type Edl, type Voiceover, type VoiceLine } from "@/lib/studioClips/types";
 import {
-  alignmentToWords, cleanLine, fitScript, linesToVoice, needsVoiceover, pickDefaultVoice, placeLines,
+  alignmentToWords, approvedLines, cleanLine, fitScript, linesToVoice, needsVoiceover, pickDefaultVoice, placeLines,
   SCRIPT_SCHEMA, speakingEndSec, voicePath, wordBudget, MAX_LINES, type VoiceChoice, type VoiceNeed,
 } from "@/lib/studioClips/voiceover";
 import { listAllVoices, listVoices, speakLine, VoiceError } from "./elevenlabs";
 import { callTimeout } from "@/lib/ai/callTimeout";
 import { afterChange } from "@/lib/motionSpec/run";
+import { followsScript } from "@/lib/assistant/editorBrief";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -78,7 +79,8 @@ Write the lines, each with "at" in seconds on the video's timeline.` }],
   const text = block && "text" in block ? block.text : "";
   let raw: unknown = null;
   try { raw = JSON.parse(text.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim()); } catch { raw = null; }
-  const lines = fitScript(raw, speakEnd);
+  // An approved script is read word for word: split and timed, never trimmed (approvedLines).
+  const lines = said && approved ? approvedLines(said, raw, speakEnd) : fitScript(raw, speakEnd);
   if (!lines.length) throw new Error("SOCIA couldn't write a voiceover for this cut just now. Try again.");
   return lines;
 }
@@ -175,7 +177,8 @@ export async function makeVoiceover(client: Supa, args: MakeArgs): Promise<MakeR
   const fresh = (await loadBuildRow(client, ownerId, wsId, buildId))?.edl ?? edl;
   const next: Edl = { ...afterChange(fresh, args.by), voiceover, ...(args.auto ? { voiceAuto: fresh.voiceAuto ?? new Date().toISOString() } : {}) };
   // A first voiceover turns captions on so the words can be read; the person can turn them off.
-  if (!cur && !fresh.captions) next.captions = { source: "transcript" };
+  // Not on a cut that follows a script: its own on-screen lines are the text (lib/assistant/editorBrief.ts).
+  if (!cur && !fresh.captions && !followsScript(fresh.brief)) next.captions = { source: "transcript" };
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next, updated_at: new Date().toISOString() }).eq("id", buildId).eq("user_id", ownerId), wsId);
   if (error) throw error;
   return { voiceover, urls: await signVoice(client, voiceover), made: chars > 0, overrunSec: placed.overrunSec, voices };

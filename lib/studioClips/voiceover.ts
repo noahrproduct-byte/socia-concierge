@@ -90,7 +90,7 @@ const words = (s: string) => s.split(" ").filter(Boolean).length;
  * opening shot, each no longer than the time until the next can be spoken at
  * VOICE_WPS (trimmed at a whole word), lines too close or too short dropped.
  */
-export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
+export function fitScript(raw: unknown, totalSec: number, opts: { /** an approved script: no line is trimmed or dropped; lines past MAX_LINES join the last one */ whole?: boolean } = {}): VoiceLine[] {
   const list = (raw as { lines?: unknown } | null)?.lines;
   if (!Array.isArray(list) || totalSec < 2) return [];
   const parsed = list
@@ -100,6 +100,11 @@ export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
     .sort((a, b) => a.at - b.at);
   if (!parsed.length) return [];
   parsed[0].at = Math.min(parsed[0].at, 0.3);
+  if (opts.whole) {
+    const kept = parsed.slice(0, MAX_LINES);
+    if (parsed.length > MAX_LINES) kept[MAX_LINES - 1] = { ...kept[MAX_LINES - 1], text: parsed.slice(MAX_LINES - 1).map((l) => l.text).join(" ") };
+    return kept.map((l, i) => ({ id: `v${i + 1}`, at: r2(l.at), text: l.text }));
+  }
   const spaced: typeof parsed = [];
   for (const l of parsed) {
     const prev = spaced[spaced.length - 1];
@@ -115,6 +120,30 @@ export function fitScript(raw: unknown, totalSec: number): VoiceLine[] {
     out.push({ id: `v${out.length + 1}`, at: r2(l.at), text });
   });
   return out;
+}
+
+const bareWords = (s: string) => s.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ").split(/\s+/).filter(Boolean).join(" ");
+
+/**
+ * The lines of a script the person approved, saying every word of it in order. The model only splits and times it:
+ * its lines are used when they hold the script's words exactly, with nothing trimmed or dropped (a line that runs
+ * into the next is moved later by placeLines, and what runs past the end is reported). When the model changed a
+ * word, the script's own paragraphs are used instead (its sentences when it is one paragraph), spread over the cut
+ * by their length. Until 2026-12-23 an approved line longer than its shot was cut at a comma.
+ */
+export function approvedLines(said: string, raw: unknown, totalSec: number): VoiceLine[] {
+  const fitted = fitScript(raw, totalSec, { whole: true });
+  if (fitted.length && bareWords(fitted.map((l) => l.text).join(" ")) === bareWords(said)) return fitted;
+  let parts = said.split(/\n\s*\n/).map(cleanLine).filter(Boolean);
+  if (parts.length < 2) parts = (said.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) ?? [said]).map(cleanLine).filter(Boolean);
+  if (parts.length > MAX_LINES) parts = [...parts.slice(0, MAX_LINES - 1), parts.slice(MAX_LINES - 1).join(" ")];
+  const all = parts.reduce((n, t) => n + words(t), 0);
+  let before = 0;
+  return parts.map((text, i) => {
+    const at = i === 0 || !all ? 0 : r2(Math.max(0, Math.min(totalSec - 1, (before / all) * Math.max(0, totalSec - 0.6))));
+    before += words(text);
+    return { id: `v${i + 1}`, at, text };
+  });
 }
 
 /** ElevenLabs' character timings for one line, as words with start and end seconds. */

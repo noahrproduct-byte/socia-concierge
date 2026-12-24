@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  alignmentToWords, cleanLine, fitScript, linesToVoice, mergeVoiceover, needsVoiceover, ownsVoicePath, pickDefaultVoice,
+  alignmentToWords, approvedLines, cleanLine, fitScript, linesToVoice, mergeVoiceover, needsVoiceover, ownsVoicePath, pickDefaultVoice,
   placeLines, sanitizeVoiceover, speakingEndSec, trimToWords, voiceKey, voicePath, voiceSpans, wordBudget, LINE_GAP, MAX_LINES, UNDER_VOICEOVER, VOICE_WPS,
 } from "./voiceover";
 import { duckLevel, DUCK } from "./musicDuck";
@@ -162,5 +162,69 @@ describe("saving", () => {
     expect(pickDefaultVoice(voices, "process")?.id).toBe("2");
     expect(pickDefaultVoice(voices, "energetic")?.id).toBe("3");
     expect(pickDefaultVoice([], "demo")).toBeNull();
+  });
+});
+
+// 2026-12-23: an approved script is read word for word. Its third line (28 words over a 10 second beat) used to be
+// cut back to a comma to fit its shot.
+describe("an approved script", () => {
+  const said = [
+    "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.",
+    "Visit us on Christmas Eve or Christmas Day, and every guest gets a special holiday surprise.",
+    "It's our thank you for spending part of your holiday with the Salvo's family. Pizza, pasta, stromboli, all made fresh here in Hermitage.",
+    "Hosting this year? Let us do the cooking while you make the memories.",
+    "Call Salvo's today to place your holiday order, or come give us a try. Merry Christmas from our family to yours.",
+  ];
+  const script = said.join("\n\n");
+  const all = (ls: { text: string }[]) => ls.map((l) => l.text).join(" ").replace(/\s+/g, " ");
+
+  it("keeps every word of the model's lines when they say the script exactly, however long a line is", () => {
+    const raw = { lines: said.map((text, i) => ({ at: [0, 4, 13, 23, 31][i], text })) };
+    const lines = approvedLines(script, raw, 38);
+    expect(lines.map((l) => l.text)).toEqual(said);
+    expect(lines.map((l) => l.at)).toEqual([0, 4, 13, 23, 31]);
+    // The same lines through the ordinary fit lose words: that is the difference.
+    expect(all(fitScript(raw, 38)).length).toBeLessThan(script.length);
+  });
+
+  it("uses the model's own split of a long paragraph", () => {
+    const raw = { lines: [{ at: 0, text: said[0] }, { at: 4, text: said[1] }, { at: 13, text: "It's our thank you for spending part of your holiday with the Salvo's family." }, { at: 18.5, text: "Pizza, pasta, stromboli, all made fresh here in Hermitage." }, { at: 23, text: said[3] }, { at: 31, text: said[4] }] };
+    const lines = approvedLines(script, raw, 38);
+    expect(lines).toHaveLength(6);
+    expect(all(lines)).toBe(said.join(" "));
+  });
+
+  it("falls back to the script's own paragraphs when the model changed, dropped or added a word", () => {
+    for (const raw of [
+      { lines: said.map((text, i) => ({ at: i * 7, text: i === 2 ? "It's our thank you. Pizza, pasta, stromboli." : text })) },
+      { lines: said.slice(0, 4).map((text, i) => ({ at: i * 7, text })) },
+      { lines: said.map((text, i) => ({ at: i * 7, text: i === 0 ? `Hey Nashville! ${text}` : text })) },
+      null,
+      { lines: [] },
+    ]) {
+      const lines = approvedLines(script, raw, 38);
+      expect(lines.map((l) => l.text)).toEqual(said);
+      expect(lines[0].at).toBe(0);
+      for (let i = 1; i < lines.length; i++) expect(lines[i].at).toBeGreaterThan(lines[i - 1].at);
+      expect(lines.at(-1)!.at).toBeLessThan(38);
+    }
+  });
+
+  it("splits a one-paragraph script at its sentences, and never makes more than the most lines", () => {
+    expect(approvedLines("Fresh dough every morning. Come by tonight. We are open late.", null, 12).map((l) => l.text)).toEqual(["Fresh dough every morning.", "Come by tonight.", "We are open late."]);
+    const long = Array.from({ length: 12 }, (_, i) => `This is sentence number ${i + 1}.`).join("\n\n");
+    const lines = approvedLines(long, null, 60);
+    expect(lines).toHaveLength(MAX_LINES);
+    expect(all(lines)).toBe(long.replace(/\n\n/g, " "));
+    const many = approvedLines(long, { lines: long.split("\n\n").map((text, i) => ({ at: i * 4, text })) }, 60);
+    expect(many).toHaveLength(MAX_LINES);
+    expect(all(many)).toBe(long.replace(/\n\n/g, " "));
+  });
+
+  it("a line that runs into the next waits for it, and what runs past the end is reported", () => {
+    const placed = placeLines(approvedLines(script, { lines: said.map((text, i) => ({ at: [0, 4, 13, 23, 31][i], text })) }, 38), 38);
+    expect(placed.lines.map((l) => l.text)).toEqual(said);
+    for (let i = 1; i < placed.lines.length; i++) expect(placed.lines[i].at).toBeGreaterThanOrEqual(placed.lines[i - 1].at);
+    expect(placed.overrunSec).toBeGreaterThanOrEqual(0);
   });
 });
