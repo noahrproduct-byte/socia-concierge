@@ -42,7 +42,7 @@ import {
   MessageCircle,
   Zap,
   Maximize2,
-  Lock,
+  Lock, UserRound,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { AskDrawer } from "@/components/AskSocia";
@@ -175,6 +175,12 @@ const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
 /** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
+/** Someone else's video, for a teammate: what it is and how far it got, folded until they want to look. */
+function AsideFold({ on, children }: { on: boolean; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return <details className="pl-more pf-aside"><summary>See the video and its progress</summary>{children}</details>;
+}
+
 function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
   if (!on) return <>{children}</>;
   return <details className="pl-more pf-allshots"><summary>{label}</summary>{children}</details>;
@@ -1223,7 +1229,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
             };
             // Who has each video (team assignments): the open card's shot rule (sameShot), leaving out finished tasks.
-            const who = (k: number) => (team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null);
+            const who = (k: number) => {
+              const w = team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null;
+              // For a teammate who can't hand out work, a video with nothing of theirs on it steps back too, shots handed out included.
+              return w && team.state && !team.state.canAssign && !w.mine ? { ...w, aside: true } : w;
+            };
             // A teammate who can't hand out work sees what was given to them first: only those rows, with the rest one tap away.
             const mineIdx = weekIdx.filter((k) => who(k)?.mine);
             const canFilter = Boolean(team.state?.enabled && !team.state.canAssign && mineIdx.length > 0);
@@ -1272,6 +1282,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
                       )}
             </>) : null;
+            // A teammate who can't hand out work, on a video where nothing is theirs but something is handed out: the video
+            // steps back to who has it, its details one tap away (Noah, 2026-12-24). Owners and admins always see it all.
+            const w = who(i);
+            const aside = team.state?.enabled && !team.state.canAssign && w && !w.mine ? w : null;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
                 <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
@@ -1320,6 +1334,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
                     {headActs && <div className="pf-head-acts">{headActs}</div>}
                   </div>
+                  {aside && (
+                    <p className="pf-aside-line">
+                      <UserRound size={14} aria-hidden />
+                      <span>{aside.handed ? `Handed to ${aside.text}` : aside.text}{aside.due ? `. ${aside.due.text}` : ""}. Nothing here is yours to film.</span>
+                    </p>
+                  )}
+                  <AsideFold on={Boolean(aside)}>
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
                       {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {plainReason(post.successMetric)}</span></li>}
@@ -1452,6 +1473,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   </Tabs>
 
                   </details>
+                  </AsideFold>
 
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}

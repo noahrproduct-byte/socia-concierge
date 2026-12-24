@@ -87,6 +87,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
 }) {
   const router = useRouter();
   const mayFilm = (k: number) => !filmable || filmable(k);
+  // The viewer's own shots when only some are theirs: those stand out in the strip (Noah, 2026-12-24).
+  const yours = (k: number) => Boolean(filmable && mayFilm(k) && beats.some((_, j) => !mayFilm(j)));
   // Upload all and Match by content place clips only on this person's own shots: the others count as closed.
   const placeMine = (bs: PlanBeat[], added: FootageClip[]) => {
     if (!filmable) return placeIntoBeats(bs, added);
@@ -97,9 +99,13 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   const theirs = new Set((taken ?? []).filter((id) => !beats.some((b) => b.takes?.clips.includes(id))));
   const [at, setAtState] = useState(0);
   // The shot the person was on, read after the first render so the server and the browser render the same thing.
+  // With nothing kept, someone given only some shots starts on their first one.
   useEffect(() => {
-    if (!resumeKey) return;
-    try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
+    let k = NaN;
+    if (resumeKey) try { const raw = window.localStorage.getItem(`socia.gc.at.${resumeKey}`); if (raw !== null) k = Number(raw); } catch { /* start at the first shot */ }
+    if (!Number.isInteger(k) || k < 0) k = filmable ? beats.findIndex((_, j) => filmable(j)) : 0;
+    if (k > 0) setAtState(k);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeKey]);
   const setAt = (k: number) => {
     setAtState(k); setPlaying(null); setMoved(null);
@@ -447,7 +453,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               )}
 
               {!mayFilm(cur) ? (
-                <p className="s-film-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+                <p className="s-film-muted">This shot isn&apos;t given to you. You add footage only to the shots given to you.</p>
               ) : (
               <div
                 className={`s-film-drop${dragging ? " is-over" : ""}`}
@@ -589,12 +595,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       <ol className="gc-steps" aria-label="Shots">
         {beats.map((x, k) => (
           <li key={k}>
-            <button type="button" className={`gc-step${k === cur ? " on" : ""}${handedTo?.(k) ? " is-handed" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
+            <button type="button" className={`gc-step${k === cur ? " on" : ""}${handedTo?.(k) || !mayFilm(k) ? " is-handed" : yours(k) ? " is-yours" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
               {thumbOf(x.takes?.chosen)
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
                 : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
-              <span className="gc-step-text"><b>{x.label}</b><small>{handedTo?.(k) ? `${handedTo(k)} films it` : `${clock(x.from)}–${clock(x.to)}`}</small></span>
+              <span className="gc-step-text"><b>{x.label}</b><small>{handedTo?.(k) ? `${handedTo(k)} films it` : !mayFilm(k) ? "Not given to you" : `${clock(x.from)}–${clock(x.to)}`}</small></span>
               {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
             </button>
           </li>
@@ -665,7 +671,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           </div>
 
           {!mayFilm(cur) ? (
-            <p className="gc-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+            handedTo?.(cur) ? null : <p className="gc-muted">This shot isn&apos;t given to you. You add footage only to the shots given to you.</p>
           ) : (
           <div className="gc-add">
             {canRecord && (

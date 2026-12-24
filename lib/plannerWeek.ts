@@ -91,8 +91,8 @@ export function whoHas(
   // Not for someone no longer in the workspace: nobody will film it, so it must not look taken care of.
   const handed = Boolean(whole && whole.assigneeId !== me && people.some((p) => p.userId === whole.assigneeId));
   const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
-  return { text, mine, handed, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
+  return { text, mine, handed, aside: handed, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
 }
 
 /** Who has a video and by when, for its row. */
-export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number };
+export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number; /** Steps back on the row: handed out, or (set by the Planner for a teammate) nothing on it is theirs. */ aside?: boolean };
