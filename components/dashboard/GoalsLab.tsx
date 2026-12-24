@@ -1,7 +1,9 @@
 "use client";
 
 // The Goals and platforms page on made-up data, for looking at its layout without an account. Development only
-// (app/dev/goals-lab). Nothing here is real. ?goals=1 adds two goals; ?new=1 shows a brand-new account's state.
+// (app/dev/goals-lab). The page data and the streak are made up. Two things still reach the signed-in account: the
+// streak's break buttons write a real break (/api/streak/break), and "Posts that beat your usual" reads real wins.
+// ?goals=1 adds two goals; ?new=1 shows a brand-new account's state.
 import { useEffect, useState } from "react";
 import GoalsPage from "./GoalsPage";
 import type { MomentumData } from "./Momentum";

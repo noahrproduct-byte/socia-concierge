@@ -1200,9 +1200,6 @@ button.dash-stat {
   .dash-trio {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .dash-plats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 @media (max-width: 960px) {
   .dash-main,
