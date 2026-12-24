@@ -31,7 +31,7 @@ import { speechJump } from "./speech";
 import { joinedTail, losesWords, played, repeatsWords, roomOver, saidElsewhere, saidIn, settleVoices, type Heard } from "./heardWords";
 import { linesAfterCut } from "./lineTiming";
 import { captionsDrawn, linePlace, linesUnderGraphics } from "./lineClear";
-import { presetOf, charCount } from "@/lib/textPresets";
+import { DESIGNED_MAX, presetOf, charCount } from "@/lib/textPresets";
 import type { Edl, EdlSegment } from "./types";
 import { clipLabel, fmtClock } from "./types";
 
@@ -283,7 +283,8 @@ export function checkCut(edl: Edl, clips: ClipForEdl[]): CutCheck {
     const under = new Set(linesUnderGraphics(edl, words));
     edl.text.forEach((t, i) => {
       const clash = edl.text.slice(0, i).find((o) => slotOf(o) === slotOf(t) && Math.min(o.end, t.end) - Math.max(o.at, t.at) > 0.1);
-      const max = presetOf(t).maxChars;
+      // A designed line holds a bold lead and its key words, more than Hook Pair's own figure and number.
+      const max = t.designed && presetOf(t).id === "hook_pair" ? DESIGNED_MAX : presetOf(t).maxChars;
       if (clash) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” and “${clash.text}” are on screen at the same time in the same place.` });
       else if (under.has(t)) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” shares its time with a graphic, so it is hidden while the graphic is up. Move one of them.` });
       else if (t.end > cardAt + 0.1) findings.push({ id: "text", segmentId: null, detail: `“${t.text}” is still up when the ending comes in at ${fmtClock(cardAt)}.` });

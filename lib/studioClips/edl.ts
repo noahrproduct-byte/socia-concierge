@@ -9,6 +9,7 @@ import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideS
 import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, designedLine, presetForRole } from "@/lib/textPresets";
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
+import { oneAtATime } from "./oneAtATime";
 import { overlapFrames } from "./timeline";
 import { apart, cleanChosen, cleanIntent, trueIntents, USUAL_SEC, without } from "./director";
 import { sanitizeMotion, segmentFrames } from "./motion";
@@ -470,7 +471,7 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
   // shortened at a whole word (lib/textPresets.ts fitLine). The slot is kept
   // only when it differs from the preset's.
   const ROLES = new Set(["opening", "mid", "cta"]);
-  const text: EdlText[] = (raw.text ?? [])
+  const laid: EdlText[] = (raw.text ?? [])
     .filter((t) => typeof t.text === "string" && t.text.trim())
     .slice(0, MAX_TEXT_LAYERS)
     .map((t, i) => {
@@ -493,6 +494,9 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       const shortened = fit.shortened || t.shortened === true;
       return { id: `t${i + 1}`, at, end, text: fit.text, role, presetId: preset.id, ...(slot ? { slot } : {}), ...(shortened ? { shortened: true as const } : {}), ...(designed ? { designed: true as const } : {}), ...(t.onWords === true ? { onWords: true as const } : {}), ...(t.byPerson === true ? { byPerson: true as const } : {}) };
     });
+  // A cut SOCIA makes never has two lines in the same place at the same moment (oneAtATime.ts). A cut being saved
+  // is the person's own: its lines stay where they put them.
+  const text: EdlText[] = opts.fresh ? oneAtATime(laid) : laid;
 
   const inCut = clips.filter((c) => segments.some((s) => s.clipId === c.id));
   const enh = gateEnhancements(raw.enhance ?? [], inCut);

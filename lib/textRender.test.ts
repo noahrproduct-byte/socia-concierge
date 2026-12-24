@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ASPECTS } from "./studioClips/types";
 import { fitMessage, isRtl, layoutTextLayer, normalizeText, wrapBalanced, wrapParagraph, type Measure } from "./textRender";
-import { designedLine, PAIR_KEY_MAX, PAIR_LEAD_MAX, TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
+import { designedLine, PAIR_KEY_MAX, PAIR_LEAD_LONG_MAX, TEXT_PRESETS, TEXT_PRESET_IDS, charCount, clampChars, clampWords, fitLine, defaultTiming, frameScale, presetForRole, presetForLine, presetInStyle, asStepLabel, becomesStepLabel, presetOf, safeZoneFor, type TextPresetId, type TextSlot, presetInFont, readableOn } from "./textPresets";
 import { CAPCUT_FONTS } from "./studioClips/style";
 
 /** A fake canvas: every character is 0.55 em wide (emoji 1 em), whatever the face. */
@@ -116,8 +116,10 @@ describe("presets", () => {
     expect(clampWords("Open late, every night of the week", 12)).toBe("Open late");
   });
   it("move a line too long for its look to the roomier Caption in the same place, shortening only past that", () => {
-    const hook = fitLine("when the pizza comes out looking like this 🔥", TEXT_PRESETS.hook_title);
-    expect([hook.preset.id, hook.slot, hook.text, hook.shortened]).toEqual(["caption_bar", "top", "when the pizza comes out looking like this 🔥", false]);
+    // Hook Title holds 64 characters (three lines); it was 40, which sent every full-sentence hook to the Caption.
+    expect(fitLine("when the pizza comes out looking like this 🔥", TEXT_PRESETS.hook_title).preset.id).toBe("hook_title");
+    const hook = fitLine("when the pizza comes out of the oven looking exactly like this one 🔥", TEXT_PRESETS.hook_title);
+    expect([hook.preset.id, hook.slot, hook.text, hook.shortened]).toEqual(["caption_bar", "top", "when the pizza comes out of the oven looking exactly like this one 🔥", false]);
     expect(fitLine("Fresh out of the oven", TEXT_PRESETS.hook_title)).toEqual({ text: "Fresh out of the oven", preset: TEXT_PRESETS.hook_title, shortened: false });
     const long = fitLine("word ".repeat(30), TEXT_PRESETS.hook_title);
     expect(long.shortened).toBe(true);
@@ -331,7 +333,9 @@ describe("designedLine", () => {
     ["Salvo's Pizza & Pasta, Hermitage", "Salvo's Pizza & Pasta,\nHermitage"],
     ["Call today to place your holiday order 📞", "Call today to place your\nholiday order 📞"],
     ["Merry Christmas from our family to yours 🎄", "Merry Christmas from our\nfamily to yours 🎄"],
-    ["If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", null],
+    // Too long for a one-line lead: the lead wraps, the last sentence is the key.
+    ["If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", "If you're in Nashville this Christmas, stop scrolling.\nWe have a gift for you."],
+    ["The slice everyone in Nashville keeps coming back for, made fresh daily", "The slice everyone in Nashville keeps coming back for,\nmade fresh daily"],
     ["Wait for the cheese pull", "Wait for the\ncheese pull"],
     ["Fresh out of the oven", "Fresh out of\nthe oven"],
     ["See you at 6 🕕", "See you\nat 6 🕕"],
@@ -357,12 +361,112 @@ describe("designedLine", () => {
       const got = designedLine(line);
       if (!got || !got.includes("\n")) continue;
       const [lead, key] = got.split("\n");
-      expect(charCount(lead)).toBeLessThanOrEqual(PAIR_LEAD_MAX);
+      expect(charCount(lead)).toBeLessThanOrEqual(PAIR_LEAD_LONG_MAX);
       expect(charCount(key)).toBeLessThanOrEqual(PAIR_KEY_MAX);
       expect(lay("hook_pair", got).fits, got).toBe(true);
     }
   });
   it("leaves a line too long to set this way to the plain look", () => {
     expect(designedLine("this is a very long line of words that keeps going well past what one bold lead and a key can hold")).toBeNull();
+  });
+});
+
+describe("the text brief (Noah, 2026-12-23)", () => {
+  const FRAMES = [[1080, 1920], [720, 1280], [1080, 1080], [1920, 1080]] as const;
+  const NASHVILLE = "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.";
+  const SAMPLES: Record<string, string[]> = {
+    hook_pair: ["Fresh out of\nthe oven", designedLine(NASHVILLE)!, "Every guest gets a special\nholiday surprise \u{1F381}"],
+    step_label: ["fresh basil", "cr\u00e8me br\u00fbl\u00e9e & jalape\u00f1o"],
+    hook_title: ["Wait for the cheese pull", "The slice everyone in Nashville keeps coming back for, made fresh"],
+    caption_bar: ["Open every day from 7am", "word ".repeat(16).trim(), "Call today: (615) 555-0142 \u{1F4DE}"],
+    callout_box: ["Only 20 made a day", "Call today: (615) 555-0142 \u{1F4DE}"],
+    lower_third: ["Hermitage, since 2007", "Salvo's Pizza & Pasta \u00b7 Hermitage, Tennessee"],
+    big_stat: ["200+\nburgers every Friday", "$4.99\nlunch slice + drink, weekdays 11 to 2"],
+    subtitle: ["we start the dough at 5am", "word ".repeat(16).trim()],
+    chapter: ["We make it", "Before the sun comes up"],
+  };
+
+  it("sets every look, short, long and with emoji, inside the zone at four frame sizes", () => {
+    for (const [w, h] of FRAMES) {
+      const zone = safeZoneFor(w, h);
+      for (const id of TEXT_PRESET_IDS) {
+        for (const text of SAMPLES[id]) {
+          const l = lay(id, text, w, h);
+          expect(l.fits, `${id} ${w}x${h} "${text}": ${l.reason}`).toBe(true);
+          expect(inside(l.box, zone), `${id} ${w}x${h} "${text}"`).toBe(true);
+          for (const line of l.lines) expect(line.width, `${id} ${w}x${h} "${line.text}"`).toBeLessThanOrEqual(l.box.width + 0.01);
+        }
+      }
+    }
+  });
+  it("centres centred words on the frame, not on the off-centre zone, and keeps a left-aligned look on the zone's edge", () => {
+    for (const [w, h] of FRAMES) {
+      for (const id of TEXT_PRESET_IDS) {
+        const l = lay(id, SAMPLES[id][0], w, h);
+        if (TEXT_PRESETS[id].align === "center") expect(Math.abs(l.box.x + l.box.width / 2 - w / 2), `${id} ${w}x${h}`).toBeLessThanOrEqual(1);
+        else expect(l.box.x, `${id} ${w}x${h}`).toBe(safeZoneFor(w, h).x);
+      }
+    }
+  });
+  it("keeps a full-sentence hook in the designed look: the bold lead wraps, the key words stay on one line", () => {
+    const set = designedLine(NASHVILLE)!;
+    expect(set.replace("\n", " ")).toBe(NASHVILLE);
+    for (const [w, h] of FRAMES) {
+      const l = lay("hook_pair", set, w, h);
+      expect(l.fits, `${w}x${h}: ${l.reason}`).toBe(true);
+      expect(l.leadLines, `${w}x${h}`).toBeGreaterThan(1);
+      expect(l.leadLines!, `${w}x${h}`).toBeLessThanOrEqual(3);
+      // One line in the real face; this file's measure sets every letter 0.55 of the size wide, wider than the serif.
+      expect(l.lines.length - l.leadLines!, `${w}x${h}`).toBeLessThanOrEqual(2);
+      // The key words are still the biggest thing in the block.
+      expect(l.fontSize, `${w}x${h}`).toBeGreaterThan(l.lines[0].fontSize);
+      // No line of one hanging word.
+      for (const line of l.lines.slice(0, l.leadLines)) expect(line.text.split(" ").length, line.text).toBeGreaterThan(1);
+    }
+  });
+  it("sets a short designed line exactly as before: a one-line lead over its key words", () => {
+    const l = lay("hook_pair", "Fresh out of\nthe oven");
+    expect(l.leadLines).toBe(1);
+    expect(l.lines[0].text).toBe("Fresh out of");
+    expect(l.lines.slice(1).map((x) => x.text).join(" ")).toBe("the oven");
+    expect(l.lines[0].fontSize).toBe(TEXT_PRESETS.hook_pair.lead!.size.max);
+  });
+  it("holds a caption and a subtitle at their full 80 characters at every frame size", () => {
+    const full = "word ".repeat(16).trim();
+    expect(charCount(full)).toBe(79);
+    for (const [w, h] of FRAMES) for (const id of ["caption_bar", "subtitle"] as const) expect(lay(id, full, w, h).fits, `${id} ${w}x${h}`).toBe(true);
+  });
+  it("counts letter spacing in a line's width", () => {
+    const text = "Made fresh each day";
+    const at = (letterSpacing: number) => layoutTextLayer({ preset: { ...TEXT_PRESETS.chapter, letterSpacing }, text, width: 1080, height: 1920, measure });
+    const plain = at(0), spaced = at(0.12);
+    expect(plain.fits && spaced.fits).toBe(true);
+    // The same words at the same size are wider with spacing, so they take a smaller size (or more lines) to fit.
+    expect(spaced.fontSize / spaced.lines.length).toBeLessThan(plain.fontSize / plain.lines.length);
+    for (const line of spaced.lines) expect(line.width).toBeLessThanOrEqual(spaced.box.width + 0.01);
+  });
+  it("has no accent colour in any look: every word is white, or black on the white label", () => {
+    for (const id of TEXT_PRESET_IDS) {
+      const p = TEXT_PRESETS[id];
+      expect(["#ffffff", "#000000"], id).toContain(p.color.toLowerCase());
+      if (p.lead) expect(p.lead.color.toLowerCase(), id).toBe("#ffffff");
+    }
+  });
+  it("says a look with a lead is too long without a misleading character count", () => {
+    const l = lay("hook_pair", `${"word ".repeat(30).trim()}\n${"key ".repeat(20).trim()}`);
+    expect(l.fits).toBe(false);
+    expect(fitMessage(TEXT_PRESETS.hook_pair, l)).toBe("Too long for Hook Pair. Use fewer or shorter words.");
+  });
+});
+
+describe("three balanced lines (2026-12-23)", () => {
+  it("leaves no line of one hanging word when the words take three lines", () => {
+    const font = "800 72px Montserrat";
+    // Greedy, at this width: "If you're in Nashville / this Christmas, stop / scrolling."
+    expect(wrapParagraph("If you're in Nashville this Christmas, stop scrolling.", 1000, font, measure).map((l) => l.text).at(-1)).toBe("scrolling.");
+    const lines = wrapBalanced("If you're in Nashville this Christmas, stop scrolling.", 1000, font, measure);
+    expect(lines.length).toBe(3);
+    for (const l of lines) { expect(l.text.split(" ").length).toBeGreaterThan(1); expect(l.width).toBeLessThanOrEqual(1000); }
+    expect(lines.map((l) => l.text).join(" ")).toBe("If you're in Nashville this Christmas, stop scrolling.");
   });
 });

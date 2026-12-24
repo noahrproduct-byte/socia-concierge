@@ -22,7 +22,9 @@ describe("moments SOCIA can act on", () => {
   it("drops a text fix whose line reads machine-made, and uses a Caption Bar for a long one", () => {
     const a = base({ hooks: { current: "Unlock the secret to perfect crust", options: [] }, topFixes: [{ title: "x", observed: "", suggestion: "", kind: "opening", t: 0, apply: null }] });
     expect(momentsFrom({ analysis: a, durationSec: 20 })).toHaveLength(0);
-    expect(presetForFix("opening", "a line that is quite a bit longer than forty characters")).toBe("caption_bar");
+    // Hook Title holds 64 characters on three lines (it was 40).
+    expect(presetForFix("opening", "a line that is quite a bit longer than forty characters")).toBe("hook_title");
+    expect(presetForFix("opening", "a line that is quite a bit longer than the sixty-four characters a title holds")).toBe("caption_bar");
     expect(presetForFix("ending", "come by tonight")).toBe("callout_box");
   });
   it("makes the ending a callout when there is an ask, and never answers a missing ask with a music track", () => {

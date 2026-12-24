@@ -56,7 +56,10 @@ describe("the cut check", () => {
     const shots = [seg("s1", "p", 1.5, 3.9), seg("s2", "p", 10, 13)];
     const found = (text: Edl["text"]) => checkCut(edl(shots, { text }), [pizza]).findings.map((f) => f.detail);
     expect(found([{ id: "t1", at: 0, end: 2.2, text: "when the pizza comes out looking", role: "opening", presetId: "caption_bar", slot: "top", shortened: true }])[0]).toMatch(/was shortened to fit/);
-    expect(found([{ id: "t1", at: 0, end: 2.2, text: "this line is far too long for a hook title to hold", role: "opening", presetId: "hook_title" }])[0]).toMatch(/its look holds 40/);
+    expect(found([{ id: "t1", at: 0, end: 2.2, text: "this line is far too long for a hook title to hold, even on its three lines", role: "opening", presetId: "hook_title" }])[0]).toMatch(/its look holds 64/);
+    // A designed line holds a bold lead and its key words: 78 characters are not too long for it (2026-12-23).
+    expect(found([{ id: "t1", at: 0, end: 2.2, text: "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", role: "opening", presetId: "hook_pair", designed: true }]).filter((d) => /its look holds/.test(d))).toEqual([]);
+    expect(found([{ id: "t1", at: 0, end: 2.2, text: "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", role: "opening", presetId: "hook_pair" }])[0]).toMatch(/its look holds 34/);
     expect(found([{ id: "t1", at: 0, end: 2.6, text: "Fresh out of the oven", role: "opening", presetId: "hook_title" }])[0]).toMatch(/stays up 0\.2 s into the second shot/);
     // Placed well across the cut on purpose, it's left alone.
     expect(found([{ id: "t1", at: 0, end: 4, text: "Fresh out of the oven", role: "opening", presetId: "hook_title" }])).toEqual([]);
