@@ -6,7 +6,7 @@
 // rendered before the end drops the offer the moment it ends.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Tag } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_ENDS_AT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, launchFullPrice, launchOn, launchSaving, usdText } from "@/lib/launch";
 import type { PlanId } from "@/lib/plans";
 import "./launch.css";
@@ -64,14 +64,21 @@ export function LaunchBadge() {
   if (!launchOn(now)) return null;
   return (
     <div className="ln-hero">
-      <Link href="#pricing" className="ln-badge">
+      <Link href="#pricing" className="ln-ticket">
+        <svg className="ln-burst is-left" aria-hidden viewBox="0 0 40 40">
+          <path d="M6 24 9 7M17 28 31 12M24 36l13-7" />
+        </svg>
         <svg className="ln-burst" aria-hidden viewBox="0 0 40 40">
           <path d="M6 24 9 7M17 28 31 12M24 36l13-7" />
         </svg>
-        <span className="ln-badge-icon" aria-hidden><Tag /><b>%</b></span>
-        <span className="ln-badge-text">
-          <strong>Get {LAUNCH_PERCENT_OFF}% off</strong>
-          <span>on every paid plan</span>
+        <span className="ln-ticket-big">
+          <strong>{LAUNCH_PERCENT_OFF}%</strong>
+          <span>off</span>
+        </span>
+        <span className="ln-ticket-side">
+          <span className="ln-ticket-kicker">Launch offer</span>
+          <span className="ln-ticket-title">Every paid plan</span>
+          <span className="ln-ticket-go">See the prices <ArrowRight aria-hidden /></span>
         </span>
       </Link>
       <p className="ln-hero-note">Join by {LAUNCH_END_TEXT} and keep that price while you stay subscribed.</p>
