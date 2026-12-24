@@ -166,6 +166,9 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                       <span className="gs-chip">{status === "running" ? "Running" : status === "done" ? "Done" : "Stopped"}</span>
                       {r && <span className={`gs-chip gs-v-${r.verdict}`}>{VERDICT_LABEL[r.verdict]}</span>}
                     </div>
+                    <p>{!experiments ? "SOCIA couldn't read the results just now. Reload the page in a minute." : r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan."}</p>
+                    <details className="gs-more">
+                    <summary>Details</summary>
                     <div className="gs-loop">
                       <div>
                         <small>What we&apos;re testing{e.dimension ? `: ${DIMENSION_LABEL[e.dimension].toLowerCase()}` : ""}</small>
@@ -180,11 +183,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             <p className="gs-exp-counts">{r.planned} planned, {r.published} published, {r.measured} measured{r.medianMultiplier != null ? `; median ${r.medianMultiplier}x your median` : ""}</p>
                             <p>{r.interpretation}</p>
                           </>
-                        ) : !experiments ? <p className="gs-sub">SOCIA couldn&apos;t read the results just now. Reload the page in a minute.</p> : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
-                      </div>
-                      <div>
-                        <small>What we&apos;ll try next</small>
-                        <p>{!experiments ? "This needs the results too." : r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan. SOCIA reads them once their numbers settle."}</p>
+                        ) : !experiments ? <p className="gs-sub">Couldn&apos;t be read just now.</p> : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
                       </div>
                     </div>
                     {r && (
@@ -201,6 +200,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                         )}
                       </>
                     )}
+                    </details>
                     {!e.id && <p className="gs-sub">Rewrite or edit the strategy to start tracking this experiment.</p>}
                     {canManage && e.id && (
                       <div className="gs-actions">
@@ -220,7 +220,10 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
               })}
             </ul>
           ) : <p>None running.</p>}
+          <details className="gs-more">
+          <summary>How SOCIA measures tests</summary>
           <p className="gs-note">SOCIA measures each test post by the number it can read on that platform (interactions on Instagram and Facebook, views on YouTube) against your own median, once it settles; {MIN_TESTS} are needed before it reads a result. An experiment with versions compares them with each other instead, a week after each post, and needs {MIN_PER_VERSION} posts of each. That can differ from the measure named above.</p>
+          </details>
         </article>
 
         <article className="gs-card gs-wide">
