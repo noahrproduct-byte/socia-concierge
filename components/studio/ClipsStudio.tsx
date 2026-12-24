@@ -10,7 +10,7 @@ import { understandStalled } from "@/lib/studioClips/understandStale";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Upload, ScanSearch, Lock, AlertTriangle, Loader2, RefreshCw, Layers, FolderOpen, Scissors } from "lucide-react";
+import { Upload, ScanSearch, Lock, AlertTriangle, Loader2, RefreshCw, Layers, FolderOpen, Scissors, CalendarClock, PenLine } from "lucide-react";
 import PageHeader from "../PageHeader";
 import PlanNotice, { UsageLine } from "../PlanNotice";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
@@ -19,7 +19,7 @@ import { createClient } from "@/lib/supabase/client";
 import { clipErrCopy, isVideoFile, registerClipFile, uploadClipFile, type ClipProgress, type RegisteredClip } from "@/lib/studioClips/clipUpload";
 import type { BuildPlayerData, Opportunity, StudioBuild, StudioProject, EdlText } from "@/lib/studioClips/types";
 import type { ProjectSummary } from "@/lib/studioClips/server";
-import { ClipGrid, UnderstandCard, YieldView, OpportunityView, ProjectList, fmtMinutes, type LocalClip } from "./ClipsViews";
+import { ClipGrid, UnderstandCard, YieldView, ProjectList, fmtMinutes, type LocalClip } from "./ClipsViews";
 import BatchPanel from "./BatchPanel";
 import BriefPanel from "./BriefPanel";
 import VideoList from "./VideoList";
@@ -35,7 +35,7 @@ import LearnCard, { useStudioLearn } from "./LearnCard";
 import StudioEmpty from "./StudioEmpty";
 import QuickEdit from "./QuickEdit";
 import { measureHeads } from "@/lib/studioClips/measureHeads";
-import NicheScanCard from "@/components/NicheScanCard";
+import NicheReels from "./NicheReels";
 
 type Meta = { limits: { clipsPerProject: number; footageMinutes: number; uploadMb: number }; usage: UsageSnapshot | null; transcription: boolean; autoBuild: boolean; designs: boolean };
 
@@ -77,7 +77,6 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const [starting, setStarting] = useState(false);
   const [openOpp, setOpenOpp] = useState<Opportunity | null>(null);
   const [build, setBuild] = useState<StudioBuild | null>(null);
-  const [buildLoading, setBuildLoading] = useState(false);
   const [buildError, setBuildError] = useState<string | null>(null);
   // The person's own edit of these clips (Editor V1, every plan, no AI).
   const [manual, setManual] = useState<StudioBuild | null>(null);
@@ -85,6 +84,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
   const [custom, setCustom] = useState<{ id: string; title: string; panel?: "cut" | "text" | "finish" | "audio" } | null>(null);
   const [manualBusy, setManualBusy] = useState(false);
   const [building, setBuilding] = useState(false);
+  /** Which of the other ways to make videos is open under the ideas (simplified page, 2026-12-23). */
+  const [more, setMore] = useState<"batch" | "brief" | null>(null);
   const [busyIds, setBusyIds] = useState(0);
   const [autoStart, setAutoStart] = useState(false);
   const [autoAudio, setAutoAudio] = useState(false);
@@ -366,17 +367,24 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   const openOpportunity = useCallback(async (o: Opportunity) => {
     if (!project) return;
-    setOpenOpp(o); setBuild(null); setBuildError(null); setBuildLoading(true);
+    setOpenOpp(o); setBuild(null); setBuildError(null);
     const get = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`);
-    if (get.ok) { setBuild(await get.json()); setBuildLoading(false); return; }
+    if (get.ok) { setBuild(await get.json()); return; }
     await measurePeople(project);
     const post = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`, { method: "POST" });
     const j = await post.json().catch(() => null);
-    setBuildLoading(false);
     if (!post.ok) { setBuildError(j?.error ?? "SOCIA couldn't build that idea just now. Try again."); return; }
     setBuild(j);
     setProject((p) => (p && !p.builds.includes(o.idx) ? { ...p, builds: [...p.builds, o.idx] } : p));
   }, [project, measurePeople]);
+
+  /** Make this video: SOCIA's editor cuts the idea from its clips and opens it (the edit plan is written first when
+   *  there isn't one yet). The page shows "Getting it ready" until the cut opens. */
+  const makeOpportunity = useCallback((o: Opportunity) => {
+    setBuilding(true);
+    void openOpportunity(o);
+  }, [openOpportunity]);
+  const leaveOpportunity = useCallback(() => { setOpenOpp(null); setBuild(null); setBuildError(null); setBuilding(false); }, []);
 
   const openManual = useCallback(async () => {
     if (!project) return;
@@ -543,8 +551,8 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     <div className="st cb" onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); if (e.dataTransfer.files?.length && view !== "understanding") incoming(e.dataTransfer.files); }}>
       <PageHeader
         title="Content Studio"
-        sub={audio ? "Drop a video. SOCIA puts in a song from your playlist that fits your taste, and you can hear the others and pick one." : editing ? "Put in your clips, then write what you want or add a video to copy. SOCIA cuts it, and you finish it in the editor." : "Drop your raw clips. SOCIA finds the posts in them, makes the videos and schedules them after you check the list."}
-        status={meta ? <span className="ov-status"><i className={meta.transcription ? "live" : ""} />{meta.transcription ? "Speech is transcribed with timestamps" : "No transcription service configured. Clips are understood from frames and measured sound"}</span> : null}
+        sub={audio ? "Drop a video. SOCIA puts in a song from your playlist that fits your taste, and you can hear the others and pick one." : editing ? "Put in your clips, then write what you want or add a video to copy. SOCIA cuts it, and you finish it in the editor." : "Drop your raw clips. SOCIA finds the videos in them and makes them."}
+        status={meta && !project ? <span className="ov-status"><i className={meta.transcription ? "live" : ""} />{meta.transcription ? "Speech is transcribed with timestamps" : "No transcription service configured. Clips are understood from frames and measured sound"}</span> : null}
         actions={
           <>
             {(project || custom) && view !== "understanding" && <button type="button" className="ov-btn ghost" onClick={backToStart}><FolderOpen size={14} /> {editing ? "Your videos" : "Projects"}</button>}
@@ -554,9 +562,10 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
         }
       />
       {modeTabs}
-      {/* What goes viral in the niche: the cuts follow it (lib/nicheScan). Only while researching or once there is a playbook. */}
-      {/* The Video editor shows a small row of Reels to make the video like instead (components/studio/Inspiration.tsx). */}
-      {!audio && !editing && <NicheScanCard compact />}
+      {/* What goes viral in the niche, as the Reels' own covers (components/studio/NicheReels.tsx). The cuts still follow
+          the written playbook (lib/nicheScan); it is no longer printed here. The Video editor has its own row of
+          Reels to make the video like (components/studio/Inspiration.tsx). */}
+      {!audio && !editing && view !== "builder" && view !== "custom" && view !== "manual" && <NicheReels />}
 
       {migration && (
         <div className="ov-card st-error cb-notice"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Build from Clips isn&apos;t set up in the database yet</b><p>{migration}</p></div></div>
@@ -682,18 +691,27 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
       {!editing && view === "yield" && project?.yield && (
         <>
-          {!editing && <BatchPanel key={project.id} project={project} autoBuild={meta ? meta.autoBuild : null} />}
-          <YieldView y={project.yield} clips={project.clips} builds={project.builds} onOpen={(o) => void openOpportunity(o)} onAddMore={() => setAdding(true)} stale={stale} outcomes={learn?.outcomes} />
-          <div className="ov-card cb-manual">
-            <div><b><Scissors size={14} /> Edit the clips yourself</b><small>Cut, arrange, reframe and add text to every clip in this project, then export. No AI, nothing counted against your plan.</small></div>
-            <button type="button" className="ov-btn ghost small" disabled={manualBusy} onClick={() => void openManual()}>{manualBusy ? <Loader2 size={13} className="spin" /> : null} Open the editor</button>
+          <YieldView y={project.yield} clips={project.clips} builds={project.builds} onMake={makeOpportunity} canMake={meta ? meta.autoBuild : null} onAddMore={() => setAdding(true)} stale={stale} outcomes={learn?.outcomes} />
+          {/* The other ways to make videos from these clips, one click away instead of three panels open at once. */}
+          <div className="sd-other" role="group" aria-label="Other ways to make videos from these clips">
+            <span>Or</span>
+            {project.yield.opportunities.length > 0 && (
+              <button type="button" className={`ov-btn ghost small${more === "batch" ? " is-on" : ""}`} aria-expanded={more === "batch"} onClick={() => setMore(more === "batch" ? null : "batch")}><CalendarClock size={13} /> Make them all and schedule</button>
+            )}
+            <button type="button" className={`ov-btn ghost small${more === "brief" ? " is-on" : ""}`} aria-expanded={more === "brief"} onClick={() => setMore(more === "brief" ? null : "brief")}><PenLine size={13} /> Describe a different video</button>
+            <button type="button" className="ov-btn ghost small" disabled={manualBusy} onClick={() => void openManual()}>{manualBusy ? <Loader2 size={13} className="spin" /> : <Scissors size={13} />} Edit the clips yourself</button>
           </div>
-          <BriefPanel projectId={project.id} viewerId={viewerId} canMake={meta ? meta.autoBuild : null} onOpen={(id, title) => setCustom({ id, title })} />
+          {more === "batch" && <BatchPanel key={project.id} project={project} autoBuild={meta ? meta.autoBuild : null} />}
+          {more === "brief" && <BriefPanel projectId={project.id} viewerId={viewerId} canMake={meta ? meta.autoBuild : null} onOpen={(id, title) => setCustom({ id, title })} />}
         </>
       )}
 
       {!editing && view === "opportunity" && project && openOpp && (
-        <OpportunityView o={openOpp} build={build} clips={project.clips} loading={buildLoading} error={buildError} onBack={() => { setOpenOpp(null); setBuild(null); }} onRetry={() => void openOpportunity(openOpp)} canMake={meta ? meta.autoBuild : null} onMake={() => setBuilding(true)} />
+        buildError ? (
+          <div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t get &ldquo;{openOpp.title}&rdquo; ready</b><p>{buildError}</p><div className="st-row-actions"><button type="button" className="ov-btn ghost small" onClick={() => void openOpportunity(openOpp)}><RefreshCw size={12} /> Try again</button><button type="button" className="ov-btn ghost small" onClick={leaveOpportunity}>Back to the ideas</button></div></div></div>
+        ) : (
+          <div className="ov-card sd-making" role="status"><Loader2 size={18} className="spin" aria-hidden /><div><b>Getting &ldquo;{openOpp.title}&rdquo; ready</b><small>SOCIA is planning the cut from your clips. It opens in the editor next.</small></div></div>
+        )
       )}
 
       {view === "custom" && custom && (
@@ -705,7 +723,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
       )}
 
       {view === "builder" && openOpp && build && (
-        <ClipBuilder buildId={build.id} title={openOpp.title} onBack={() => { setBuilding(false); void openOpportunity(openOpp); }} />
+        <ClipBuilder buildId={build.id} title={openOpp.title} onBack={leaveOpportunity} />
       )}
 
       <div className="st-privacy"><Lock size={11} /> Clips are measured on your device and stored privately. SOCIA counts a post only when the footage supports it.</div>

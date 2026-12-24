@@ -1285,8 +1285,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   }, [data?.autoQc, edl, playerProps, past.length, dirty, motionDone]);
 
   // -------------------------------------------------------------- render ----
-  if (planError) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back to the guide</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact /></div></div></div>;
-  if (loadErr) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back to the guide</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t open the video editor</b><p>{loadErr}</p><button type="button" className="ov-btn ghost small" onClick={() => setLoadTry((n) => n + 1)}><RefreshCw size={12} /> Try again</button></div></div></div>;
+  if (planError) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><PlanNotice error={planError} compact /></div></div></div>;
+  if (loadErr) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t open the video editor</b><p>{loadErr}</p><button type="button" className="ov-btn ghost small" onClick={() => setLoadTry((n) => n + 1)}><RefreshCw size={12} /> Try again</button></div></div></div>;
   if (!data || !edl || !tl) return <div className="cbb"><div className="ov-card st-progress"><ul><li className="on"><i />Loading the cut and your clips</li></ul></div></div>;
 
   const busy = Boolean(regen) || saving || (exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error");
@@ -1298,7 +1298,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   return (
     <div className="cbb">
       <div className="cbb-head">
-        <button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> {data.manual ? "Back to your clips" : "Back to the guide"}</button>
+        <button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> {data.manual ? "Back to your clips" : "Back"}</button>
         <div className="cbb-head-actions">
           {data.canEdit && <button type="button" className={`ov-btn ${dirty ? "primary" : "ghost"} small sd-save`} disabled={!dirty || busy} title="Save (Ctrl+S or Cmd+S)" onClick={() => void save()}>{saving ? <Loader2 size={13} className="spin" /> : dirty ? <Save size={13} /> : <Check size={13} />} {saving ? "Saving" : dirty ? "Save" : "Saved"}</button>}
           {build.renderUrl && exp.phase === "idle" && <button type="button" className="ov-btn ghost small" disabled={downloading} title="Save the last video made from this cut to your device" onClick={() => void downloadRender(build.renderUrl!)}>{downloading ? <Loader2 size={13} className="spin" /> : <Download size={13} />} Download video</button>}
