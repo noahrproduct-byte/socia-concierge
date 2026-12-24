@@ -317,3 +317,27 @@ with the video). What was missing for a script from Ask SOCIA: its own "Say:" li
 - Weekly usage 29% against Noah's 35% stop (resets 2026-12-27 07:00 UTC).
 - No keyword detectors for creative instructions: parsing SOCIA's own script format (its fixed headings) is
   structure, not interpretation; anything a person typed freely stays with the model.
+
+## Real remake, 2026-12-23 (local copy of script-voiceover at 25d2a18c, Noah signed in, Salvo's Pizza)
+
+Run from the Ask SOCIA handoff link with the Salvo's script, six of the seven clips reused from stored footage
+(copy_38C44813 is not in the stored list), no voiceover. Two makes, 3 credits each: the first was cut off when
+Chrome dropped the background tab after the model's first pass (build 8d5d8915, 29 s, lines overlapping, never
+checked or rendered); the second ran to the end (build b2eae52a, project 9e73ad30).
+
+What the finished video shows (read from the saved cut and from frames of the rendered file):
+- Length 37.1 s for a 38 s script, 9 shots from all 6 clips, 1080 x 1920. PASS.
+- Order of beats follows the script; every shot has the slow push-in. PASS.
+- Designed text (bold sans line + italic serif word) on six lines; the 78-character opening line stays plain
+  (known limit). PASS with that limit.
+- No added end card; the last shot is the Salvo's box. PASS.
+- On-screen lines: 7 of 9. FAIL. "Call today to place your holiday order" was put in the cut's `cta` field and
+  is not drawn; "Merry Christmas from our family to yours" is not in the cut at all. No text after 26.3 s, so
+  the last 11 seconds are bare. SOCIA's own notes still say all nine lines are used.
+- The result screen says "SOCIA wrote the words on screen from what it saw in the clips" for lines that are the
+  person's own script. Wrong label.
+- Voiceover: the option opens on "Write my own script" with the five Say lines and "About 33 seconds to say for
+  a 38-second video" (seen on screen). No audio could be made: the local copy has no voice service key
+  ("Voiceovers aren't set up on SOCIA yet"), so the voice itself is still untested.
+- Nothing was published, scheduled or saved as a draft.
+
