@@ -11,6 +11,7 @@ import { Button, Card, CardHeader, CardSource } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import { nothingRead, type Evidence, type Pattern, type Playbook, type TextTemplate } from "@/lib/nicheScan/playbook";
 import { day, pausedLineFor } from "@/lib/nicheScan/cardLines";
+import { basisClause } from "@/lib/library/evidence";
 
 const POLL_MS = 5000;
 
@@ -86,7 +87,7 @@ function PlaybookView({ p }: { p: Playbook }) {
       )}
       {p.notes.length > 0 && <p className="s-niche-note">{p.notes.join(" ")}</p>}
       <CardSource>
-        From {p.scanned.studied} studied of {p.scanned.reels} Reels and Shorts by {p.scanned.accounts} accounts in your niche, read through Instagram&rsquo;s and YouTube&rsquo;s official data on {day(p.builtAt)}. Other accounts&rsquo; results, not a forecast for yours. SOCIA&rsquo;s editor and plans follow it.
+        From {p.scanned.studied} studied{p.scanned.basis && basisClause(p.scanned.basis) ? ` (${basisClause(p.scanned.basis)})` : ""} of {p.scanned.reels} Reels and Shorts by {p.scanned.accounts} accounts in your niche, read through Instagram&rsquo;s and YouTube&rsquo;s official data on {day(p.builtAt)}. Other accounts&rsquo; results, not a forecast for yours. SOCIA&rsquo;s editor and plans follow it.
       </CardSource>
     </>
   );

@@ -853,7 +853,8 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
 export async function playbookText(client: Supa, scopeId: string): Promise<string> {
   const { playbook } = await readStoredPlaybook(client, scopeId);
   // With LIBRARY_READ on, each format says how long it has held up (lib/nicheScan/playbookHistory.ts). Off: as before.
-  return playbookPrompt(playbook, libraryReadOn() ? historyForPrompt(playbook) : {});
+  // With it on, the text also says how many studies saw frames inside the video and how many only the cover.
+  return playbookPrompt(playbook, libraryReadOn() ? { ...historyForPrompt(playbook), evidence: true } : {});
 }
 
 /**

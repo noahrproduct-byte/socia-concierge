@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { legacyStudyKey, reusable, splitBatch, studyKey, STUDY_REUSE_MS, type StoredStudy } from "./studyCache";
+import { fieldsOf, legacyStudyKey, reusable, saveStudies, splitBatch, studyKey, STUDY_REUSE_MS, type StoredStudy } from "./studyCache";
+import type { WatchedReel } from "./playbook";
 import { freeRefreshDue, FREE_REFRESH_MS } from "./run";
 import type { ScanReel } from "./plan";
 
@@ -54,5 +55,29 @@ describe("free brands' automatic refresh", () => {
     expect(freeRefreshDue("lite", week, now)).toBe(false);
     expect(freeRefreshDue("lite", new Date(now.getTime() - FREE_REFRESH_MS).toISOString(), now)).toBe(true);
     expect(freeRefreshDue("lite", null, now)).toBe(true);
+  });
+});
+
+describe("a kept study carries what it rests on", () => {
+  it("a reused study comes back with its sources, and an older one has them worked out, without the findings in the scan state", () => {
+    const r = reel("R1", "https://www.instagram.com/reel/ABC/");
+    const old = splitBatch([r], new Map([[studyKey(r)!, study(now, "cover")]]), now).reused[0];
+    expect(old.evidence).toMatchObject({ frames: false, cover: true, frameCount: 0 });
+    expect("findings" in old).toBe(false);
+    const kept = { ...study(now, "frames"), evidence: { v: 1 as const, frames: true, frameCount: 3, framesToSec: 6, cover: true, caption: false, numbers: false, measured: false, audio: false, transcript: false }, findings: {} as never };
+    const back = splitBatch([r], new Map([[studyKey(r)!, kept]]), now).reused[0];
+    expect(back.evidence?.frameCount).toBe(3);
+    expect("findings" in back).toBe(false);
+  });
+
+  it("keeps the sources and each finding's basis and confidence with the study", async () => {
+    const rows: { niche: string; data: StoredStudy }[] = [];
+    const svc = { from: () => ({ upsert: async (r: typeof rows) => { rows.push(...r); return { error: null }; } }) };
+    const w = { ...reel("R1", "https://www.instagram.com/reel/ABC/"), ...study(now, "cover") } as unknown as WatchedReel;
+    await saveStudies(svc, [w], now);
+    expect(rows[0].data.evidence).toMatchObject({ frames: false, cover: true });
+    expect(rows[0].data.findings?.format).toEqual({ basis: "cover", confidence: "low" });
+    expect(rows[0].data.findings?.onScreenText).toEqual({ basis: "cover", confidence: "high" });
+    expect(fieldsOf(w).evidence?.audio).toBe(false);
   });
 });
