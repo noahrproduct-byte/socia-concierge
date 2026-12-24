@@ -20,6 +20,21 @@ Progress:
 Builds on `docs/plans/creative-intelligence-engine-2026-12-20.md` (on main since PRs #645 and #655). Start a new
 branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on the merged branch `research-p1`.
 
+- E2 investigation: DONE (read only, 2026-12-24). Code not started.
+  - `no_file` is set when the account is read, not after a download: `lib/library/publicReels.ts` marks a Reel
+    `no_file` when Business Discovery returned no `media_url` for it; the scan's `no_file` (frames.ts) is the same
+    test. So all 1,492 of 3,250 are "Instagram gave no file". None is an expired link or a failed download.
+  - Every row is a Reel (photos and carousels are left out before the table), so none is unsupported content.
+  - It is not age: 51% of Reels under 30 days old have no file, 40% of those over 90 days. Expiry would show the reverse.
+  - It clusters by account: of 149 accounts with five or more Reels, 41 have no file for any Reel, 26 have a file
+    for every Reel, 71 are mixed. The API gives no reason per Reel; Meta's documented rule is that `media_url` is
+    left out for media with copyrighted material such as licensed audio. Which Reels that explains cannot be told.
+  - Download-stage failures (link expired, not found, timeout, unreadable) for Reels that did have a link: none
+    recorded in the 9 scans since 2026-12-21.
+  - Conclusion: retries cannot recover these, and nothing permitted can fetch them. What is left for E2 is
+    reporting: write a failed fetch back to `public_reels.availability` (the writer only ever sets ok or no_file),
+    and the admin page lines.
+
 ## Rules from the brief
 
 - Small phases, existing infrastructure only. Tests, type check and lint for each phase.
