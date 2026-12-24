@@ -164,9 +164,9 @@ export default function NicheScanCard({ compact = false, statusOnly = false, ini
     const paused = view.playbook && !nothingRead(view.playbook) ? pausedLineFor(view) : null;
     if (!paused) return null;
     return (
-      <div className="s-niche-paused">
-        <p className="s-niche-note">{paused}</p>
-        <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Refresh now"}</Button>
+      <div className="s-niche-paused sd-niche-status">
+        <p className="s-niche-note"><b>Niche research.</b> {paused}</p>
+        <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research my niche now"}</Button>
         {error && <p className="s-niche-note" role="alert">{error}</p>}
       </div>
     );

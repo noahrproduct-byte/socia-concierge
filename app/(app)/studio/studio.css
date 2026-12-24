@@ -2140,3 +2140,8 @@
   line-height: var(--lh-meta);
   color: var(--ink-3);
 }
+
+/* The niche research's paused line above the niche Reels (components/NicheScanCard.tsx statusOnly). */
+.sd-niche-status {
+  margin-bottom: var(--sp-4);
+}

@@ -353,18 +353,21 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
 
   // Where the person's head is in each clip, measured here once and kept with the clip (lib/studioClips/measureHeads.ts),
   // so the cut is made knowing it. Only when the server asks for it. A clip that can't be measured is left as it is.
-  const measurePeople = useCallback(async (p: StudioProject | null) => {
+  // alive: whether the person is still where this started (openOpportunity's request); once they leave, measuring
+  // stops and the project is not reopened over whatever they moved to.
+  const measurePeople = useCallback(async (p: StudioProject | null, alive: () => boolean = () => true) => {
     if (!p?.measureHeads) return;
     const until = performance.now() + MEASURE_MS;
     let saved = false;
     for (const c of p.clips) {
+      if (!alive()) return;
       if (c.facts?.heads || !c.facts || !c.frames.length || !c.card || c.card.people === "none") continue;
       const heads = await measureHeads(c.frames, until);
       if (!heads) { if (performance.now() > until) break; continue; }
       const res = await fetch(`/api/studio/clips/${c.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ heads }), signal: AbortSignal.timeout(5000) }).catch(() => null);
       saved = saved || Boolean(res?.ok);
     }
-    if (saved) await openProject(p.id, true);
+    if (saved && alive()) await openProject(p.id, true);
   }, [openProject]);
 
   const openOpportunity = useCallback(async (o: Opportunity) => {
@@ -379,7 +382,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const get = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`).catch(() => null);
     if (!live()) return;
     if (get?.ok) { const b = await get.json().catch(() => null); if (!live()) return; if (b) { setBuild(b); return; } }
-    await measurePeople(project).catch(() => null);
+    await measurePeople(project, live).catch(() => null);
     if (!live()) return;
     const post = await fetch(`/api/studio/projects/${project.id}/opportunities/${o.idx}`, { method: "POST" }).catch(() => null);
     if (!live()) return;
