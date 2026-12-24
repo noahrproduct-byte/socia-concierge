@@ -162,7 +162,7 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
-- [ ] **6. Lasting learning.** (built except Manager's view, sections 7d and 7e) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
+- [x] **6. Lasting learning.** (sections 7d and 7e) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
       stops holding is marked and tested again.
 - [ ] **7. Autonomy and controls.** The three levels, the limits, pause, notices.
 - [ ] **8. In SOCIA Manager.** Start, approve, pause and change a test from the conversation.
@@ -330,7 +330,13 @@ the competitor scope. Any failed read, a missing table or schema-cache error inc
 6. **Autopilot's discovery** (built 2026-12-22, `growth-engine-stage-6b`): the newest 4 lessons join its `learned`
    input (`lessonsForAutopilot`), as leads from small tests, never a reason to propose a video as a test.
 
-Not yet: showing lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
+7. **Manager's Experiments view** (built 2026-12-23, `manager-lessons`): `testsView` takes the lessons. A finished test is
+   shown by its lesson, with its posts and numbers while their plans can still be read, so the page never advises what
+   the regular posts since have answered; one the strategy dropped stays. "Worth testing again" when it faded, stopped or
+   is old. The newest eight are shown, the rest under "older tests"; the conversation gets the same eight. When the
+   lessons can't be read, the page says so and gives no advice on a finished test.
+
+Not yet: a lesson's own page.
 
 ### 7e. Stage 6: does a lesson still hold in regular posts (built 2026-12-23 on `growth-engine-stage-6c`)
 

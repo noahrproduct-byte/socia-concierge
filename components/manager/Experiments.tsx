@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import type { ManagerData } from "@/lib/manager/overview";
 import { followerLine, type Direction } from "@/lib/growthEngine/state";
+import { LESSONS_KEPT } from "@/lib/growthEngine/lessons";
 import { STANDING_LABEL, type Standing, type TestView } from "@/lib/growthEngine/tests";
 import { fmtMultiplier } from "@/lib/multiplier";
 
@@ -14,7 +15,7 @@ type Growth = NonNullable<ManagerData["growth"]>;
 
 const MOVE: Record<Direction, string> = { up: "Up", down: "Down", steady: "About the same", unclear: "Not clear" };
 const MOVE_TONE: Record<Direction, string> = { up: "done", down: "ask", steady: "todo", unclear: "todo" };
-const TONE: Record<Standing, string> = { collecting: "todo", behind: "todo", promising: "set", confirmed: "done", fading: "ask", inconclusive: "todo", unsuccessful: "off", unfinished: "off" };
+const TONE: Record<Standing, string> = { collecting: "todo", behind: "todo", promising: "set", confirmed: "done", fading: "ask", inconclusive: "todo", unsuccessful: "off", unfinished: "off", recheck: "ask" };
 
 /** Inside Results: the last four weeks against the four before. */
 export function GrowthPart({ g }: { g: Growth }) {
@@ -55,7 +56,8 @@ function Test({ t }: { t: TestView }) {
       )}
       {t.same && <p>The same in each: {t.same.replace(/^\w/, (c) => c.toLowerCase())}</p>}
       <p>{t.reading}</p>
-      <p className="mg-next">{t.next}</p>
+      {t.next && <p className="mg-next">{t.next}</p>}
+      {t.ended && <p className="mg-source">Ended {t.ended}</p>}
       {t.posts.length > 0 && (
         <details>
           <summary>{t.posts.length} test {t.posts.length === 1 ? "post" : "posts"}, {t.posted} out, {t.measured} measured</summary>
@@ -75,7 +77,7 @@ function Test({ t }: { t: TestView }) {
 
 export function ExperimentsPart({ g, connected, canEdit }: { g: ManagerData["growth"]; connected: boolean; canEdit: boolean }) {
   if (!g) return <section className="mg-part" aria-labelledby="mg-exp"><header className="mg-part-head"><h2 id="mg-exp">Experiments</h2></header><p>The experiments couldn&apos;t be read just now. Reload the page in a minute.</p></section>;
-  const none = !g.active.length && !g.results.length;
+  const none = !g.active.length && !g.results.length && !g.unread, older = g.results.slice(LESSONS_KEPT);
   return (
     <>
       <section className="mg-part" aria-labelledby="mg-exp">
@@ -86,10 +88,16 @@ export function ExperimentsPart({ g, connected, canEdit }: { g: ManagerData["gro
         {g.active.length > 0 ? <ul className="mg-tests">{g.active.map((t) => <Test key={t.id} t={t} />)}</ul>
           : <p>{none ? "Nothing is being tested. Experiments are part of your strategy, and your weekly plan makes their test posts." : "No test is waiting for results."}</p>}
       </section>
-      {g.results.length > 0 && (
+      {(g.results.length > 0 || g.unread) && (
         <section className="mg-part" aria-labelledby="mg-exp-r">
-          <header className="mg-part-head"><h2 id="mg-exp-r">What we&apos;ve learned</h2></header>
-          <ul className="mg-tests">{g.results.map((t) => <Test key={t.id} t={t} />)}</ul>
+          <header className="mg-part-head"><h2 id="mg-exp-r">What we&apos;ve learned</h2>{g.unread && <p>SOCIA couldn&apos;t read what your finished tests taught just now, so some may be missing. Nothing is lost. Reload the page in a minute.</p>}</header>
+          {g.results.length > 0 && <ul className="mg-tests">{g.results.slice(0, LESSONS_KEPT).map((t) => <Test key={t.id} t={t} />)}</ul>}
+          {older.length > 0 && (
+            <details className="mg-older">
+              <summary>{older.length} older {older.length === 1 ? "test" : "tests"}</summary>
+              <ul className="mg-tests">{older.map((t) => <Test key={t.id} t={t} />)}</ul>
+            </details>
+          )}
         </section>
       )}
       {g.next && (

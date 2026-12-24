@@ -45,7 +45,7 @@ const SINCE: Partial<Record<Verdict, string>> = {
   supported: "typically beat your usual", not_supported: "typically fell below your usual",
   faded: "beat your usual at first, then fell below it", mixed: "showed no clear lead or miss against your usual",
 };
-const sinceLine = (s: Since) => (SINCE[s.verdict] ? ` Since then, ${n(s.measured, "regular post")} built on it ${SINCE[s.verdict]}.` : "");
+export const sinceLine = (s: Since): string => (SINCE[s.verdict] ? ` Since then, ${n(s.measured, "regular post")} built on it ${SINCE[s.verdict]}.` : "");
 
 /** What the result says, in one sentence, from the stored verdict only. */
 function said(r: LessonRow): string | null {
@@ -89,7 +89,7 @@ export function lessonsFrom(rows: LessonRow[], liveIds: ReadonlySet<string>, now
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, keep);
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+export const endedOn = (iso: string): string => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const why = (l: Lesson) => (l.recheck === "faded" ? "it stopped holding" : l.recheck === "stopped" ? (l.since?.verdict === "faded" ? "the latest regular posts built on it fell below your usual" : "the regular posts built on it since are below your usual") : `it ended over ${RECHECK_AFTER_DAYS} days ago and audiences change`);
 
 /**
@@ -108,9 +108,12 @@ export function lessonAction(l: Pick<Lesson, "verdict" | "recheck">): string {
   }
 }
 
+/** What a lesson says where its question is already the title above it. */
+export const lessonReading = (l: Pick<Lesson, "line" | "hypothesis">): string => l.line.replace(` The question: ${l.hypothesis}.`, "").replace(`: ${l.hypothesis}.`, ".");
+
 /** The newest lessons as evidence lines for the plan writer, the idea writer and Ask SOCIA. */
 export function lessonsEvidence(lessons: Lesson[], keep = LESSONS_KEPT): string {
-  return lessons.slice(0, keep).map((l) => `- [${l.id}, ended ${day(l.at)}] ${l.line}${l.recheck ? ` Worth testing again: ${why(l)}. Don't rely on it until a new experiment checks it.` : ""} Next: ${lessonAction(l)}`).join("\n");
+  return lessons.slice(0, keep).map((l) => `- [${l.id}, ended ${endedOn(l.at)}] ${l.line}${l.recheck ? ` Worth testing again: ${why(l)}. Don't rely on it until a new experiment checks it.` : ""} Next: ${lessonAction(l)}`).join("\n");
 }
 
 /**
@@ -164,7 +167,7 @@ export function lessonInsights(lessons: Lesson[], now: Date): InsightDraft[] {
     platform: null,
     title: `${l.recheck ? "Worth testing again" : "Learned from a test"}: ${l.hypothesis}`,
     observation: l.line,
-    metrics: [{ label: "Test posts measured", value: l.measured, unit: "count" as const, basis: `${VERDICT_LABEL[l.verdict]}, ended ${day(l.at)}` }],
+    metrics: [{ label: "Test posts measured", value: l.measured, unit: "count" as const, basis: `${VERDICT_LABEL[l.verdict]}, ended ${endedOn(l.at)}` }],
     posts: [],
     periodStart: null,
     periodEnd: l.at,
