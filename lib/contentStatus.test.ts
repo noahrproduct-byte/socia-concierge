@@ -13,7 +13,7 @@ const line = (r: ReturnType<typeof contentStatus>, canApprove = true, format: st
 const shots = (n: number) => Array.from({ length: n }, () => ({}) as { takes?: ReturnType<typeof addTake> | null });
 const post = (p: Partial<StatusPost>): StatusPost => ({ state: "draft", hasMedia: false, scheduledAt: null, ...p });
 
-describe("the six statuses, read from what is stored", () => {
+describe("the statuses, read from what is stored", () => {
   it("a filmed post with no footage needs footage, and says how many clips", () => {
     const r = contentStatus({ beats: shots(3) });
     expect(r.status).toBe("needs_footage");
@@ -124,6 +124,8 @@ describe("the six statuses, read from what is stored", () => {
     expect(contentStatus({}, stuck).status).toBe("scheduled");
     // Out is out: a published post is never stuck.
     expect(contentStatus({ posted: true }, stuck, NOW).status).toBe("published");
+    // Out on Instagram (it has an Instagram id) while another platform is still sending: out, not stuck.
+    expect(contentStatus({}, { calendar: post({ state: "publishing", hasMedia: true, scheduledAt: "2026-12-20T09:00:00Z", mediaId: "ig1" }) }, NOW).status).toBe("published");
   });
 
   it("scheduled says when, in the owner's zone", () => {

@@ -58,7 +58,7 @@ export function weekCounts(rows: WeekRow[]): WeekCounts {
   };
 }
 
-/** Most urgent first: a post that didn't go out, then waiting for approval, then needing footage, in week order. */
+/** Most urgent first: a post that didn't go out, then one not out yet (stuck in publishing), then waiting for approval, then needing footage, in week order. */
 const URGENCY: ContentStatus[] = ["failed", "stuck", "ready_for_approval", "in_creation", "needs_footage", "ready_to_create"];
 export function mostUrgent(rows: WeekRow[]): WeekRow | null {
   for (const s of URGENCY) {

@@ -212,6 +212,7 @@ function actionOf(it: ContentItem, item: PlanItem | undefined): { href: string; 
     case "scheduled":
     case "published":
     case "failed":
+    case "stuck":
       return { href: "/plan/calendar", label: "Open on the Calendar" };
     default:
       return { href: "/plan", label: "Open in the Planner" };

@@ -1,6 +1,6 @@
 // Where one planned post is, in the six words a business owner reads on Today and in Upcoming (Noah, 2026-12-20,
 // docs/plans/today-content-2026-12-20.md): Needs footage, Ready to create, In creation, Ready for approval, Scheduled,
-// Published (plus Skipped and Didn't go out). And the one line that says what to do next.
+// Published (plus Skipped, Didn't go out and Not out yet). And the one line that says what to do next.
 //
 // Read only from what is stored, never guessed: the plan post itself (its shots' footage, the person's marks, the
 // video project made for it), its Calendar entry (state, video, review, approval) and the post the editor saved from
@@ -65,6 +65,9 @@ export type StatusPost = {
   approval?: "pending" | "changes_requested" | null;
   /** A team member marked it ready for review (scheduled_posts.ready_at). */
   readyAt?: string | null;
+  /** Its Instagram id (scheduled_posts.published_media_id): set once it went out on Instagram, even while another
+   *  platform is still sending or failed. Such a post is out (lib/homeWeek.ts reads it the same way). */
+  mediaId?: string | null;
 };
 
 export type StatusFacts = {
@@ -120,7 +123,7 @@ export function contentStatus(item: StatusItem, facts: StatusFacts = {}, now?: D
   const out = (status: ContentStatus, why?: StatusResult["why"]): StatusResult => ({ status, kind, shots: shotsOut, post, ...(why ? { why } : {}) });
 
   if (item.decision?.status === "rejected") return out("skipped");
-  if (item.posted || post?.state === "published") return out("published");
+  if (item.posted || post?.state === "published" || post?.mediaId) return out("published");
   if (post && now && isStuckPublishing(post.state, post.scheduledAt, now)) return out("stuck");
   if (post && LIVE.includes(post.state)) return out("scheduled");
   if (post?.state === "failed") return out("failed");

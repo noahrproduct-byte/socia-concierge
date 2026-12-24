@@ -33,6 +33,18 @@ describe("the Planner week as a list", () => {
     expect(mostUrgent(rows)?.index).toBe(0);
   });
 
+  it("a post stuck in publishing reads Not out yet: counted as planned only, and second most urgent", () => {
+    const items = [item("Monday"), item("Tuesday"), item("Wednesday")];
+    const o = (i: number): ItemOutcome | null =>
+      i === 0 ? out("draft", { hasMedia: true }) : i === 1 ? out("publishing", { hasMedia: true, scheduledAt: "2026-12-21T09:00:00Z" }) : out("failed", { hasMedia: true });
+    const rows = weekRows(items, [0, 1, 2], (i) => ({ calendar: postOf(o(i)) }), new Date("2026-12-22T14:00:00Z"));
+    expect(rows.map((r) => [r.status, r.label])).toEqual([["ready_for_approval", "Ready for approval"], ["stuck", "Not out yet"], ["failed", "Didn't go out"]]);
+    expect(weekCounts(rows)).toEqual({ planned: 3, needsFootage: 0, inProgress: 1, done: 0 });
+    expect(mostUrgent(rows.slice(0, 2))?.index).toBe(1);
+    // Without a clock it reads as before.
+    expect(weekRows(items, [1], (i) => ({ calendar: postOf(o(i)) }))[0].status).toBe("scheduled");
+  });
+
   it("a post marked posted outside SOCIA is not read as a Calendar post", () => {
     expect(postOf(out("published", { manual: "manual" }))).toBeNull();
     expect(postOf(out("unscheduled"))).toBeNull();
