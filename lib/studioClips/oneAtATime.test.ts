@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { oneAtATime } from "./oneAtATime";
-import type { EdlText } from "./types";
+import { linesOneAtATime, oneAtATime } from "./oneAtATime";
+import type { Edl, EdlText } from "./types";
 
 const line = (id: string, at: number, end: number, more: Partial<EdlText> = {}): EdlText => ({ id, at, end, text: id, role: "mid", presetId: "hook_pair", ...more });
 const times = (ls: EdlText[]) => ls.map((l) => [l.id, l.at, l.end]);
@@ -62,11 +62,11 @@ describe("oneAtATime", () => {
     let seed = 20261223;
     const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const SLOTS = ["hook_pair", "caption_bar", "step_label"] as const;
-    for (let run = 0; run < 600; run++) {
+    for (let run = 0; run < 3000; run++) {
       const n = 2 + Math.floor(rnd() * 5);
       const ls = Array.from({ length: n }, (_, i) => {
         const at = Math.round(rnd() * 100) / 10, len = 0.5 + Math.round(rnd() * 40) / 10;
-        return line(`l${i}`, at, Math.round((at + len) * 100) / 100, { presetId: SLOTS[Math.floor(rnd() * (run % 3 === 0 ? 1 : 3))], ...(rnd() < 0.15 ? { byPerson: true as const } : {}) });
+        return line(`l${i}`, at, Math.round((at + len) * 100) / 100, { presetId: SLOTS[Math.floor(rnd() * (run % 3 === 0 ? 1 : 3))], ...(rnd() < (run % 2 ? 0.4 : 0.15) ? { byPerson: true as const } : {}) });
       });
       const got = oneAtATime(ls);
       const lo = Math.min(...ls.map((l) => l.at)), hi = Math.max(...ls.map((l) => l.end));
@@ -82,10 +82,39 @@ describe("oneAtATime", () => {
       for (const [x, y] of clashes(got)) {
         const a = got.find((l) => l.id === x)!, b = got.find((l) => l.id === y)!;
         const together = Math.max(a.end, b.end) - Math.min(a.at, b.at);
-        expect(a.byPerson || b.byPerson || together < 1, `run ${run}: ${x} [${a.at}, ${a.end}] and ${y} [${b.at}, ${b.end}]`).toBe(true);
+        // Only the three cases the function names may be left (oneAtATime.ts): two person-timed lines; two of SOCIA's
+        // under a second together; one of SOCIA's with under half a second clear of the person's line on both sides.
+        const s1 = a.byPerson ? b : a, p1 = a.byPerson ? a : b;
+        const allowed = a.byPerson && b.byPerson ? true : !a.byPerson && !b.byPerson ? together < 1 : p1.at - s1.at < 0.5 - 1e-9 && s1.end - p1.end < 0.5 - 1e-9;
+        expect(allowed, `run ${run}: ${x} [${a.at}, ${a.end}]${a.byPerson ? " (person)" : ""} and ${y} [${b.at}, ${b.end}]${b.byPerson ? " (person)" : ""}`).toBe(true);
       }
       // Run again on its own result: nothing more to do.
       expect(oneAtATime(got)).toEqual(got);
     }
+  });
+  it("makes way for a line the person timed when it comes on just before it and runs on past it (qa and sentinel round 2)", () => {
+    // qa: SOCIA [2, 8], the person's [2.2, 4], in either order in the list.
+    expect(times(oneAtATime([line("s", 2, 8), line("p", 2.2, 4, { byPerson: true })]))).toEqual([["s", 4, 8], ["p", 2.2, 4]]);
+    expect(times(oneAtATime([line("p", 2.2, 4, { byPerson: true }), line("s", 2, 8)]))).toEqual([["p", 2.2, 4], ["s", 4, 8]]);
+    // sentinel: SOCIA [0.8, 5], the person's [1, 2].
+    expect(times(oneAtATime([line("s", 0.8, 5), line("p", 1, 2, { byPerson: true })]))).toEqual([["s", 2, 5], ["p", 1, 2]]);
+    // Both come on together.
+    expect(times(oneAtATime([line("s", 1, 5), line("p", 1, 2, { byPerson: true })]))).toEqual([["s", 2, 5], ["p", 1, 2]]);
+    // Two of the person's in the way: after the first, then up to the second.
+    expect(times(oneAtATime([line("s", 2, 8), line("p1", 2.2, 4, { byPerson: true }), line("p2", 5, 6, { byPerson: true })]))).toEqual([["s", 4, 5], ["p1", 2.2, 4], ["p2", 5, 6]]);
+  });
+  it("leaves one of SOCIA's with under half a second clear of the person's line on both sides", () => {
+    const stuck = [line("s", 0.8, 2.3), line("p", 1, 2, { byPerson: true })];
+    expect(oneAtATime(stuck)).toEqual(stuck);
+  });
+  it("asks where a line is drawn when it is told (live type under captions is drawn at the top)", () => {
+    const ls = [line("a", 0, 3, { presetId: "hook_pair" }), line("b", 2, 5, { presetId: "caption_bar" })];
+    expect(oneAtATime(ls)).toEqual(ls);
+    expect(times(oneAtATime(ls, () => "top"))).toEqual([["a", 0, 2], ["b", 2, 5]]);
+    const edl = { text: ls, segments: [], captions: null } as unknown as Edl;
+    expect(linesOneAtATime(edl, {})).toBe(edl);
+    const same = { ...edl, text: [line("a", 0, 3), line("b", 2, 5)] } as Edl;
+    expect(linesOneAtATime(same, {}).text.map((t) => [t.at, t.end])).toEqual([[0, 2], [2, 5]]);
+    expect(linesOneAtATime({ ...same, text: [line("a", 0, 3)] } as Edl, {}).text).toHaveLength(1);
   });
 });

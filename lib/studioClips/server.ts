@@ -27,7 +27,7 @@ import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
 import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, partsMeet, trimToMax, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
-import { oneAtATime } from "./oneAtATime";
+import { linesOneAtATime, oneAtATime } from "./oneAtATime";
 import { decideJoins, joinsNote } from "./joins";
 import { trueIntents } from "./director";
 import { CHECK, endOpeningWithShot } from "./cutCheck";
@@ -813,6 +813,8 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   if (craft) replaceCut(edl, withSaid(edl, saidOf(row.edl)));
   if (craftOn(ownerId)) keepRemadeDesigns(edl, row, forEdl);
   offFaces(ownerId, edl, ordered);
+  // Last, before the record of how the cut was decided and the save (lastOneAtATime below).
+  lastOneAtATime(edl, forEdl);
   withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
   cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
@@ -1214,6 +1216,10 @@ export async function buildFromBrief(client: Supa, args: {
   // every step that moves shots, before the checks, which look for any frame of it still shown.
   // Any step since that took words out again (a length band, a style's pace): they go back in.
   keepWords();
+  // One line at a time in each place, now that the last step that re-times lines has run and before the checks: the
+  // finished-video repair parts two lines it finds in one place by moving one to another part of the frame, which
+  // leaves both up at once (three lines at once, 2026-12-24). Parted in time here, it finds nothing to move.
+  lastOneAtATime(edl, forEdl);
   // With the craft guide: what the model read in the request, and what it plainly says.
   const hides = craftOn(ownerId) ? hidingAfter({ hides: [], shows: [] }, prompt, edl.read ? { hide: hidesOf(edl), show: [] } : undefined).hides : undefined;
   replaceCut(edl, coverAndSpell(edl, usable, hides ? plainTyped(prompt) : prompt, acct.brandName, hides));
@@ -1239,6 +1245,8 @@ export async function buildFromBrief(client: Supa, args: {
     if (repaired) { replaceCut(edl, repaired.edl); edl.notes = [...edl.notes, ...repaired.notes]; cutAfter("Finished-video repairs", edl); }
   }
   offFaces(ownerId, edl, usable);
+  // Last, before the record of how the cut was decided and the save (lastOneAtATime below).
+  lastOneAtATime(edl, forEdl);
   // How this cut was decided, last, from what the steps above did (lib/creativeDecision/record.ts): the server's, never the browser's.
   // A brief cut's confirmed length reads `guidance` by itself (record.ts madeFrom, from the brief).
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
@@ -1541,6 +1549,18 @@ function movedChars(k: CutKnowledge | null, acct: AccountContext, engine: boolea
 const recordNotRead = (why: KnowledgeNotRead | null): { knowledgeNotRead?: "off" | "timed_out" | "failed" } => (why && why !== "empty" ? { knowledgeNotRead: why } : {});
 
 /** The cut, made what `next` is, in place: fields `next` does not have are removed (Object.assign cannot remove one). */
+/**
+ * One line at a time in each place (oneAtATime.ts linesOneAtATime) on a cut SOCIA makes from the model's answer: once
+ * the last step that re-times lines has run and before the checks (buildFromBrief), and as the last thing before the
+ * cut is stored (regenerateBuild, buildFromBrief, buildOpportunity). Steps after the cut is shaped move lines again
+ * (clips added so every clip is in, "keep everything I say"), and each line is drawn without looking at the others.
+ * Never called on a save of the person's own cut: a line they moved in the editor carries no mark, and stays put.
+ */
+function lastOneAtATime(edl: Edl, forEdl: ClipForEdl[]): void {
+  const next = linesOneAtATime(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])));
+  if (next !== edl) edl.text = next.text;
+}
+
 function replaceCut(edl: Edl, next: Edl): void {
   for (const k of Object.keys(edl) as (keyof Edl)[]) if (!(k in next)) delete edl[k];
   Object.assign(edl, next);
@@ -1922,6 +1942,8 @@ export async function buildOpportunity(client: Supa, args: { ownerId: string; ws
   replaceCut(edl, layOver(edl, forEdl, mustNotShow(rows)));
   if (edl.read && knowledge && savedSoftEdge(knowledge.pkg)) edl.edgeChosen = true;
   offFaces(ownerId, edl, used);
+  // Last, before the record of how the cut was decided and the save (lastOneAtATime below).
+  lastOneAtATime(edl, forEdl);
   // How this cut was decided (lib/creativeDecision/record.ts). Nothing was asked in words: the post is SOCIA's suggestion.
   const read = { block: knowledge?.blockRecord ?? null, ...recordNotRead(notRead as KnowledgeNotRead | null) };
   withRecord(edl, () => decided
