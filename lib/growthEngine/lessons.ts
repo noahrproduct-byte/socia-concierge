@@ -30,7 +30,7 @@ export type LessonRow = {
 export type Since = { verdict: Verdict; measured: number; endedAt: string; lastAt: string; at: string };
 
 /** `recheck` is why it may no longer hold, or false. */
-export type Lesson = { id: string; hypothesis: string; verdict: Verdict; measured: number; line: string; at: string; recheck: false | "faded" | "stopped" | "old"; since: Since | null };
+export type Lesson = { id: string; hypothesis: string; verdict: Verdict; measured: number; line: string; at: string; recheck: false | "faded" | "stopped" | "old"; since: Since | null; /** With versions: the one ahead, and the fewest posts any version has. */ ahead?: VersionKey; each?: number };
 
 /** A verdict a regular post can build on. */
 export const isLead = (v: Verdict): boolean => v === "supported" || v === "ahead";
@@ -47,11 +47,14 @@ const SINCE: Partial<Record<Verdict, string>> = {
 };
 export const sinceLine = (s: Since): string => (SINCE[s.verdict] ? ` Since then, ${n(s.measured, "regular post")} built on it ${SINCE[s.verdict]}.` : "");
 
+/** The fewest posts behind any one version. */
+const fewest = (r: LessonRow): number => { const vs = (r.versions ?? []).filter((v) => v?.key && v.label); return r.result?.posts && vs.length ? Math.min(...vs.map((v) => r.result!.posts?.[v.key] ?? 0)) : 0; };
+
 /** What the result says, in one sentence, from the stored verdict only. */
 function said(r: LessonRow): string | null {
   const res = r.result!, q = clean(r.hypothesis);
   const versions = (r.versions ?? []).filter((v) => v?.key && v.label);
-  const each = res.posts ? Math.min(...versions.map((v) => res.posts?.[v.key] ?? 0)) : 0;
+  const each = fewest(r);
   switch (res.verdict) {
     case "supported": return `Supported by ${n(res.measured, "test post")}${res.measured < CONFIRM_PER_VERSION ? ", a small sample" : ""}: ${q}. Other things changed in the same weeks, so it's a lead, not proof.`;
     case "not_supported": return `Not supported by ${n(res.measured, "test post")}: ${q}.`;
@@ -84,7 +87,7 @@ export function lessonsFrom(rows: LessonRow[], liveIds: ReadonlySet<string>, now
     // Regular posts that still beat the usual, and recently, are a newer answer than the experiment's age.
     const holding = since?.verdict === "supported" && !past(since.lastAt);
     const recheck = r.result.verdict === "faded" ? "faded" as const : stopped(since) ? "stopped" as const : past(at) && !holding ? "old" as const : false;
-    out.push({ id: r.experiment_id, hypothesis: clean(r.hypothesis), verdict: r.result.verdict, measured: r.result.measured, line: since ? line + sinceLine(since) : line, at, recheck, since });
+    out.push({ id: r.experiment_id, hypothesis: clean(r.hypothesis), verdict: r.result.verdict, measured: r.result.measured, line: since ? line + sinceLine(since) : line, at, recheck, since, ...(r.result.verdict === "ahead" && r.result.ahead ? { ahead: r.result.ahead, each: fewest(r) } : {}) });
   }
   return out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, keep);
 }

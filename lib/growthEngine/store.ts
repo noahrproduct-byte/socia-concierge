@@ -91,8 +91,10 @@ export async function pastQuestions(client: Supa, ownerId: string, wsId: string 
 export const resultOf = (r: ExperimentRow["result"]) => (r.verdict === "too_early" ? null : { verdict: r.verdict, measured: r.measured, ahead: r.versions?.ahead ?? null, posts: r.versions ? Object.fromEntries(r.versions.results.map((v) => [v.key, v.measured])) : null });
 
 /** A fresh copy of the same verdict keeps what its regular posts showed since (lib/growthEngine/since.ts). */
-const withSince = (fresh: ReturnType<typeof resultOf> | undefined, had: unknown) => {
+const withSince = (fresh: ReturnType<typeof resultOf> | undefined, had: unknown, ended: boolean) => {
   const old = had as LessonRow["result"] | undefined;
+  // A finished test gets no new posts, so a reading with fewer behind it only means its plans have rolled off.
+  if (ended && fresh && old && fresh.measured < old.measured) return old;
   return fresh && old?.since && old.verdict === fresh.verdict && old.ahead === fresh.ahead ? { ...fresh, since: old.since } : fresh;
 };
 
@@ -115,7 +117,7 @@ export async function recordExperiments(ctx: Pick<Ctx, "ownerId" | "workspace">,
       objective: strategy.primary_objective, hypothesis: e.hypothesis, variable: e.dimension ?? null, stays_same: e.same ?? null, versions: e.versions ?? [],
       status, platform: row?.result.versions?.platform ?? row?.result.tests.find((t) => t.multiplier != null)?.platform ?? had?.platform ?? null,
       // A result or platform that can't be read today doesn't erase the one kept.
-      result: withSince(row && resultOf(row.result), had?.result) ?? had?.result ?? null,
+      result: withSince(row && resultOf(row.result), had?.result, status !== "running") ?? had?.result ?? null,
       started_at: e.started_at ?? null, closed_at: status === "running" ? null : had?.closed_at ?? at, updated_at: at,
     };
     const w = had

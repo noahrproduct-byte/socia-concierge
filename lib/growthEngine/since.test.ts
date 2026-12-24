@@ -254,18 +254,23 @@ describe("keeping it on the record", () => {
 
   it("survives the daily refresh of an experiment the strategy still lists, unless its verdict changed", async () => {
     const kept = since("supported");
-    const refresh = async (verdict: string) => {
+    const refresh = async (verdict: string, measured = 5, status = "done") => {
       const had = { ...row(kept), workspace_id: null, platform: null };
       const svc = db({ growth_experiments: { data: [had] } });
       // The refresh reads the row back after writing it.
       const from = svc.from;
       svc.from = (t: string) => { const q = from(t); q.single = async () => ({ data: { id: "r1" }, error: null }); return q; };
-      const strat = { primary_objective: "o", experiments: [{ id: ID, hypothesis: "h", status: "done" }] } as never;
-      await recordExperiments({ ownerId: "o", workspace: null } as never, strat, [{ id: ID, hypothesis: "h", status: "done", result: { verdict, measured: 5, tests: [] } }] as never, [], NOW, svc);
-      return (svc.writes[0].set as { result: { since?: Since } }).result.since;
+      const strat = { primary_objective: "o", experiments: [{ id: ID, hypothesis: "h", status }] } as never;
+      await recordExperiments({ ownerId: "o", workspace: null } as never, strat, [{ id: ID, hypothesis: "h", status, result: { verdict, measured, tests: [] } }] as never, [], NOW, svc);
+      return (svc.writes[0].set as { result: { since?: Since; verdict: string; measured: number } }).result;
     };
-    expect(await refresh("supported")).toEqual(kept);
-    expect(await refresh("too_early")).toEqual(kept);
-    expect(await refresh("mixed")).toBeUndefined();
+    expect((await refresh("supported")).since).toEqual(kept);
+    expect((await refresh("too_early")).since).toEqual(kept);
+    expect((await refresh("mixed")).since).toBeUndefined();
+    // Some of its plans rolled off: fewer posts can't overturn, or shrink, the whole answer.
+    expect(await refresh("mixed", 3)).toMatchObject({ verdict: "supported", measured: 5, since: kept });
+    expect(await refresh("supported", 3)).toMatchObject({ measured: 5, since: kept });
+    // One still running is read as it stands.
+    expect(await refresh("mixed", 3, "running")).toMatchObject({ verdict: "mixed", measured: 3 });
   });
 });

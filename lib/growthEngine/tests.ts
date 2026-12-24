@@ -124,7 +124,7 @@ function lessonStanding(l: Lesson): Standing {
   if (l.recheck) return l.recheck === "faded" ? "fading" : "recheck";
   switch (l.verdict) {
     case "supported": return l.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
-    case "ahead": return "promising";
+    case "ahead": return (l.each ?? 0) >= CONFIRM_PER_VERSION ? "confirmed" : "promising";
     case "not_supported": return "unsuccessful";
     default: return "inconclusive";
   }
@@ -135,7 +135,7 @@ function lessonStanding(l: Lesson): Standing {
  * and numbers stay while the plans they came from can still be read (`row`); after that only what was kept is left.
  */
 function lessonView(l: Lesson, live?: { view: TestView; row: ExperimentRow }): TestView {
-  const whole = live && live.row.result.verdict === l.verdict && live.view.measured >= l.measured ? live.view : null;
+  const whole = live && live.row.result.verdict === l.verdict && (l.verdict !== "ahead" || live.row.result.versions?.ahead === l.ahead) && live.view.measured >= l.measured ? live.view : null;
   const old = l.recheck === "old" ? ` It ended over ${RECHECK_AFTER_DAYS} days ago, and audiences change.` : "";
   const base: TestView = whole ?? { id: l.id, title: live?.view.title ?? l.hypothesis, about: live?.view.about ?? null, how: live?.view.how ?? "", measure: live?.view.measure ?? "", standing: "inconclusive", planned: 0, posted: 0, measured: l.measured, needed: MIN_TESTS, reading: "", next: "", posts: [] };
   return {
@@ -160,6 +160,7 @@ export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment
     return !lessons && row.status !== "running" ? { ...view, next: "" } : view;
   });
   const kept = (lessons ?? []).filter((l) => !rows.some((r) => r.id === l.id)).map((l) => lessonView(l));
+  const order = (v: TestView) => (lessons ?? []).findIndex((l) => l.id === v.id);
   const open = (v: TestView) => v.standing === "collecting" || v.standing === "behind";
   const tested = [...experiments.flatMap((e) => [e.hypothesis, e.test, ...(e.versions ?? []).map((v) => `${v.label} ${v.does}`)]), ...past];
   // Posting more often is a plan, not something one post can test against another.
@@ -167,8 +168,10 @@ export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment
   return {
     active: views.filter(open),
     // A test that ended without a single post has nothing to tell.
-    results: [...views.filter((v) => !open(v) && !(v.standing === "unfinished" && !v.planned)), ...kept],
+    // What is still being tested first, then the finished ones, newest first.
+    results: [...views.filter((v) => !open(v) && !(v.standing === "unfinished" && !v.planned)), ...kept].sort((a, b) => order(a) - order(b)),
     ...(lessons ? {} : { unread: true }),
-    next: o ? { title: o.title, seen: o.observed, you: o.you, how: o.how } : null,
+    // With the lessons unread, a question a finished test answered could be suggested again.
+    next: o && lessons ? { title: o.title, seen: o.observed, you: o.you, how: o.how } : null,
   };
 }

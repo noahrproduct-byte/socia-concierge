@@ -292,6 +292,17 @@ describe("what finished tests taught, in the Manager", () => {
     expect(t).toMatchObject({ standing: "confirmed", measured: 7, posts: [] });
     expect(t.reading).toMatch(/^Supported by 7 test posts\./);
   });
+  it("calls a lead with enough posts of each version confirmed after the strategy dropped it too", () => {
+    const versions = [{ key: "a", label: "Question", does: "" }, { key: "b", label: "Claim", does: "" }] as LessonRow["versions"];
+    const of = (n: number) => testsView([], [], [], NOW, [], lessons({ ...row("egone", { verdict: "ahead", ahead: "a", measured: 2 * n, posts: { a: n, b: n } }), versions })).results[0];
+    expect(of(6)).toMatchObject({ standing: "confirmed" });
+    expect(of(6).reading).toContain("(6 posts of each)");
+    expect(of(4)).toMatchObject({ standing: "promising" });
+  });
+  it("lists the finished ones newest first, wherever they come from", () => {
+    const v = testsView(live([1.5, 1.4, 1.6, 1.3]), [], [], NOW, [], lessons(row("eaaa", {}, 60), row("enew", {}, 5), row("eold", {}, 70)));
+    expect(v.results.map((t) => t.id)).toEqual(["enew", "eaaa", "eold"]);
+  });
   it("marks an old one, and says why", () => {
     const [t] = testsView([], [], [], NOW, [], lessons(row("egone", {}, 120))).results;
     expect(t).toMatchObject({ standing: "recheck" });
