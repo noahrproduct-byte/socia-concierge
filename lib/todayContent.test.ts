@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { datedItems, entryFor, todayContent } from "./todayContent";
+import { datedItems, entryFor, mondayOf, todayContent } from "./todayContent";
 
 const TZ = "America/Chicago";
 type Item = { day: string; concept: string; hook: string; format: string; id?: string };
@@ -38,6 +38,15 @@ describe("which plan a day belongs to", () => {
   it("a day that isn't a weekday is left out rather than guessed", () => {
     const p = plan("A", "2026-12-20T20:00:00Z", ["Launch day", "Monday"]);
     expect(datedItems([p], TZ, "2026-12-21", 7).map((g) => g.item.day)).toEqual(["Monday"]);
+  });
+});
+
+describe("the Monday of a week", () => {
+  it("finds the Monday for every day of the week", () => {
+    expect(mondayOf("2026-12-21")).toBe("2026-12-21");
+    expect(mondayOf("2026-12-23")).toBe("2026-12-21");
+    expect(mondayOf("2026-12-27")).toBe("2026-12-21");
+    expect(mondayOf("2027-01-01")).toBe("2026-12-28");
   });
 });
 
@@ -132,6 +141,16 @@ describe("todayContent, end to end on stored rows", () => {
   it("still reads every post when the later Calendar columns are missing", async () => {
     const out = await todayContent(ctx(base(), "owner", { scheduled_posts: ["plan_item_id"] }), NOW);
     expect(out.todayItems[0].status).toBe("scheduled");
+  });
+
+  it("the week runs Monday to Sunday and keeps the days already gone", async () => {
+    // Wednesday 23 December 2026 in Chicago: Monday's post is in the week, not in today or what's coming up.
+    const out = await todayContent(ctx(base()), new Date("2026-12-23T15:00:00Z"));
+    expect(out.weekStart).toBe("2026-12-21");
+    expect(out.week.map((i) => i.date)).toEqual(["2026-12-21", "2026-12-22", "2026-12-25"]);
+    expect(out.todayItems).toEqual([]);
+    expect(out.upcoming.map((i) => i.date)).toEqual(["2026-12-25"]);
+    expect(out.hasPlan).toBe(true);
   });
 
   it("another owner's plan and posts are never read", async () => {

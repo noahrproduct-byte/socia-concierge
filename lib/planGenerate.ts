@@ -3,7 +3,8 @@
 // (SOCIA generates the coming week by itself). Usage metering and permission
 // checks happen in the callers; this only produces and stores the plan.
 import { patternsOf } from "./library/planPatterns";
-import { cleanEvidenceSplit, normalizePlanItem, withItemIds } from "./planItems";
+import { cleanEvidenceSplit, normalizePlanItem, resultsCited, withItemIds } from "./planItems";
+import { citedFindings } from "./intel/findingUse";
 import { planHeadline } from "./planHeadline";
 import { plainRead, plainReason, postNames } from "./plainReason";
 import { pickFilmRef, pickRef } from "./trendSignals";
@@ -63,6 +64,16 @@ export function parsePlanJson(text: string): unknown {
   }
 }
 
+/** Ways a sentence calls the post itself a test. What test posts showed ("your 5 test posts beat it") isn't one. */
+const CALLS_IT_A_TEST = [
+  /\b(?:part of|running|runs|as|is|it's|be) (?:an?|the|our|your|this) (?:[\w-]+ ){0,2}(?:test|experiment)\b(?! (?:posts?|results?))/i,
+  /\b(?:this|it|we|we're|to|will)(?: \w+)? (?:tests?|testing|experiment(?:s|ing)?)\b(?! (?:posts?|results?))/i,
+  /^\W*(?:tests?|testing) (?:whether|if|how|that|the|an?)\b/i,
+  /^\W*(?:an? )?(?:[\w-]+ ){0,2}(?:test|experiment)\W*$/i,
+];
+/** The text without the sentences that call the post a test. Pure. */
+const notATest = <S extends string | undefined>(text: S): S => (typeof text === "string" ? text.split(/(?<=[.!?])\s+/).filter((s) => !CALLS_IT_A_TEST.some((r) => r.test(s))).join(" ") : text) as S;
+
 /**
  * One post as the strategist wrote it, made into a saved plan item: the account's own posts it cited (P#)
  * become their links and numbers, the niche Reel it named becomes that Reel's link and numbers, the Reel to
@@ -71,7 +82,7 @@ export function parsePlanJson(text: string): unknown {
 export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evidence | null): Deliverable["weeklyPlan"][number] {
   const proven = evidence?.proven ?? [];
   const own = evidence?.ownPosts ?? [];
-  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id)]);
+  const known = new Set([...own.map((o) => o.id), ...proven.map((r) => r.id), ...(evidence?.findings ?? []).map((f) => f.ref)]);
   const cited = (p as { ownRefs?: unknown }).ownRefs;
   const ownPosts = Array.isArray(cited) ? own.filter((o) => cited.some((c) => typeof c === "string" && c.trim().toUpperCase() === o.id)).slice(0, 4) : [];
   const { ownRefs: _drop, ...rest } = p as typeof p & { ownRefs?: unknown };
@@ -91,7 +102,22 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   const ref = pickRef(p.reference, proven);
   const refId = typeof p.reference === "string" ? p.reference.trim().toUpperCase() : "";
   const patterns = patternsOf(ref, evidence?.provenStyles?.[refId] ?? null);
-  return normalizePlanItem({ ...rest, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(p.evidenceSplit, known) });
+  // An experiment's result is evidence too. A regular post that cites one it can build on carries its id, so its own
+  // result later says whether the lesson still holds (lib/growthEngine/since.ts). A finished experiment is never
+  // tested by a plan post, so the model putting one under `experiment` means the post builds on it.
+  const results = evidence?.experimentResults ?? [], ended = results.find((r) => r.ended && r.id === rest.experiment);
+  // It is a regular post then, so its reasons and its guess no longer call it a test: no result of a test will come.
+  if (ended) Object.assign(rest, {
+    experiment: undefined, version: undefined, rationale: notATest(rest.rationale), evidence: notATest(rest.evidence), purpose: notATest(rest.purpose), successMetric: notATest(rest.successMetric),
+    ...(/\b(?:experiments?|tests?|testing|tested)\b/i.test(rest.predictedPerformance ?? "") ? { predictedPerformance: "" } : {}),
+  });
+  const split = ended && p.evidenceSplit ? { ...p.evidenceSplit, reading: notATest(p.evidenceSplit.reading), expect: notATest(p.evidenceSplit.expect), basis: p.evidenceSplit.basis === "experiment" ? "data" as const : p.evidenceSplit.basis } : p.evidenceSplit;
+  const lines = Array.isArray(p.evidenceSplit?.observed) ? p.evidenceSplit.observed.filter((l) => typeof l === "string").join("\n") : "";
+  const leads = results.filter((r) => r.lead).map((r) => r.id);
+  // An experiment's result may also be cited as the stored finding made of it (F#, lib/intel/findingUse.ts), whose fingerprint names it.
+  const cites = new Set(citedFindings(lines)), found = (evidence?.findings ?? []).filter((f) => cites.has(f.ref)).map((f) => f.fingerprint.split(":")).filter(([kind]) => kind === "experiment" || kind === "lesson").map(([, id]) => id);
+  const builtOn = leads.filter((id) => id === ended?.id || found.includes(id) || resultsCited(lines, [id]).length);
+  return normalizePlanItem({ ...rest, builtOn: builtOn.length ? builtOn : undefined, patterns: patterns.length ? patterns : undefined, ref: ref ?? undefined, filmRef: filmRef ?? undefined, filmLike: filmRef ? p.filmLike : undefined, ownPosts: ownPosts.length ? ownPosts : undefined, evidenceSplit: cleanEvidenceSplit(split, known, results.map((r) => r.id)) });
 }
 
 const SAVED_COLS = "id, client_handle, niche, platform, data, created_at";
@@ -180,6 +206,8 @@ export async function generatePlanData(input: GenerateInput, brand: BrandDetail 
   }
   // Record what the plan was built from, so the report and history can say so.
   if (evidence) data.evidenceUsed = { ...evidence.used, references: data.weeklyPlan.filter((p) => p.ref).length };
+  // The stored findings behind the F# ids its posts may cite, so Home can name the posts a finding shaped (lib/intel/findingUse.ts).
+  if (evidence?.findings?.length) data.findingsUsed = evidence.findings;
   return data;
 }
 

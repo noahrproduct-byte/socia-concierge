@@ -20,7 +20,7 @@ export type ProductFeature = {
 };
 
 export const FEATURES: ProductFeature[] = [
-  { name: "Home (Overview, once called the Dashboard)", route: "/dashboard", does: "What to do today and how each connected account is doing, from the account's own data; comments waiting; a competitor preview.", doesNot: "No sample numbers; no predictions." },
+  { name: "Home (Overview, once called the Dashboard)", route: "/dashboard", does: "What to do today: today's video and its shots (filmed on /dashboard/film), the account's key numbers, one next move, this week's plan and Calendar posts, and what SOCIA has learned, from the account's own data. Goals, platforms, daily recommendations and what's working are on /dashboard/goals.", doesNot: "No sample numbers; no predictions." },
   { name: "Analytics", route: "/analytics", does: "Per-platform results: Overview, Content Performance (Top Content, Underperforming = below 70% of your median, By Format, Breakouts = 3x your median or more), Audience, Posting Times (Best Times to Post from your own past posts) and Growth.", doesNot: "It shows which posts did well or badly against your own median; it doesn't explain why, predict results or use industry-wide data.", gate: { key: "posting_time_analysis", plan: "starter" } },
   { name: "Reports", route: "/reports", does: "Performance summaries for this week, this month or 90 days, plus what SOCIA learned from experiments.", doesNot: "Not the niche news (that's the Weekly roundup)." },
   { name: "Weekly roundup", route: "/roundup", does: "Once a week: trending in your niche, competitor moves, your breakout posts, where you could win.", doesNot: "Takes no action; no audio.", gate: { key: "weekly_trend_roundup", plan: "starter" } },

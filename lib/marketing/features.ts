@@ -274,7 +274,7 @@ export const FEATURES: MarketingFeature[] = [
     preview: "today",
     related: ["weekly-content-planner", "best-posting-times", "analytics-reporting"],
     points: [
-      "Open your dashboard and see today's most useful step first.",
+      "Open your Goals page and see today's most useful step first.",
       "Recommendations follow your weekly plan and your time zone.",
       "Each one says why it matters today.",
     ],

@@ -19,7 +19,8 @@ import { loadExperiments } from "../experimentsLoad";
 import { recordExperiments } from "../growthEngine/store";
 import { EXPERIMENTS_PRODUCER, experimentInsights } from "../experiments";
 import { loadLessons } from "../growthEngine/store";
-import { LESSONS_PRODUCER, lessonInsights } from "../growthEngine/lessons";
+import { recordSince } from "../growthEngine/since";
+import { LESSONS_PRODUCER, lessonInsights, withoutLessons } from "../growthEngine/lessons";
 
 export const PRODUCERS = ["overview", "diagnostics"];
 
@@ -73,20 +74,24 @@ export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "
     // a verdict that changes reads as new learning (lib/experiments.ts).
     const strategy = await readStrategy(ctx).catch(() => null);
     const read = await loadExperiments(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now).catch(() => null);
-    const exp = experimentInsights(read?.rows ?? [], src.now);
     // The lasting record and the day's numbers for each test post (supabase/growth-experiments.sql); never fails the run.
     if (read) await recordExperiments(ctx, strategy, read.rows, read.posts, src.now).catch((e) => console.error("[growth] record", (e as Error)?.message ?? e));
-    const expStored = await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 }));
+    // Whether each lesson still holds in the regular posts built on it, kept before the lessons are read; never fails the run.
+    await recordSince(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now).catch((e) => console.error("[growth] since", (e as Error)?.message ?? e));
     // What ended experiments taught, kept as findings while the record lasts. Only when the strategy was read: without
     // it a running experiment would look ended (running ones are the experiments producer's).
     // A failed read (null) stores nothing, so the lessons already kept aren't marked as no longer showing.
     const learned = strategy ? await loadLessons(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now, undefined, 50) : null;
     const lessons = learned ? lessonInsights(learned, src.now) : null;
+    // One finding for each experiment: the lesson once it has ended, so the two never advise opposite things.
+    // When the test posts or the lessons couldn't be read, nothing is stored: what was kept stays as it was.
+    const exp = read && (learned || !strategy) ? experimentInsights(withoutLessons(read.rows, learned), src.now) : null;
+    const expStored = exp ? await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 })) : { added: 0, updated: 0, superseded: 0 };
     const lessonsStored = lessons ? await storeInsights(ctx, [LESSONS_PRODUCER], lessons, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 })) : { added: 0, updated: 0, superseded: 0 };
     const run: IntelRun = {
       ...stored,
       added: stored.added + expStored.added + lessonsStored.added, updated: stored.updated + expStored.updated + lessonsStored.updated, superseded: stored.superseded + expStored.superseded + lessonsStored.superseded,
-      found: drafts.length + exp.length + (lessons?.length ?? 0), platforms,
+      found: drafts.length + (exp?.length ?? 0) + (lessons?.length ?? 0), platforms,
     };
     await finishJob(ctx, job, { ok: true, result: run }).catch(() => undefined);
     return run;
