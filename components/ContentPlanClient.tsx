@@ -1199,7 +1199,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
-            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf);
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf, new Date());
             // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
             const whenOf = (k: number) => {
               const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;

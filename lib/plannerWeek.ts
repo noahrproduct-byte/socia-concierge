@@ -24,10 +24,10 @@ export function postOf(o: ItemOutcome | null | undefined): StatusPost | null {
   return { state: o.state, hasMedia: Boolean(o.hasMedia), scheduledAt: o.scheduledAt, review: o.review ?? null, readyAt: o.readyAt ?? null };
 }
 
-export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number) => StatusFacts): WeekRow[] {
+export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number) => StatusFacts, now?: Date): WeekRow[] {
   return order.map((index) => {
     const it = items[index];
-    const result = contentStatus(it, factsOf(index));
+    const result = contentStatus(it, factsOf(index), now);
     // Filming progress only while footage is the job: a shot counts once it has its footage or was marked filmed;
     // a skipped shot was not filmed.
     const beats = it.beats ?? [];
@@ -45,8 +45,8 @@ export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number
   });
 }
 
-/** Most urgent first: a post that didn't go out, then waiting for approval, then needing footage, in week order. */
-const URGENCY: ContentStatus[] = ["failed", "ready_for_approval", "in_creation", "needs_footage", "ready_to_create"];
+/** Most urgent first: a post that didn't go out, then one not out yet (stuck in publishing), then waiting for approval, then needing footage, in week order. */
+const URGENCY: ContentStatus[] = ["failed", "stuck", "ready_for_approval", "in_creation", "needs_footage", "ready_to_create"];
 export function mostUrgent(rows: WeekRow[]): WeekRow | null {
   for (const s of URGENCY) {
     const r = rows.find((x) => x.status === s);
