@@ -64,6 +64,16 @@ export function parsePlanJson(text: string): unknown {
   }
 }
 
+/** Ways a sentence calls the post itself a test. What test posts showed ("your 5 test posts beat it") isn't one. */
+const CALLS_IT_A_TEST = [
+  /\b(?:part of|running|runs|as|is|it's|be) (?:an?|the|our|your|this) (?:[\w-]+ ){0,2}(?:test|experiment)\b(?! (?:posts?|results?))/i,
+  /\b(?:this|it|we|we're|to|will)(?: \w+)? (?:tests?|testing|experiment(?:s|ing)?)\b(?! (?:posts?|results?))/i,
+  /^\W*(?:tests?|testing) (?:whether|if|how|that|the|an?)\b/i,
+  /^\W*(?:an? )?(?:[\w-]+ ){0,2}(?:test|experiment)\W*$/i,
+];
+/** The text without the sentences that call the post a test. Pure. */
+const notATest = <S extends string | undefined>(text: S): S => (typeof text === "string" ? text.split(/(?<=[.!?])\s+/).filter((s) => !CALLS_IT_A_TEST.some((r) => r.test(s))).join(" ") : text) as S;
+
 /**
  * One post as the strategist wrote it, made into a saved plan item: the account's own posts it cited (P#)
  * become their links and numbers, the niche Reel it named becomes that Reel's link and numbers, the Reel to
@@ -96,9 +106,12 @@ export function polishItem(p: Deliverable["weeklyPlan"][number], evidence: Evide
   // result later says whether the lesson still holds (lib/growthEngine/since.ts). A finished experiment is never
   // tested by a plan post, so the model putting one under `experiment` means the post builds on it.
   const results = evidence?.experimentResults ?? [], ended = results.find((r) => r.ended && r.id === rest.experiment);
-  // It is a regular post then, so nothing on it may still call it a test: no result of a test will come.
-  if (ended) Object.assign(rest, { experiment: undefined, version: undefined, ...(/^\W*(?:an?\s+)?(?:experiment|test)\W*$/i.test(rest.predictedPerformance ?? "") ? { predictedPerformance: "" } : {}) });
-  const split = ended && p.evidenceSplit?.basis === "experiment" ? { ...p.evidenceSplit, basis: "data" as const } : p.evidenceSplit;
+  // It is a regular post then, so its reasons and its guess no longer call it a test: no result of a test will come.
+  if (ended) Object.assign(rest, {
+    experiment: undefined, version: undefined, rationale: notATest(rest.rationale), evidence: notATest(rest.evidence), purpose: notATest(rest.purpose), successMetric: notATest(rest.successMetric),
+    ...(/\b(?:experiments?|tests?|testing|tested)\b/i.test(rest.predictedPerformance ?? "") ? { predictedPerformance: "" } : {}),
+  });
+  const split = ended && p.evidenceSplit ? { ...p.evidenceSplit, reading: notATest(p.evidenceSplit.reading), expect: notATest(p.evidenceSplit.expect), basis: p.evidenceSplit.basis === "experiment" ? "data" as const : p.evidenceSplit.basis } : p.evidenceSplit;
   const lines = Array.isArray(p.evidenceSplit?.observed) ? p.evidenceSplit.observed.filter((l) => typeof l === "string").join("\n") : "";
   const leads = results.filter((r) => r.lead).map((r) => r.id);
   // An experiment's result may also be cited as the stored finding made of it (F#, lib/intel/findingUse.ts), whose fingerprint names it.

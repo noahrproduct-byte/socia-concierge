@@ -143,22 +143,35 @@ export const resultsCited = (text: string, ids: readonly string[]): string[] => 
 
 /** Words that need something after them: an id taken away there leaves "one of your experiments" in its place. */
 const NEEDS = /\b(?:from|per|in|of|by|with|and|or|see|on|to|than|like|both|as|for|against|after)\s*$/i;
+/** Words that already name what the id stands for: "Your test e1abc was supported". */
+const NAMED = /\b(?:experiment|test|lesson|result|finding)s?\s*$/i;
+/** What joins two ids: "e1abc and e2def", "P3/e1abc". */
+const JOIN = "(?:[\\s,;:/+&]|\\b(?:and|or)\\b)";
+/** Nothing but the codes of posts, Reels and findings. */
+const CODES = /^\s*[PRF]\d{1,2}(?:[\s,;&/+]+(?:(?:and|or)\s+)?[PRF]\d{1,2})*\s*$/i;
 
 /**
  * The line without those ids. In the form the evidence uses, in brackets in front, the bracket goes. Anything else a
  * bracket says stays, a post or finding cited beside the id stays, and an id the sentence leans on becomes words.
  */
 function withoutResultIds(text: string, ids: readonly string[]): string {
-  const id = new RegExp(`\\b(?:${ids.join("|")})\\b`, "gi"), has = (s: string) => s.search(id) >= 0;
-  const stand = (before: string) => (NEEDS.test(before) ? "one of your experiments" : "");
-  let t = text.replace(/\[[^[\]]*\]|\([^()]*\)/g, (m: string, at: number, all: string) => {
+  const one = `\\b(?:${ids.join("|")})\\b(?:,?\\s*ended [A-Z][a-z]{2,8} \\d{1,2}, \\d{4})?`, has = (s: string) => new RegExp(one, "i").test(s);
+  // Ids named together go together, so no "and" is left between them.
+  const run = `${one}(?:${JOIN}+${one})*`, words = (m: string) => ((m.match(new RegExp(one, "gi")) ?? []).length > 1 ? "some of your experiments" : "one of your experiments");
+  let front = false;
+  // "[e1abc] and [e2def]" is one source list, like "[e1abc and e2def]".
+  const joined = text.replace(new RegExp(`\\[\\s*${run}\\s*\\](?:${JOIN}+\\[\\s*${run}\\s*\\])+`, "gi"), (m: string) => `[${m.replace(/[[\]]/g, "")}]`);
+  let t = joined.replace(/\[[^[\]]*\]|\([^()]*\)/g, (m: string, at: number, all: string) => {
     if (!has(m)) return m;
-    const left = m.slice(1, -1).replace(id, "").replace(/,?\s*ended [A-Z][a-z]{2,8} \d{1,2}, \d{4}/g, "").replace(/^[\s,:;]+|[\s,:;]+$/g, "").replace(/(?:\s*,){2,}/g, ",");
-    if (!/[\p{L}\p{N}]/u.test(left)) return stand(all.slice(0, at));
-    return m[0] === "[" && !/^\s*[PRF]\d{1,2}(?:[\s,&]+(?:and\s+)?[PRF]\d{1,2})*\s*$/i.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
+    const left = m.slice(1, -1).replace(new RegExp(`(${JOIN}*)${run}(${JOIN}*)`, "gi"), (x: string, before: string, after: string, i: number, inner: string) => (i === 0 || i + x.length === inner.length ? "" : before || after)).trim();
+    if (/[\p{L}\p{N}]/u.test(left)) return m[0] === "[" && !CODES.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
+    if (!all.slice(0, at).trim()) front = true;
+    return NEEDS.test(all.slice(0, at)) ? words(m) : "";
   });
-  t = t.replace(id, (_m: string, at: number, all: string) => (/^\s*[:,-]/.test(all.slice(at + _m.length)) && !all.slice(0, at).trim() || /\bexperiment\s*$/i.test(all.slice(0, at)) ? "" : "one of your experiments"));
-  t = t.replace(/\s+/g, " ").replace(/\s+([.,:;])/g, "$1").trim().replace(/^(?:[,:;.]\s*|[-\u2013\u2014]\s+)+/, "");
+  if (front) t = t.replace(new RegExp(`^${JOIN}+`, "i"), "");
+  t = t.replace(new RegExp(run, "gi"), (m: string, at: number, all: string) => (/^\s*[:,-]/.test(all.slice(at + m.length)) && !all.slice(0, at).trim() || NAMED.test(all.slice(0, at)) ? "" : words(m)));
+  // A dash or a point before a number may be part of it ("-40%", ".5x"), so it stays as written.
+  t = t.replace(/\s+/g, " ").replace(/\s+([,:;]|\.(?!\d))/g, "$1").trim().replace(/^(?:[,:;]\s*|\.(?!\d)\s*|[-\u2013\u2014]\s+(?!\d))+/, "");
   // A capital for a plain word only: "iPhone" and "@name" are written as they are.
   return /^[a-z]+(?![\p{L}])/u.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
@@ -189,7 +202,8 @@ export function cleanEvidenceSplit(v: unknown, known?: Set<string>, results?: re
     if (!raw) return [];
     if (!known) return [raw];
     const tests = resultsCited(raw, results ?? []), t = tests.length ? withoutResultIds(raw, tests) : raw;
-    const ids = [...(t.toUpperCase().match(CITED) ?? []), ...citedFindings(t)];
+    // Read from the line as it was written: taking an id out can take the brackets with it, and F# counts in brackets only.
+    const ids = [...(raw.toUpperCase().match(CITED) ?? []), ...citedFindings(raw)];
     return t && ids.length + tests.length > 0 && ids.every((id) => known.has(id)) ? [t] : [];
   }).slice(0, 4);
   const reading = clip(o.reading as string, 400) ?? "";

@@ -115,17 +115,19 @@ export function lessonsEvidence(lessons: Lesson[], keep = LESSONS_KEPT): string 
 
 /**
  * An experiment the strategy still lists as done is a lesson too. It is said once, as the lesson: the live reading would
- * go on advising what the regular posts since have answered. A running one is never a lesson.
+ * go on advising what the regular posts since have answered. A running one is never a lesson. With the lessons unread
+ * (null) only the running ones are left: a finished one may have stopped holding.
  */
-export function withoutLessons<T extends { id: string }>(experiments: T[], lessons: Pick<Lesson, "id">[] | null): T[] {
-  const ids = new Set((lessons ?? []).map((l) => l.id));
+export function withoutLessons<T extends { id: string; status?: string }>(experiments: T[], lessons: Pick<Lesson, "id">[] | null): T[] {
+  if (!lessons) return experiments.filter((e) => (e.status ?? "running") === "running");
+  const ids = new Set(lessons.map((l) => l.id));
   return experiments.filter((e) => !ids.has(e.id));
 }
 
-/** What a plan writer is told of experiments, and which of them a post may cite. `lessons` is every one, not only the newest. */
-export function experimentsForPlan(all: ExperimentRow[], lessons: Lesson[]): { experimentsBlock: string; lessonsBlock: string; experimentResults: { id: string; ended: boolean; lead: boolean }[] } {
+/** What a plan writer is told of experiments, and which of them a post may cite. `lessons` is every one, not only the newest, or null when they couldn't be read. */
+export function experimentsForPlan(all: ExperimentRow[], lessons: Lesson[] | null): { experimentsBlock: string; lessonsBlock: string; experimentResults: { id: string; ended: boolean; lead: boolean }[] } {
   const experiments = withoutLessons(all, lessons);
-  return { experimentsBlock: experimentsEvidence(experiments), lessonsBlock: lessonsEvidence(lessons), experimentResults: citableResults(experiments, lessons) };
+  return { experimentsBlock: experimentsEvidence(experiments), lessonsBlock: lessonsEvidence(lessons ?? []), experimentResults: citableResults(experiments, lessons ?? []) };
 }
 
 /** The experiments a plan post may cite as evidence: every one with a result in the prompt, and whether a post can build on it. */

@@ -84,13 +84,14 @@ export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "
     const learned = strategy ? await loadLessons(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, src.now, undefined, 50) : null;
     const lessons = learned ? lessonInsights(learned, src.now) : null;
     // One finding for each experiment: the lesson once it has ended, so the two never advise opposite things.
-    const exp = experimentInsights(withoutLessons(read?.rows ?? [], learned), src.now);
-    const expStored = await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 }));
+    // When the test posts or the lessons couldn't be read, nothing is stored: what was kept stays as it was.
+    const exp = read && (learned || !strategy) ? experimentInsights(withoutLessons(read.rows, learned), src.now) : null;
+    const expStored = exp ? await storeInsights(ctx, [EXPERIMENTS_PRODUCER], exp, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 })) : { added: 0, updated: 0, superseded: 0 };
     const lessonsStored = lessons ? await storeInsights(ctx, [LESSONS_PRODUCER], lessons, src.now).catch(() => ({ added: 0, updated: 0, superseded: 0 })) : { added: 0, updated: 0, superseded: 0 };
     const run: IntelRun = {
       ...stored,
       added: stored.added + expStored.added + lessonsStored.added, updated: stored.updated + expStored.updated + lessonsStored.updated, superseded: stored.superseded + expStored.superseded + lessonsStored.superseded,
-      found: drafts.length + exp.length + (lessons?.length ?? 0), platforms,
+      found: drafts.length + (exp?.length ?? 0) + (lessons?.length ?? 0), platforms,
     };
     await finishJob(ctx, job, { ok: true, result: run }).catch(() => undefined);
     return run;

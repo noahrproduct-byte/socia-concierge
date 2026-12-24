@@ -579,7 +579,7 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
 
   const [experiments, lessons] = await Promise.all([
     experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => []),
-    lessonsWs === undefined ? [] : loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date(), undefined, 50).then((l) => l ?? []),
+    lessonsWs === undefined ? [] : loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date(), undefined, 50),
   ]);
 
   return {

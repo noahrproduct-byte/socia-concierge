@@ -13,7 +13,7 @@ vi.mock("../planOutcomesLoad", async (real) => ({ ...(await real<object>()), loa
 
 const NOW = new Date("2026-12-23T12:00:00Z");
 const ago = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
-const ID = "emw1c21u00";
+const ID = "emw1c21u00", TWO = "emw1c21u03";
 type Item = Record<string, unknown>;
 const post = (o: Item = {}): Item => ({ day: "Monday", concept: "c", title: "t", builtOn: [ID], ...o });
 const plan = (id: string, made: number, items: Item[]) => ({ id, created_at: ago(made), data: { weeklyPlan: items } as never });
@@ -67,7 +67,7 @@ const since = (verdict: Since["verdict"], last = 20, ended = 60): Since => ({ ve
 const lesson = (r: LessonRow) => lessonsFrom([r], new Set(), NOW)[0];
 
 describe("a lesson with regular posts since", () => {
-  it("is marked for testing again once those posts fall below the usual, with the number and a next step", () => {
+  it("is marked for testing again once those posts fall below the usual, with a next step", () => {
     const l = lesson(row(since("not_supported")));
     expect(l.recheck).toBe("stopped");
     const text = lessonsEvidence([l]);
@@ -97,6 +97,12 @@ describe("a lesson with regular posts since", () => {
     expect(out.experimentsBlock).not.toContain(ID);
     expect(out.lessonsBlock).toContain("Leave it out of the next plan");
     expect(out.experimentResults).toEqual([{ id: ID, ended: true, lead: false }, { id: "e1run", ended: false, lead: true }]);
+  });
+  it("says nothing of a finished experiment while the lessons can't be read: it may have stopped holding", () => {
+    const live = (id: string, status: string) => ({ id, hypothesis: "h", status, result: { verdict: "supported", interpretation: "Beat the usual.", nextAction: "Make it a regular part of your plan." } }) as never;
+    const out = experimentsForPlan([live(ID, "done"), live("e1run", "running")], null);
+    expect(out.experimentsBlock).not.toContain(ID);
+    expect(out).toMatchObject({ lessonsBlock: "", experimentResults: [{ id: "e1run", ended: false, lead: true }] });
   });
   it("is as before without any, and a lesson that isn't a lead has none", () => {
     expect(lesson(row(null))).toMatchObject({ recheck: false, since: null });
@@ -130,8 +136,17 @@ describe("a plan post that cites an experiment's result", () => {
     expect(item({ ...test, experiment: "emw1c21u01" })).toMatchObject({ experiment: undefined, evidenceSplit: { basis: "data" } });
     expect(item({ ...test, experiment: "emw1c21u02" })).toMatchObject({ evidenceSplit: { basis: "experiment" }, predictedPerformance: "Experiment" });
   });
+  it("doesn't leave its reasons saying so either, and keeps what test posts showed", () => {
+    const moved = (o: Item) => item({ experiment: ID, evidenceSplit: { observed: [`[${ID}] Supported by 5 test posts.`], reading: "This tests whether faces win. Your 5 test posts beat your usual.", expect: "A small test.", basis: "experiment" }, ...o });
+    expect(moved({ rationale: "Part of a test in your strategy. People save faces.", purpose: "To test if faces win", successMetric: "Saves", predictedPerformance: "High confidence test" })).toMatchObject({
+      rationale: "People save faces.", purpose: undefined, successMetric: "Saves", predictedPerformance: "", evidenceSplit: { reading: "Your 5 test posts beat your usual.", expect: "" },
+    });
+    expect(moved({ rationale: "Your last test posts led. Customer testimonials work.", predictedPerformance: "Above your usual, like your testimonials" })).toMatchObject({ rationale: "Your last test posts led. Customer testimonials work.", predictedPerformance: "Above your usual, like your testimonials" });
+    // A post that really is a test keeps its words.
+    expect(item({ experiment: "emw1c21u02", rationale: "Part of a test in your strategy." }).rationale).toBe("Part of a test in your strategy.");
+  });
   it("takes the code out and leaves the rest of the sentence as it was meant", () => {
-    const of = (l: string) => cleanEvidenceSplit(split(l).evidenceSplit, new Set(["P3"]), [ID])?.observed[0];
+    const of = (l: string) => cleanEvidenceSplit(split(l).evidenceSplit, new Set(["P3", "P4"]), [ID, TWO])?.observed[0];
     for (const [wrote, reads] of [
       [`[${ID}] -40% saves on long intros.`, "-40% saves on long intros."],
       [`[${ID}, ended Dec 21, 2026] - faces first did 1.4x.`, "Faces first did 1.4x."],
@@ -143,6 +158,18 @@ describe("a plan post that cites an experiment's result", () => {
       [`${ID} was supported by 5 test posts.`, "One of your experiments was supported by 5 test posts."],
       [`${ID}: supported by 5 test posts.`, "Supported by 5 test posts."],
       [`Experiment ${ID} was supported (3 of 4 posts).`, "Experiment was supported (3 of 4 posts)."],
+      [`Your test ${ID} was supported by 5 posts.`, "Your test was supported by 5 posts."],
+      [`The faces-first lesson ${ID} held.`, "The faces-first lesson held."],
+      [`[${ID}] .5x your usual`, ".5x your usual"],
+      [`[${ID}] - 40% saves on long intros`, "- 40% saves on long intros"],
+      [`[${ID} and ${TWO}] Both.`, "Both."],
+      [`[${ID}, ended Dec 21, 2026, and ${TWO}, ended Dec 2, 2026] Both.`, "Both."],
+      [`[${ID}] and [${TWO}] Both.`, "Both."],
+      [`[${ID} and P3] Both.`, "[P3] Both."],
+      [`[P3, ${ID}, and P4] All three.`, "[P3, P4] All three."],
+      [`[P3/${ID}] Both.`, "[P3] Both."],
+      [`${ID} and ${TWO} agree.`, "Some of your experiments agree."],
+      [`From [${ID}, ${TWO}], faces lead.`, "From some of your experiments, faces lead."],
     ]) expect(of(wrote)).toBe(reads);
   });
   it("counts a result cited as its stored finding too, only when that experiment is a lead", () => {
@@ -162,7 +189,7 @@ describe("a plan post that cites an experiment's result", () => {
     const known = new Set(["P3"]);
     const of = (l: string) => cleanEvidenceSplit(split(l).evidenceSplit, known, [ID])?.observed;
     expect(of(`[P3, ${ID}] Your kitchen Reel led.`)).toEqual(["[P3] Your kitchen Reel led."]);
-    expect(of(`[P9, ${ID}] Your kitchen Reel led.`)).toEqual([]);
+    for (const l of [`[P9, ${ID}] Your kitchen Reel led.`, `[F9, ${ID}] Faces.`, `[F9/${ID}] Faces.`, `[F9 + ${ID}] Faces.`, `(F9) [${ID} F9] Faces.`]) expect(of(l)).toEqual([]);
   });
   it("survives a save from the browser, bounded and never beside a test", () => {
     const [p] = sanitizePlanItems([{ day: "Monday", concept: "c", builtOn: [ID, ID, "nope!", 4] }]);
