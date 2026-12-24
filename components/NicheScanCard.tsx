@@ -131,6 +131,8 @@ export default function NicheScanCard({ compact = false, statusOnly = false, ini
       const j = await res.json().catch(() => ({}));
       if (!res.ok) setError((j as { error?: string }).error ?? "SOCIA couldn't start the research. Try again in a few minutes.");
       else setView(j as ScanView);
+    } catch {
+      setError("SOCIA couldn't reach the server. Check your connection and try again.");
     } finally {
       setStarting(false);
     }

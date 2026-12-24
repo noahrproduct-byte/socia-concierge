@@ -390,6 +390,7 @@ export default function ClipsStudio({ viewerId, modeTabs, variant = "build", fro
     const j = await post.json().catch(() => null);
     if (!live()) return;
     if (!post.ok) { setBuildError(j?.error ?? "SOCIA couldn't build that idea just now. Try again."); return; }
+    if (!j) { setBuildError("SOCIA couldn't read the answer from the server. Try again."); return; }
     setBuild(j);
     setProject((p) => (p && !p.builds.includes(o.idx) ? { ...p, builds: [...p.builds, o.idx] } : p));
   }, [project, measurePeople]);
