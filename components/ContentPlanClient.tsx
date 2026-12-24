@@ -87,7 +87,7 @@ import { animatedHour, weekdayOf } from "@/lib/animated/day";
 const MakeWithAi = dynamic(() => import("@/components/animated/MakeWithAi"), { ssr: false });
 const WeekAnimator = dynamic(() => import("@/components/animated/WeekAnimator"), { ssr: false });
 import { PlanTaskRow, PlanTeamSummary, usePlanTasks } from "@/components/plan/PlanTasks";
-import { sameShot } from "@/lib/teamWork";
+import { responsibleFor, sameShot, shortName } from "@/lib/teamWork";
 import { reasonLabel, wholeSentences } from "@/lib/planItems";
 import { Tabs, TabList, Tab, TabPanel } from "@/components/system";
 import type { GrowthStrategy } from "@/lib/strategy";
@@ -259,7 +259,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         try { linked = new URLSearchParams(window.location.search).get("plan"); } catch { /* no-op */ }
         try { want = localStorage.getItem(OPEN_KEY); } catch { /* storage may be off */ }
         const open = plans.find((p) => p.id === linked) ?? plans.find((p) => p.id === want) ?? plans[0];
-        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home) opens that post at that shot.
+        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home and the hand-out bell) opens that post at that shot.
         try {
           const q = new URLSearchParams(window.location.search);
           const item = q.get("post");
@@ -755,6 +755,18 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   };
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
   // A shot handed to someone else stays theirs, even for the person filming the whole video.
+  // Who films shot k when someone else does (the shot's own task, else the whole video's): the shot steps back so the
+  // viewer moves on. Unfinished tasks only, on the shot as it was handed out (sameShot).
+  const handedTo = (itemId: string | undefined, k: number): string | null => {
+    if (!itemId || !team.state?.enabled) return null;
+    const post = data.weeklyPlan.find((p) => p.id === itemId);
+    const open = team.state.tasks.filter((t) => t.itemId === itemId && t.status !== "done" && sameShot(post?.beats, t.shot, t.shotLabel));
+    const t = responsibleFor(open, itemId, k);
+    if (!t || t.assigneeId === me) return null;
+    // Someone no longer in the workspace films nothing: the shot stays the viewer's to sort out, not crossed out.
+    const p = team.state.people.find((x) => x.userId === t.assigneeId);
+    return p ? shortName(p.label) : null;
+  };
   const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
@@ -1358,6 +1370,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       // On a locked plan only the viewer's own shots take footage, and only the whole video's person builds it.
                       filmable={footageLocked ? (k) => mineOn(post.id).some((t) => t.shot === k) || (wholeMine(post.id) && !takenByOthers(post.id, k)) : undefined}
                       canBuildVideo={!footageLocked || wholeMine(post.id)}
+                      handedTo={(k) => handedTo(post.id, k)}
                       onFilmed={(k, on) => void markShot(i, k, on)}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />

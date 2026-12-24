@@ -194,7 +194,7 @@ export default function PlanLab() {
           { userId: "sara", role: "admin", label: "sara@example.com", isYou: false },
         ];
         const t = (id: string, itemId: string, shot: number, shotLabel: string | null, assigneeId: string, stage: string) => ({ id, workspaceId: "ws", planId: "lab-plan", itemId, day: "Tuesday", title: "Lab post", assigneeId, assignedBy: "owner", dueOn: null, note: null, status: "open", postId: null, doneAt: null, doneBy: null, doneNote: null, createdAt: new Date().toISOString(), shot, shotLabel, stage, stageAt: null, footageAt: null, reviewNote: null, reviewedBy: null, reviewedAt: null });
-        const tasks = [t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), t("t2", "lab-item-0002", 1, "Version one", "sara", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "umar", "assigned")];
+        const tasks = [{ ...t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), dueOn: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) }, t("t2", "lab-item-0002", 1, "Version one", "sara", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "umar", "assigned")];
         return new Response(JSON.stringify({ enabled: true, canAssign: team === "owner", stages: true, people, tasks }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (film) {
