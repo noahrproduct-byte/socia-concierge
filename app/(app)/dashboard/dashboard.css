@@ -42,6 +42,14 @@
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
 }
+.dash-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  align-self: flex-start;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-meta);
+}
 .dash-hello h1 {
   margin: 0;
   color: var(--ink);
@@ -973,25 +981,26 @@ button.dash-stat {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- platforms ------------------------------------------------------------------------------ */
+/* ---- platforms: one row each, name and audience on the left, the action on the right --------- */
 .dash-plats {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--sp-2);
+  display: flex;
+  flex-direction: column;
 }
 .dash-plats li {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   min-height: var(--control-h-lg);
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface-raised);
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
   color: var(--ink-3);
+}
+.dash-plats li:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 .dash-plats li.is-on {
   color: var(--ink);
@@ -1001,17 +1010,102 @@ button.dash-stat {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 .dash-plat-body b {
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   font-weight: var(--fw-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .dash-plat-body small {
   color: var(--ink-3);
   font-size: var(--fs-meta);
   line-height: var(--lh-meta);
   font-variant-numeric: tabular-nums;
+}
+.dash-plat-act {
+  flex: none;
+  margin-left: auto;
+}
+
+/* ---- Today's recommendations (components/TodayCard.tsx): icon, what and why, one action ------ */
+.dash-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dash-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--border);
+}
+.dash-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.dash-row > svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+.dash-row.is-urgent > svg {
+  color: var(--danger-text);
+}
+.dash-row.is-chance > svg {
+  color: var(--success-text);
+}
+.dash-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dash-row-body b {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: var(--fw-medium);
+}
+.dash-row-body small {
+  color: var(--ink-2);
+  font-size: var(--fs-meta);
+  line-height: var(--lh-meta);
+  max-width: 72ch;
+}
+.dash-row-body small a {
+  color: inherit;
+  text-decoration: underline;
+}
+.dash-row-acts {
+  align-self: center;
+}
+@media (max-width: 640px) {
+  .dash-row {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .dash-row-acts {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* A part of a card after another, set apart by a rule (Goals page: the summary, then the bars). */
+.dash-sect {
+  margin-top: var(--sp-4);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--border);
+}
+.dash-sect > .dash-mini-label:first-child {
+  margin-top: 0;
 }
 
 /* ---- reposting thumbnails ------------------------------------------------------------------- */
@@ -1040,7 +1134,7 @@ button.dash-stat {
 
 /* ---- the briefing and the week's learning -------------------------------------------------- */
 .dash-brief {
-  margin-top: var(--sp-3);
+  margin-top: 0;
 }
 .dash-brief-lines {
   list-style: none;

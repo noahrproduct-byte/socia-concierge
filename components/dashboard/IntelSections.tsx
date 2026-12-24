@@ -146,7 +146,7 @@ export function WorksBars({ works, gap }: { works: WorkRow[]; gap?: string }) {
 const nicheLine = (n: NonNullable<AngleRow["niche"]>) =>
   n.leads && n.multiple != null ? `Leads in your niche, ${n.multiple}x` : "Not ahead in your niche";
 
-function AngleBars({ title, rows, label }: { title: string; rows: AngleRow[]; label: string }) {
+function AngleBars({ title, rows, label, named }: { title: string; rows: AngleRow[]; label: string; named: boolean }) {
   if (!rows.length) return null;
   const max = Math.max(1, ...rows.map((r) => r.multiple));
   return (
@@ -157,7 +157,7 @@ function AngleBars({ title, rows, label }: { title: string; rows: AngleRow[]; la
           <li key={`${r.platform}-${r.kind}-${r.label}`} role="img" aria-label={`${r.label} on ${GOAL_PLATFORM_NAME[r.platform]}: ${r.multiple} times your median, ${r.posts} posts${r.niche ? `. ${nicheLine(r.niche)}` : ""}`}>
             <span className="dash-bars-name">
               <b>{r.label}</b>
-              <small>{r.posts} posts</small>
+              <small>{r.posts} posts{named ? ` on ${GOAL_PLATFORM_NAME[r.platform]}` : ""}</small>
               {r.niche && <small className={r.niche.leads ? "dash-bars-lead" : undefined}>{nicheLine(r.niche)}</small>}
             </span>
             <Bar share={r.multiple / max} tone={r.multiple >= 1 ? "data" : "muted"} />
@@ -178,10 +178,12 @@ export function AngleSections({ intel }: { intel: IntelData }) {
   const hooks = intel.angles.filter((a) => a.kind === "hook").slice(0, 3);
   const topics = intel.angles.filter((a) => a.kind === "topic").slice(0, 3);
   const toTry = intel.nicheToTry;
+  // The same hook or topic can lead on two platforms: then each row says which, so no two rows read the same.
+  const named = new Set([...hooks, ...topics].map((a) => a.platform)).size > 1;
   return (
     <>
-      <AngleBars title="How your posts open" rows={hooks} label="Hooks against your median" />
-      <AngleBars title="What they're about" rows={topics} label="Topics against your median" />
+      <AngleBars title="How your posts open" rows={hooks} label="Hooks against your median" named={named} />
+      <AngleBars title="What they're about" rows={topics} label="Topics against your median" named={named} />
       {!intel.angles.length && intel.anglesGap && <p className="dash-note">{intel.anglesGap}</p>}
       {intel.nicheOn && (
         toTry.length > 0 ? (
