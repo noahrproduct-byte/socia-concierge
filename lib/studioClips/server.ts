@@ -27,6 +27,7 @@ import { decisionCostFrom, type UsageCall } from "./evals/cutCost";
 import { hasArrow, validateEdl, revalidateEdl, guideFromEdl, edlDurationSec, partsMeet, trimToMax, type ClipForEdl, type RawEdl } from "./edl";
 import { sanitizeFinish } from "./finish";
 import { applyPacing } from "./pacing";
+import { oneAtATime } from "./oneAtATime";
 import { decideJoins, joinsNote } from "./joins";
 import { trueIntents } from "./director";
 import { CHECK, endOpeningWithShot } from "./cutCheck";
@@ -1356,6 +1357,10 @@ export function shaped(raw: RawEdl, forEdl: ClipForEdl[], acct: AccountContext, 
   const moved = named?.some((t) => t.said) ? linesAfterCut({ ...valid, text: named.map((t) => ({ ...t, end: t.end ?? t.at + 2.5 })) as Edl["text"] }, shapedEdl) : null;
   const edl = keepPersonLines(shapedEdl, moved ? named!.map((t, i) => (t.said ? moved[i] : raw.text![i])) : raw.text, person);
   edl.text = keepBriefWords(edl.text, person);
+  // One line at a time in each place, on the finished cut: the pacing makes each line long enough to read without
+  // looking at the next one, and a shortened shot takes its lines along, so two lines that did not meet when the cut
+  // was validated can meet here (sentinel, 2026-12-23: the hook at 0 to 4 s over the next line from 2.85 s).
+  edl.text = oneAtATime(edl.text);
   // The words the captions highlight: the model's marks that were really said, then numbers and names (lib/studioClips/emphasis.ts).
   const emphasis = pickEmphasis(edl, Object.fromEntries(forEdl.map((c) => [c.id, c.words])), raw.emphasis);
   if (emphasis.length) edl.emphasis = emphasis;

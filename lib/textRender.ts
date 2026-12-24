@@ -6,7 +6,7 @@
 // safe zone) is pure and tested; only drawTextLayer() touches a canvas.
 import { canvasFont, ensureTextFonts } from "./textFonts";
 import type { SafeZoneId } from "./safeZones";
-import { OUTLINE_MAX_PX, TEXT_PRESETS, frameScale, safeZoneFor, type SafeZone, type TextFont, type TextPreset, type TextSlot, presetInStyle } from "./textPresets";
+import { OUTLINE_MAX_PX, PAIR_LEAD_MAX, TEXT_PRESETS, frameScale, safeZoneFor, type SafeZone, type TextFont, type TextPreset, type TextSlot, presetInStyle } from "./textPresets";
 import type { FontId } from "./studioClips/style";
 
 /** Width of a string in a canvas font; the tests pass a fake, the renderer a 2D context. */
@@ -185,11 +185,14 @@ export function layoutTextLayer({ preset, text, slot, width, height, measure, zo
   };
   // Shrink before breaking a word: a broken word is accepted only at the smallest size. With `fewest`, one line is
   // tried at every size first, then two, and so on up to the limit.
-  const fitBody = (bodyMax: number, fewest: boolean): { lines: LaidLine[]; px: number } | null => {
+  // `above` is a size the words must stay over to take fewer lines than they may (the key words under a wrapped
+  // lead stay clearly bigger than the lead: on one line when they can, else on two at a bigger size).
+  const fitBody = (bodyMax: number, fewest: boolean, above = 0): { lines: LaidLine[]; px: number } | null => {
     const limits = fewest ? Array.from({ length: bodyMax }, (_, i) => i + 1) : [bodyMax];
     for (const most of limits) {
       for (let s = preset.size.max; s >= preset.size.min; s -= 2) {
         const px = s * scale;
+        if (most < bodyMax && px < above) break;
         const ls = wrapAt(body, preset.font, px, innerW, spaced(px), preset.color, preset.lineHeight);
         const broke = ls.some((l) => l.broke);
         if (ls.length <= most && ls.every((l) => l.width <= innerW) && (!broke || s - 2 < preset.size.min)) return { lines: ls, px };
@@ -207,15 +210,18 @@ export function layoutTextLayer({ preset, text, slot, width, height, measure, zo
     // held under the size of the key words below it.
     // One line is kept only while it is big enough to read as a hook (oneLineMin): squeezed onto one line a long
     // lead came out as small print over a huge key (landscape, 2026-12-23).
+    // A short lead (the length a designed line always had, PAIR_LEAD_MAX) that fits one line stays on one, so a
+    // stored hook keeps the shape it was saved with.
     const many = preset.lead!.maxLines ?? 1;
     const one = fitLead(1, Infinity);
-    const wrapped = many > 1 && (!one || one[0].fontSize < (preset.lead!.oneLineMin ?? 0) * scale) ? fitLead(many, preset.lead!.wrapMax ?? Infinity) : null;
+    const asBefore = Boolean(one) && graphemes(lead ?? "").length <= PAIR_LEAD_MAX;
+    const wrapped = many > 1 && !asBefore && (!one || one[0].fontSize < (preset.lead!.oneLineMin ?? 0) * scale) ? fitLead(many, preset.lead!.wrapMax ?? Infinity) : null;
     const ls = wrapped && (!one || wrapped[0].fontSize > one[0].fontSize) ? wrapped : one;
     if (!ls) return { ...empty(), reason: "too_long" };
     leadLines = ls;
     if (body.length) {
       // Under a lead that wrapped, the key words stay on one line when they can, so the block is not five lines tall.
-      const got = fitBody(Math.max(1, Math.min(preset.maxLines - ls.length, preset.lead!.bodyMaxLines ?? preset.maxLines)), ls.length > 1);
+      const got = fitBody(Math.max(1, Math.min(preset.maxLines - ls.length, preset.lead!.bodyMaxLines ?? preset.maxLines)), ls.length > 1, ls.length > 1 ? ls[0].fontSize * 1.2 : 0);
       if (!got) return { ...empty(), reason: "too_long" };
       lines = got.lines; fontSize = got.px;
     } else lines = [];
@@ -239,7 +245,6 @@ export function layoutTextLayer({ preset, text, slot, width, height, measure, zo
   return { ...base, fits: true, reason: "ok", lead: leadLines.length > 0, leadLines: leadLines.length, box: { x, y, width: bw, height: bh }, lines, fontSize };
 }
 
-/** A person-readable reason a line doesn't fit its preset. */
 /**
  * The plain Caption a line is drawn as when its words do not fit its look, on one run of words: first as the Caption
  * is, then (words too wide even for that: a line of capitals at its full length) smaller and on as many lines as it
@@ -253,6 +258,7 @@ export function fallbackLayout(plain: TextPreset, args: Omit<Parameters<typeof l
   return { preset: roomy, layout: layoutTextLayer({ ...args, text, preset: roomy }) };
 }
 
+/** A person-readable reason a line doesn't fit its preset. */
 export function fitMessage(preset: TextPreset, layout: TextLayout): string | null {
   if (layout.fits || layout.reason === "empty") return null;
   // A look with a lead holds two parts of different sizes, so one character count would mislead.

@@ -42,7 +42,7 @@ export const TEXT_PRESET_IDS: TextPresetId[] = ["hook_pair", "step_label", "hook
 
 export type TextAnimation = "fade" | "pop";
 
-/** Colours for text on video: white on black, as CapCut's defaults are. Big Stat's number is the one accent. */
+/** Colours for text on video: white on black, as CapCut's defaults are. No look has an accent colour (Big Stat's number was yellow until 2026-12-23). */
 export const BRAND = { black: "#000000", white: "#ffffff", yellow: "#ffd400" } as const;
 
 export type TextFont = { family: FontId; weight: number; italic?: boolean };
@@ -167,7 +167,7 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
     align: "center", widthPct: 1, slot: "top", time: { start: 0, end: 3 }, animation: "fade",
   },
   caption_bar: {
-    id: "caption_bar", label: "Caption", hint: "White words with a black outline, low in the frame.", sample: "Open every day from 7am",
+    id: "caption_bar", label: "Caption", hint: "White words low in the frame, in the video's text look.", sample: "Open every day from 7am",
     // Three lines, so its 80 characters always fit the centred column (two lines at the smallest size held about 68,
     // and a line that does not fit is not drawn at all).
     font: BOLD, size: { min: 40, max: 56 }, lineHeight: 1.18, letterSpacing: 0,
@@ -212,7 +212,7 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
     align: "center", widthPct: 0.8, slot: "middle", time: { start: 0, end: 12 }, animation: "fade",
   },
   subtitle: {
-    id: "subtitle", label: "Plain Subtitle", hint: "Smaller white words with a black outline at the bottom. Fits over anything.", sample: "we start the dough at 5am",
+    id: "subtitle", label: "Plain Subtitle", hint: "Smaller white words at the bottom, in the video's text look.", sample: "we start the dough at 5am",
     font: BOLD, size: { min: 34, max: 46 }, lineHeight: 1.22, letterSpacing: 0,
     maxLines: 3, maxChars: 80, color: BRAND.white,
     box: OUTLINE,

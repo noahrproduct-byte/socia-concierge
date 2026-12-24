@@ -524,3 +524,29 @@ describe("two balanced lines are set exactly as before (qa round 1, 2026-12-23)"
   });
 });
 
+describe("sentinel round 1 (2026-12-23)", () => {
+  it("a stored short hook keeps a one-line lead when its words fit one line, however small", () => {
+    // 25 characters at the lead's 58 px: under the 60 px a longer lead needs to stay on one line.
+    const narrow: Measure = (text, font) => Array.from(text).length * Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 16) * 0.55;
+    const l = layoutTextLayer({ preset: TEXT_PRESETS.hook_pair, text: "The best mozzarella today\nis ours", width: 1080, height: 1920, measure: narrow });
+    expect(l.fits).toBe(true);
+    expect(l.leadLines).toBe(1);
+    expect(l.lines[0].text).toBe("The best mozzarella today");
+  });
+  it("under a wrapped lead the key words are clearly bigger than the lead", () => {
+    for (const text of [
+      "If you're in Nashville this Christmas, stop scrolling.\nWe have a gift for you.",
+      "Every single guest who walks in gets a special holiday\nsurprise from all of us",
+      "We're closed Dec. 25 and back the morning after with fresh\ndough and hot coffee for you",
+      "The slice everyone in Nashville keeps coming back for,\nmade fresh daily",
+    ]) {
+      for (const [w, h] of [[1080, 1920], [720, 1280], [1080, 1080], [1920, 1080]] as const) {
+        const l = layoutTextLayer({ preset: TEXT_PRESETS.hook_pair, text, width: w, height: h, measure });
+        if (!l.fits || (l.leadLines ?? 1) < 2) continue;
+        const leadPx = l.lines[0].fontSize, keyPx = l.lines[l.leadLines!].fontSize;
+        expect(keyPx, `${text.slice(0, 24)} ${w}x${h}: lead ${leadPx}, key ${keyPx}`).toBeGreaterThan(leadPx);
+      }
+    }
+  });
+});
+
