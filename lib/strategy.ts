@@ -218,6 +218,8 @@ export function cleanVersions(v: unknown): ExperimentVersion[] {
 export const halfNamed = (v: unknown): boolean => Array.isArray(v) && v.some((x) => plainWords(String(x?.label ?? ""))) && !cleanVersions(v).length;
 /** Two versions but not what differs between them: SOCIA can't write the second version of a post without knowing (canMakeVersions). */
 export const differenceMissing = (e: Pick<StrategyExperiment, "versions" | "dimension">): boolean => !isDimension(e.dimension) && cleanVersions(e.versions).length > 0;
+/** A new experiment whose version names were cleared again keeps no choice of what differed between them. */
+export const withoutLeftover = (e: StrategyExperiment): StrategyExperiment => (e.id || cleanVersions(e.versions).length ? e : { ...e, dimension: undefined });
 function versionFields(e: Record<string, unknown>): Pick<StrategyExperiment, "versions" | "same"> {
   const versions = cleanVersions(e.versions), same = clip(e.same, 200);
   return versions.length ? { versions, ...(same ? { same } : {}) } : {};

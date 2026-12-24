@@ -10,9 +10,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, RefreshCw, Plus, X } from "lucide-react";
 import { Button, ConfirmDialog, Field, Input, Select, Textarea } from "@/components/system";
-import { DIFFERENCE_LABEL, DIMENSION_LABEL, EXPERIMENT_DIMENSIONS, differenceMissing, halfNamed, type ExperimentDimension, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
+import { DIFFERENCE_LABEL, DIMENSION_LABEL, EXPERIMENT_DIMENSIONS, differenceMissing, halfNamed, withoutLeftover, type ExperimentDimension, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
 import { MIN_TESTS, VERDICT_LABEL, type ExperimentRow } from "@/lib/experiments";
 import { MIN_PER_VERSION } from "@/lib/experimentVersions";
+import { fmtMultiplier } from "@/lib/multiplier";
 import "./strategy.css";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -193,7 +194,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             {r.tests.slice(0, r.versions ? 24 : 6).map((t, i) => (
                               <li key={i}>
                                 {t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : <span>{t.title}</span>}
-                                <small>{t.day}{r.versions && t.version ? `, ${r.versions.results.find((v) => v.key === t.version)?.label ?? "no version"}` : ""}, {t.state === "published" ? (t.week != null ? `${Math.round(t.week).toLocaleString("en-US")} ${r.versions?.number ?? "interactions"} after a week` : r.versions && t.early ? "a week isn't up yet" : t.multiplier != null ? `${Math.round(t.multiplier * 10) / 10}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
+                                <small>{t.day}{r.versions && t.version ? `, ${r.versions.results.find((v) => v.key === t.version)?.label ?? "no version"}` : ""}, {t.state === "published" ? (t.week != null ? `${Math.round(t.week).toLocaleString("en-US")} ${r.versions?.number ?? "interactions"} after a week` : r.versions && t.early ? "a week isn't up yet" : t.multiplier != null ? `${fmtMultiplier(t.multiplier)} your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
                               </li>
                             ))}
                           </ul>
@@ -272,7 +273,7 @@ function StrategyEditor({ s, onCancel, onSaved }: { s: GrowthStrategy; onCancel:
     if (d.experiments.some((x) => differenceMissing(x) && !s.experiments.some((e) => e.id && e.id === x.id))) return setErr("Choose what's different between the two versions.");
     setBusy(true);
     setErr(null);
-    const r = await fetch("/api/strategy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }).catch(() => null);
+    const r = await fetch("/api/strategy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...d, experiments: d.experiments.map(withoutLeftover) }) }).catch(() => null);
     const j = await r?.json().catch(() => ({}));
     setBusy(false);
     if (!r?.ok) return setErr(j?.error ?? "Couldn't save your changes. Try again.");
