@@ -9,10 +9,11 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Pencil, RefreshCw, Plus, X } from "lucide-react";
-import { Button, ConfirmDialog, Field, Input, Textarea } from "@/components/system";
-import { DIMENSION_LABEL, halfNamed, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
+import { Button, ConfirmDialog, Field, Input, Select, Textarea } from "@/components/system";
+import { DIFFERENCE_LABEL, DIMENSION_LABEL, EXPERIMENT_DIMENSIONS, differenceMissing, halfNamed, withoutLeftover, type ExperimentDimension, type ExperimentStatus, type GrowthStrategy, type StrategyExperiment, type StrategyMilestone, type StrategyPillar } from "@/lib/strategy";
 import { MIN_TESTS, VERDICT_LABEL, type ExperimentRow } from "@/lib/experiments";
 import { MIN_PER_VERSION } from "@/lib/experimentVersions";
+import { fmtMultiplier } from "@/lib/multiplier";
 import "./strategy.css";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -165,6 +166,9 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                       <span className="gs-chip">{status === "running" ? "Running" : status === "done" ? "Done" : "Stopped"}</span>
                       {r && <span className={`gs-chip gs-v-${r.verdict}`}>{VERDICT_LABEL[r.verdict]}</span>}
                     </div>
+                    <p>{!experiments ? "SOCIA couldn't read the results just now. Reload the page in a minute." : r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan."}</p>
+                    <details className="gs-more">
+                    <summary>Details</summary>
                     <div className="gs-loop">
                       <div>
                         <small>What we&apos;re testing{e.dimension ? `: ${DIMENSION_LABEL[e.dimension].toLowerCase()}` : ""}</small>
@@ -179,11 +183,7 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             <p className="gs-exp-counts">{r.planned} planned, {r.published} published, {r.measured} measured{r.medianMultiplier != null ? `; median ${r.medianMultiplier}x your median` : ""}</p>
                             <p>{r.interpretation}</p>
                           </>
-                        ) : !experiments ? <p className="gs-sub">SOCIA couldn&apos;t read the results just now. Reload the page in a minute.</p> : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
-                      </div>
-                      <div>
-                        <small>What we&apos;ll try next</small>
-                        <p>{!experiments ? "This needs the results too." : r && r.published > 0 ? r.nextAction : "Make the first test posts from your weekly plan. SOCIA reads them once their numbers settle."}</p>
+                        ) : !experiments ? <p className="gs-sub">Couldn&apos;t be read just now.</p> : <p className="gs-sub">Nothing yet. No test post has been published{r?.planned ? `; ${r.planned} ${r.planned === 1 ? "is" : "are"} planned` : ""}.</p>}
                       </div>
                     </div>
                     {r && (
@@ -193,13 +193,14 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
                             {r.tests.slice(0, r.versions ? 24 : 6).map((t, i) => (
                               <li key={i}>
                                 {t.permalink ? <a href={t.permalink} target="_blank" rel="noreferrer">{t.title}</a> : <span>{t.title}</span>}
-                                <small>{t.day}{r.versions && t.version ? `, ${r.versions.results.find((v) => v.key === t.version)?.label ?? "no version"}` : ""}, {t.state === "published" ? (t.week != null ? `${Math.round(t.week).toLocaleString("en-US")} ${r.versions?.number ?? "interactions"} after a week` : r.versions && t.early ? "a week isn't up yet" : t.multiplier != null ? `${t.multiplier}x your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
+                                <small>{t.day}{r.versions && t.version ? `, ${r.versions.results.find((v) => v.key === t.version)?.label ?? "no version"}` : ""}, {t.state === "published" ? (t.week != null ? `${Math.round(t.week).toLocaleString("en-US")} ${r.versions?.number ?? "interactions"} after a week` : r.versions && t.early ? "a week isn't up yet" : t.multiplier != null ? `${fmtMultiplier(t.multiplier)} your median${t.early ? ", still settling" : ""}` : t.unread ? "couldn't be read" : t.uncounted ? "not compared" : "measuring") : t.state === "unscheduled" ? "not on the Calendar yet" : t.state}</small>
                               </li>
                             ))}
                           </ul>
                         )}
                       </>
                     )}
+                    </details>
                     {!e.id && <p className="gs-sub">Rewrite or edit the strategy to start tracking this experiment.</p>}
                     {canManage && e.id && (
                       <div className="gs-actions">
@@ -219,7 +220,10 @@ export default function StrategyView({ initial, experiments = [], canManage }: {
               })}
             </ul>
           ) : <p>None running.</p>}
+          <details className="gs-more">
+          <summary>How SOCIA measures tests</summary>
           <p className="gs-note">SOCIA measures each test post by the number it can read on that platform (interactions on Instagram and Facebook, views on YouTube) against your own median, once it settles; {MIN_TESTS} are needed before it reads a result. An experiment with versions compares them with each other instead, a week after each post, and needs {MIN_PER_VERSION} posts of each. That can differ from the measure named above.</p>
+          </details>
         </article>
 
         <article className="gs-card gs-wide">
@@ -269,9 +273,10 @@ function StrategyEditor({ s, onCancel, onSaved }: { s: GrowthStrategy; onCancel:
 
   const save = async () => {
     if (d.experiments.some((x) => halfNamed(x.versions))) return setErr("Name two different versions, or leave both empty.");
+    if (d.experiments.some((x) => differenceMissing(x) && !s.experiments.some((e) => e.id && e.id === x.id))) return setErr("Choose what's different between the two versions.");
     setBusy(true);
     setErr(null);
-    const r = await fetch("/api/strategy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) }).catch(() => null);
+    const r = await fetch("/api/strategy", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...d, experiments: d.experiments.map(withoutLeftover) }) }).catch(() => null);
     const j = await r?.json().catch(() => ({}));
     setBusy(false);
     if (!r?.ok) return setErr(j?.error ?? "Couldn't save your changes. Try again.");
@@ -322,6 +327,14 @@ function StrategyEditor({ s, onCancel, onSaved }: { s: GrowthStrategy; onCancel:
                   onChange={(e) => setRow<StrategyExperiment>("experiments", i, { versions: (["a", "b"] as const).map((kk, j) => ({ key: kk, does: x.versions?.[j]?.does ?? "", label: j === k ? e.target.value : x.versions?.[j]?.label ?? "" })) })} />
               ))}
             </div>
+          )}
+          {(x.versions?.some((v) => v.label.trim()) ?? false) && !s.experiments.some((e) => e.id && e.id === x.id && e.dimension) && (
+            <Field label="What's different between them" hint="Everything else stays the same, so the result is about this one thing.">
+              <Select value={x.dimension ?? ""} onChange={(e) => setRow<StrategyExperiment>("experiments", i, { dimension: (e.target.value || undefined) as ExperimentDimension | undefined })}>
+                <option value="">Choose one</option>
+                {EXPERIMENT_DIMENSIONS.map((k) => <option key={k} value={k}>{DIFFERENCE_LABEL[k]}</option>)}
+              </Select>
+            </Field>
           )}
           </div>
         ))}

@@ -13,6 +13,7 @@
 import { GOAL_PLATFORM_NAME, mainGoalLabel, type GoalPlatform, type GrowthProfile } from "../growth";
 import type { AccountSample } from "./accountSample";
 import { confidenceWord, type StoredInsight } from "./insight";
+import { sameResult } from "./findingUse";
 import { FORMATS_PRODUCER } from "../nicheFormats";
 
 const median = (xs: number[]): number | null => {
@@ -214,6 +215,8 @@ export function recentLearning(input: { planOutcome: string | null; planAt: stri
   const out: LearningLine[] = [];
   if (input.planOutcome) out.push({ text: `Last plan so far: ${input.planOutcome}`, when: input.planAt, kind: "plan" });
   for (const i of input.active.filter((x) => Date.parse(x.createdAt) >= week).slice(0, 3)) out.push({ text: `New: ${i.title}`, when: i.createdAt, kind: "new" });
-  for (const i of input.ended.filter((x) => Date.parse(x.updatedAt) >= week).slice(0, 2)) out.push({ text: `No longer showing: ${i.title}`, when: i.updatedAt, kind: "ended" });
+  // A finished experiment's result moves to its lesson (lib/growthEngine/lessons.ts): the same answer under another finding hasn't stopped showing.
+  const moved = (x: StoredInsight) => input.active.some((a) => sameResult(a.fingerprint, x.fingerprint));
+  for (const i of input.ended.filter((x) => Date.parse(x.updatedAt) >= week && !moved(x)).slice(0, 2)) out.push({ text: `No longer showing: ${i.title}`, when: i.updatedAt, kind: "ended" });
   return out;
 }

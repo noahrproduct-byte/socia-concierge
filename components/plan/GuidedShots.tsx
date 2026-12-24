@@ -47,7 +47,7 @@ export function guideOf(beats: PlanBeat[], direction?: string, editing?: string,
   ].filter(Boolean).join("\n");
 }
 
-export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, onFilmed, filmable, canBuildVideo = true, view = "card", back, meta }: {
+export default function GuidedShots({ beats, footage, built, idea, title, direction, editing, onSave, onBusyChange, basePlan, planIds, resumeKey, taken, handedTo, onFilmed, filmable, canBuildVideo = true, view = "card", back, meta }: {
   beats: PlanBeat[];
   /** The post's title: names the footage project, so it can be told apart in the Content Studio. */
   title?: string;
@@ -77,6 +77,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   canBuildVideo?: boolean;
   /** clips on the shots of other posts that share this footage (a test's versions): never placed here by a match */
   taken?: string[];
+  /** who films a shot when it was handed to someone else ("umar"), so the viewer can move on; null when it's theirs */
+  handedTo?: (k: number) => string | null;
   /** "card": the storyboard inside a card (the Planner). "page": the filming page, one shot at a time (/dashboard/film). */
   view?: "card" | "page";
   /** The filming page's way back, and the post's meta line ("Instagram · Reel · 20 seconds"). */
@@ -85,6 +87,8 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
 }) {
   const router = useRouter();
   const mayFilm = (k: number) => !filmable || filmable(k);
+  // The viewer's own shots when only some are theirs: those stand out in the strip (Noah, 2026-12-24).
+  const yours = (k: number) => Boolean(filmable && mayFilm(k) && beats.some((_, j) => !mayFilm(j)));
   // Upload all and Match by content place clips only on this person's own shots: the others count as closed.
   const placeMine = (bs: PlanBeat[], added: FootageClip[]) => {
     if (!filmable) return placeIntoBeats(bs, added);
@@ -95,10 +99,15 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
   const theirs = new Set((taken ?? []).filter((id) => !beats.some((b) => b.takes?.clips.includes(id))));
   const [at, setAtState] = useState(0);
   // The shot the person was on, read after the first render so the server and the browser render the same thing.
+  // With nothing kept, someone given only some shots starts on their first one.
   useEffect(() => {
-    if (!resumeKey) return;
-    try { const k = Number(window.localStorage.getItem(`socia.gc.at.${resumeKey}`)); if (k > 0) setAtState(k); } catch { /* start at the first shot */ }
-  }, [resumeKey]);
+    let k = NaN;
+    if (resumeKey) try { const raw = window.localStorage.getItem(`socia.gc.at.${resumeKey}`); if (raw !== null) k = Number(raw); } catch { /* start at the first shot */ }
+    if (!Number.isInteger(k) || k < 0) k = filmable ? beats.findIndex((_, j) => filmable(j)) : 0;
+    if (k > 0) setAtState(k);
+    // Again when the shots given to this person become known (the team read can land after the first render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeKey, Boolean(filmable)]);
   const setAt = (k: number) => {
     setAtState(k); setPlaying(null); setMoved(null);
     if (resumeKey) try { window.localStorage.setItem(`socia.gc.at.${resumeKey}`, String(k)); } catch { /* not kept */ }
@@ -445,7 +454,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
               )}
 
               {!mayFilm(cur) ? (
-                <p className="s-film-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+                <p className="s-film-muted">This shot isn&apos;t given to you. You add footage only to the shots given to you.</p>
               ) : (
               <div
                 className={`s-film-drop${dragging ? " is-over" : ""}`}
@@ -587,12 +596,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
       <ol className="gc-steps" aria-label="Shots">
         {beats.map((x, k) => (
           <li key={k}>
-            <button type="button" className={`gc-step${k === cur ? " on" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
+            <button type="button" className={`gc-step${k === cur ? " on" : ""}${handedTo?.(k) || !mayFilm(k) ? " is-handed" : yours(k) ? " is-yours" : ""}`} aria-current={k === cur ? "step" : undefined} onClick={() => setAt(k)}>
               {thumbOf(x.takes?.chosen)
                 // eslint-disable-next-line @next/next/no-img-element
                 ? <img className="gc-thumb" src={thumbOf(x.takes?.chosen)!} alt="" />
                 : <span className="sp-n">{String(k + 1).padStart(2, "0")}</span>}
-              <span className="gc-step-text"><b>{x.label}</b><small>{clock(x.from)}–{clock(x.to)}</small></span>
+              <span className="gc-step-text"><b>{x.label}</b>{yours(k) && <span className="sr-only"> (given to you)</span>}<small>{handedTo?.(k) ? `${handedTo(k)} films it` : !mayFilm(k) ? "Not given to you" : `${clock(x.from)}–${clock(x.to)}`}</small></span>
               {shotReady(x.takes as ShotTakes | null) && <Check size={14} aria-label="Ready" />}
             </button>
           </li>
@@ -614,6 +623,12 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           <div className="gc-takes" role="group" aria-label="Takes for this shot" tabIndex={-1} ref={(el) => { takesRef.current = el; }}>
             {/* Always in the page, so the message is announced when it is filled in. */}
             <p className="gc-placed" role="status">{moved ?? ""}</p>
+            {handedTo?.(cur) && (
+              <p className="gc-handed">
+                <span>Handed to {handedTo(cur)}. They film this shot.</span>
+                {cur < beats.length - 1 && <Button size="sm" variant="secondary" onClick={() => setAt(cur + 1)}>Next shot <ArrowRight size={14} aria-hidden /></Button>}
+              </p>
+            )}
             {(takes?.clips ?? []).length === 0 && !takes?.skipped && <p className="gc-muted">No footage for this shot yet.</p>}
             {takes?.skipped && <p className="gc-muted">Skipped. You can still add footage for it.</p>}
             <ul>
@@ -657,7 +672,7 @@ export default function GuidedShots({ beats, footage, built, idea, title, direct
           </div>
 
           {!mayFilm(cur) ? (
-            <p className="gc-muted">This shot is given to someone else. You can add footage only to the shots given to you.</p>
+            handedTo?.(cur) ? null : <p className="gc-muted">This shot isn&apos;t given to you. You add footage only to the shots given to you.</p>
           ) : (
           <div className="gc-add">
             {canRecord && (

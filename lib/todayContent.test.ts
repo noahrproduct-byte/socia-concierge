@@ -51,7 +51,7 @@ describe("the Monday of a week", () => {
 });
 
 describe("a plan post's Calendar entry", () => {
-  const row = (id: string, plan_day: string, created_at: string, plan_item_id: string | null = null) => ({ id, plan_id: "P", plan_day, status: "draft" as const, created_at, scheduled_at: "2026-12-21T18:00:00Z", media_path: null, media_url: null, plan_item_id });
+  const row = (id: string, plan_day: string, created_at: string, plan_item_id: string | null = null) => ({ id, plan_id: "P", plan_day, status: "draft" as const, created_at, scheduled_at: "2026-12-21T18:00:00Z", media_path: null, media_url: null, published_media_id: null, plan_item_id });
 
   it("the entry made for its id wins over the day's", () => {
     const rows = [row("day", "Monday", "2026-12-21T10:00:00Z"), row("mine", "Monday", "2026-12-20T10:00:00Z", "item-1")];

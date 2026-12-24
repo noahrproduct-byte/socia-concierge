@@ -2,21 +2,20 @@
 /* eslint-disable @next/next/no-img-element -- keyframes are short-lived signed URLs and local blob URLs; next/image cannot optimise them */
 
 // Presentational pieces of Build from Clips: the clip grid, the understanding
-// progress, the Content Yield, one opportunity's edit guide, and the project
+// progress, the Content Yield (the videos found in the clips), and the project
 // list. No fetching here — ClipsStudio owns the flow and hands these data.
 import Link from "next/link";
 import "@/app/(app)/studio/studio.css";
 import "@/app/(app)/dashboard/dashboard.css";
 import { Bar, Reveal, Ring } from "@/components/dashboard/motion";
-import { FileVideo, AlertTriangle, Check, Clock, Trash2, ChevronLeft, Copy, ArrowRight, Scissors, Type, SunMedium, Volume2, Captions, Music, Timer, Flag, Loader2, FolderOpen, Clapperboard, Pencil, Folder, Archive, ArchiveRestore } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { FileVideo, AlertTriangle, Check, Clock, Trash2, ChevronDown, Loader2, FolderOpen, Clapperboard, Pencil, Folder, Archive, ArchiveRestore } from "lucide-react";
+import { useState } from "react";
 import { organiseProjects } from "@/lib/studioClips/projectLibrary";
-import type { GuideStep, Opportunity, StudioBuild, StudioClip, UnderstandProgress, YieldResult } from "@/lib/studioClips/types";
+import type { Opportunity, StudioClip, UnderstandProgress, YieldResult } from "@/lib/studioClips/types";
 import type { StudioOutcome } from "@/lib/studioClips/learn";
 import { ResultChip } from "./LearnCard";
 import { clipLabel, fmtClock } from "@/lib/studioClips/types";
-import { evidenceLine, yieldHeadline } from "@/lib/studioClips/yield";
-import { clipScore, whyPost, ORDER_LINE } from "@/lib/studioClips/rank";
+import { clipScore } from "@/lib/studioClips/rank";
 import type { ProjectSummary } from "@/lib/studioClips/server";
 
 export type LocalPhase = "reading" | "registering" | "analyzing" | "uploading" | "done" | "error" | "duplicate";
@@ -134,143 +133,87 @@ export function UnderstandCard({ progress, clipCount }: { progress: UnderstandPr
   );
 }
 
-export function YieldView({ y, clips, builds, onOpen, onAddMore, stale, outcomes }: { y: YieldResult; clips: StudioClip[]; builds: number[]; onOpen: (o: Opportunity) => void; onAddMore: () => void; stale: boolean; /** published / scheduled posts made from these ideas (Learn) */ outcomes?: StudioOutcome[] }) {
-  const byId = new Map(clips.map((c) => [c.id, c]));
-  return (
-    <div className="cb-yield">
-      <Reveal className="ov-card cb-hero">
-        <h2>{yieldHeadline(y)}</h2>
-        {y.summary && <p>{y.summary}</p>}
-        <div className="cb-hero-meta">
-          <span>{fmtMinutes(y.footageSec)} of footage</span>
-          <span>{y.rejected.length ? `${y.rejected.length} idea${y.rejected.length === 1 ? "" : "s"} didn't have enough distinct footage` : "Every idea had enough footage"}</span>
-          <span>{ORDER_LINE}</span>
-          <button type="button" className="ov-btn ghost small" onClick={onAddMore}>Add more clips</button>
-        </div>
-        {stale && <p className="cb-stale"><AlertTriangle size={12} /> Footage changed since these results. Understand it again to refresh them.</p>}
-      </Reveal>
-
-      {y.opportunities.length > 0 && (
-        <ul className="cb-opps">
-          {y.opportunities.map((o, i) => (
-            <Reveal as="li" key={o.idx} index={1 + Math.min(i, 8)} className={`ov-card cb-opp sd-lift ${o.strength}`}>
-              <div className="cb-opp-head">
-                <span className={`cb-badge ${o.strength}`}>{o.strength === "strong" ? "Strong post" : "Possible post"}</span>
-                {builds.includes(o.idx) && <span className="cb-badge built"><Check size={11} /> Guide ready</span>}
-                {(() => { const oc = outcomes?.find((x) => x.opportunityIdx === o.idx); return oc ? <ResultChip o={oc} /> : null; })()}
-              </div>
-              <h3>{o.title}</h3>
-              <p className="cb-opp-angle">{o.angle}</p>
-              <p className="sd-why">{whyPost(o)}</p>
-              <p className="cb-evidence">{evidenceLine(o).split(" · ").map((part, i) => <span key={i}>{part}</span>)}</p>
-              <ul className="cb-opp-clips">
-                {o.clipIds.slice(0, 6).map((id) => {
-                  const c = byId.get(id);
-                  return <li key={id} title={c ? `${clipLabel(c.position)} · ${c.name}` : id}>{c?.frames[0]?.url ? <img src={c.frames[0].url} alt="" /> : <span className="cb-clip-ph small"><FileVideo size={12} /></span>}<small>{c ? clipLabel(c.position) : "?"}</small></li>;
-                })}
-                {o.clipIds.length > 6 && <li className="cb-more">+{o.clipIds.length - 6}</li>}
-              </ul>
-              <button type="button" className="ov-btn primary small" onClick={() => onOpen(o)}>{builds.includes(o.idx) ? "Open the edit guide" : "Show me how to make it"} <ArrowRight size={13} /></button>
-            </Reveal>
-          ))}
-        </ul>
-      )}
-
-      {y.rejected.length > 0 && (
-        <Reveal index={2 + Math.min(y.opportunities.length, 8)} className="ov-card cb-rejected">
-          <h3>Didn&apos;t make the cut</h3>
-          <ul>{y.rejected.map((r, i) => <li key={i}><b>{r.title}</b><span>{r.reason}</span></li>)}</ul>
-          <p className="ov-source">An idea is shown only when its clips add up to enough distinct, usable footage. These didn&apos;t. More clips of the same moment would change that.</p>
-        </Reveal>
-      )}
-    </div>
-  );
+/** The picture for an idea: the frame where it opens, else its first moment, else its first clip's first frame. */
+function coverOf(o: Opportunity, byId: Map<string, StudioClip>): string | null {
+  const m = o.opener ?? o.moments[0] ?? null;
+  const c = m ? byId.get(m.clipId) : byId.get(o.clipIds[0]);
+  if (!c) return null;
+  const inside = m ? c.frames.filter((f) => f.t >= m.start && f.t <= m.end).sort((a, b) => a.t - b.t)[0] : null;
+  return (inside ?? c.frames[0])?.url ?? null;
 }
 
-const STEP_ICON: Record<GuideStep["kind"], ReactNode> = {
-  cut: <Scissors size={13} />, text: <Type size={13} />, enhance: <SunMedium size={13} />, audio: <Volume2 size={13} />,
-  captions: <Captions size={13} />, music: <Music size={13} />, length: <Timer size={13} />, ending: <Flag size={13} />,
-};
-
-export function OpportunityView({ o, build, clips, loading, error, onBack, onRetry, canMake, onMake }: { o: Opportunity; build: StudioBuild | null; clips: StudioClip[]; loading: boolean; error: string | null; onBack: () => void; onRetry: () => void; /** null = plan unknown yet; false = not on this plan */ canMake: boolean | null; onMake: () => void }) {
+/**
+ * The videos SOCIA found in a project's clips (simplified 2026-12-23, Noah: "way too much text, way too many
+ * options"): a short headline, then one card per idea with its picture, its name, how much footage it has and one
+ * action, Make this video, which has SOCIA's editor cut it and opens it there. SOCIA's own notes on the batch and
+ * the ideas that didn't make it sit behind one disclosure.
+ */
+export function YieldView({ y, clips, onMake, canMake, onAddMore, stale, outcomes }: {
+  y: YieldResult;
+  clips: StudioClip[];
+  onMake: (o: Opportunity) => void;
+  /** null = plan unknown yet; false = making videos isn't on this plan */
+  canMake: boolean | null;
+  onAddMore: () => void;
+  stale: boolean;
+  /** published / scheduled posts made from these ideas (Learn) */
+  outcomes?: StudioOutcome[];
+}) {
   const byId = new Map(clips.map((c) => [c.id, c]));
-  const guideText = build ? build.guide.map((s) => `${s.n}. ${s.text}`).join("\n") : "";
-  const createHref = build?.caption ? `/create?caption=${encodeURIComponent(build.caption)}&from=studio` : "/create?from=studio";
+  const n = y.opportunities.length;
   return (
-    <div className="cb-opp-view">
-      <button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> All posts</button>
-      <Reveal className="ov-card cb-opp-detail">
-        <div className="cb-opp-head"><span className={`cb-badge ${o.strength}`}>{o.strength === "strong" ? "Strong post" : "Possible post"}</span></div>
-        <h2>{o.title}</h2>
-        <p className="cb-opp-angle">{o.angle}</p>
-        <p className="sd-why">{whyPost(o)}</p>
-        <p className="cb-evidence">{evidenceLine(o).split(" · ").map((part, i) => <span key={i}>{part}</span>)}</p>
-        <ul className="cb-moments">
-          {o.moments.map((m, i) => {
-            const c = byId.get(m.clipId);
-            const frame = c?.frames.reduce<{ t: number; url: string } | null>((best, f) => (f.t >= m.start && f.t <= m.end && (!best || f.t < best.t) ? f : best), null) ?? c?.frames[0] ?? null;
+    <div className="sd-yield">
+      <div className="sd-yield-head">
+        <div>
+          <h2>{n ? `${n} ${n === 1 ? "video" : "videos"} to make from your clips` : "Not enough footage for a video yet"}</h2>
+          <p>{y.clipsAnalyzed} clip{y.clipsAnalyzed === 1 ? "" : "s"}, {fmtMinutes(y.footageSec)} of footage{n ? ". Strongest first." : ". More clips of the same moment would change that."}</p>
+        </div>
+        <button type="button" className="ov-btn ghost small" onClick={onAddMore}>Add more clips</button>
+      </div>
+      {stale && <p className="cb-stale"><AlertTriangle size={12} /> Your footage changed since these ideas. Use Add more clips, then Understand again, to refresh them.</p>}
+
+      {n > 0 && (
+        <ul className="sd-ideas">
+          {y.opportunities.map((o, i) => {
+            const cover = coverOf(o, byId);
+            const oc = outcomes?.find((x) => x.opportunityIdx === o.idx);
             return (
-              <li key={i}>
-                {frame ? <img src={frame.url} alt="" /> : <span className="cb-clip-ph small"><FileVideo size={12} /></span>}
-                <span><b>{c ? clipLabel(c.position) : "Clip"}</b><small>{fmtClock(m.start)}–{fmtClock(m.end)}</small></span>
-              </li>
+              <Reveal as="li" key={o.idx} index={Math.min(i, 8)} className="sd-idea">
+                <span className="sd-idea-pic">
+                  {cover ? <img src={cover} alt="" /> : <span className="sd-idea-blank"><FileVideo size={20} /></span>}
+                  <span className={`sd-idea-tag is-${o.strength}`}>{o.strength === "strong" ? "Strong" : "Possible"}</span>
+                </span>
+                <span className="sd-idea-body">
+                  <b>{o.title}</b>
+                  <small>{o.evidence.clips} clip{o.evidence.clips === 1 ? "" : "s"}, {o.evidence.usableSec} sec usable</small>
+                  {oc && <ResultChip o={oc} />}
+                </span>
+                {canMake === false ? (
+                  <Link className="ov-btn ghost small sd-idea-act" href="/pricing">Make this video: from Starter</Link>
+                ) : (
+                  <button type="button" className="ov-btn primary small sd-idea-act" disabled={canMake == null} onClick={() => onMake(o)}>
+                    <Clapperboard size={13} /> Make this video
+                  </button>
+                )}
+              </Reveal>
             );
           })}
         </ul>
-        {build && !loading && (
-          canMake ? (
-            <div className="cb-make">
-              <button type="button" className="ov-btn primary" onClick={onMake}><Clapperboard size={14} /> {build.renderPath ? "Open the video builder" : "Make this video"}</button>
-              <small>SOCIA cuts the first draft from these clips, the same cut as the guide, and you fix what you want: trim, reorder, replace, text, captions. Rendered on your computer, saved as a draft. {build.renderPath ? null : "Opening it counts one AI-made video on your plan, once."}</small>
-            </div>
-          ) : canMake === false ? (
-            <p className="cb-locked"><Clapperboard size={13} /> <b>Make this video</b>: SOCIA cuts the first draft for you to edit. Included from Starter. <Link href="/pricing">See plans</Link></p>
-          ) : null
-        )}
-      </Reveal>
+      )}
+      {n > 0 && canMake !== false && <p className="sd-yield-note">SOCIA cuts the video from these clips and opens it in the editor to finish. Each video counts one AI-made video on your plan, once, the first time it opens.</p>}
 
-      <Reveal index={1} className="ov-card cb-guide">
-        <div className="st-block-head">
-          <h3><Scissors size={14} /> How to make it</h3>
-          {build && <button type="button" className="ov-btn ghost small" onClick={() => navigator.clipboard?.writeText(guideText)}><Copy size={12} /> Copy steps</button>}
-        </div>
-        {loading && (
-          <ul className="st-progress"><li className="on"><i />Writing the edit guide from the chosen moments</li></ul>
-        )}
-        {error && !loading && (
-          <div className="st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t write the guide</b><p>{error}</p><button type="button" className="ov-btn ghost small" onClick={onRetry}>Try again</button></div></div>
-        )}
-        {build && !loading && (
-          <>
-            {build.footageExpired && <p className="cb-stale"><AlertTriangle size={12} /> Some of this post&apos;s raw footage has expired; the steps still describe it.</p>}
-            <ol className="cb-steps">
-              {build.guide.map((s) => {
-                const c = s.clipId ? byId.get(s.clipId) : null;
-                const frame = c?.frames.find((f) => s.range && f.t >= s.range[0] && f.t <= s.range[1]) ?? c?.frames[0] ?? null;
-                return (
-                  <li key={s.n} className={`k-${s.kind}`}>
-                    <span className="cb-step-ico">{STEP_ICON[s.kind]}</span>
-                    <span className="cb-step-text">{s.text}</span>
-                    {frame && <img className="cb-step-thumb" src={frame.url} alt="" />}
-                  </li>
-                );
-              })}
-            </ol>
-            {build.edl.notes.length > 0 && <ul className="cb-notes">{build.edl.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-            {build.caption && (
-              <div className="cb-caption">
-                <b>Caption</b>
-                <p>{build.caption}</p>
-                <div className="st-row-actions">
-                  <button type="button" className="ov-btn ghost small" onClick={() => navigator.clipboard?.writeText(build.caption!)}><Copy size={12} /> Copy caption</button>
-                  <Link className="ov-btn ghost small" href={createHref}>Start this post in Create Post <ArrowRight size={12} /></Link>
-                </div>
-              </div>
-            )}
-            <p className="ov-source">Times are inside each clip. Cuts avoid the middle of words when a transcript exists. Picture and sound fixes are listed only where the measurements support them. Music is a recommendation. SOCIA never adds a track.</p>
-          </>
-        )}
-      </Reveal>
+      {(y.summary || y.rejected.length > 0) && (
+        <details className="sd-yield-more">
+          <summary>SOCIA&apos;s notes on this footage <ChevronDown size={14} aria-hidden /></summary>
+          {y.summary && <p>{y.summary}</p>}
+          {y.rejected.length > 0 && (
+            <>
+              <h3>Ideas without enough footage</h3>
+              <ul>{y.rejected.map((r, i) => <li key={i}><b>{r.title}</b> <span>{r.reason}</span></li>)}</ul>
+            </>
+          )}
+        </details>
+      )}
     </div>
   );
 }

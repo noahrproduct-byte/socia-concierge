@@ -138,6 +138,50 @@ export function cleanBeats(v: unknown): PlanBeat[] | undefined {
   return out.length >= 2 ? out : undefined;
 }
 
+/** The experiments a line cites, of the ones given: "[e1abc]" or "[e1abc, ended Dec 21, 2026]", as the evidence writes them. */
+export const resultsCited = (text: string, ids: readonly string[]): string[] => ids.filter((id) => isExperimentId(id) && new RegExp(`\\b${id}\\b`, "i").test(text));
+
+/** Words that need something after them: an id taken away there leaves "one of your experiments" in its place. */
+const NEEDS = /\b(?:from|per|in|of|by|with|and|or|see|on|to|than|like|both|as|for|against|after)\s*$/i;
+/** Words that already name what the id stands for: "Your test e1abc was supported". */
+const NAMED = /\b(?:experiment|test|lesson|result|finding)s?\s*$/i;
+/** What joins two ids: "e1abc and e2def", "P3/e1abc". */
+const JOIN = "(?:[\\s,;:/+&]|\\b(?:and|or)\\b)";
+/** Nothing but the codes of posts, Reels and findings. */
+const CODES = /^\s*[PRF]\d{1,2}(?:[\s,;&/+]+(?:(?:and|or)\s+)?[PRF]\d{1,2})*\s*$/i;
+
+/**
+ * The line without those ids. In the form the evidence uses, in brackets in front, the bracket goes. Anything else a
+ * bracket says stays, a post or finding cited beside the id stays, and an id the sentence leans on becomes words.
+ */
+function withoutResultIds(text: string, ids: readonly string[]): string {
+  const one = `\\b(?:${ids.join("|")})\\b(?:,?\\s*ended [A-Z][a-z]{2,8} \\d{1,2}, \\d{4})?`, has = (s: string) => new RegExp(one, "i").test(s);
+  // Ids named together go together, so no "and" is left between them.
+  const run = `${one}(?:${JOIN}+${one})*`, words = (m: string) => ((m.match(new RegExp(one, "gi")) ?? []).length > 1 ? "some of your experiments" : "one of your experiments");
+  let front = false;
+  // "[e1abc] and [e2def]" is one source list, like "[e1abc and e2def]".
+  const joined = text.replace(new RegExp(`\\[\\s*${run}\\s*\\](?:${JOIN}+\\[\\s*${run}\\s*\\])+`, "gi"), (m: string) => `[${m.replace(/[[\]]/g, "")}]`);
+  let t = joined.replace(/\[[^[\]]*\]|\([^()]*\)/g, (m: string, at: number, all: string) => {
+    if (!has(m)) return m;
+    const left = m.slice(1, -1).replace(new RegExp(`(${JOIN}*)${run}(${JOIN}*)`, "gi"), (x: string, before: string, after: string, i: number, inner: string) => (i === 0 || i + x.length === inner.length ? "" : before || after)).trim();
+    if (/[\p{L}\p{N}]/u.test(left)) return m[0] === "[" && !CODES.test(left) ? left : `${m[0]}${left}${m[m.length - 1]}`;
+    if (!all.slice(0, at).trim()) front = true;
+    return NEEDS.test(all.slice(0, at)) ? words(m) : "";
+  });
+  if (front) t = t.replace(new RegExp(`^${JOIN}+`, "i"), "");
+  t = t.replace(new RegExp(run, "gi"), (m: string, at: number, all: string) => (/^\s*[:,-]/.test(all.slice(at + m.length)) && !all.slice(0, at).trim() || NAMED.test(all.slice(0, at)) ? "" : words(m)));
+  // A dash or a point before a number may be part of it ("-40%", ".5x"), so it stays as written.
+  t = t.replace(/\s+/g, " ").replace(/\s+([,:;]|\.(?!\d))/g, "$1").trim().replace(/^(?:[,:;]\s*|\.(?!\d)\s*|[-\u2013\u2014]\s+(?!\d))+/, "");
+  // A capital for a plain word only: "iPhone" and "@name" are written as they are.
+  return /^[a-z]+(?![\p{L}])/u.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
+/** Experiment ids on a regular post, bounded; a test post never has them. */
+const cleanBuiltOn = (v: unknown, experiment: unknown): string[] | undefined => {
+  const ids = Array.isArray(v) && !isExperimentId(experiment) ? [...new Set(v.filter(isExperimentId))].slice(0, 3) : [];
+  return ids.length ? ids : undefined;
+};
+
 /** The ids an observed line may cite: P# for the account's own posts, R# for niche Reels; and F# for a stored finding (lib/intel/findingUse.ts), in brackets only, so "f1.8" isn't one. */
 const CITED = /\b[PR]\d{1,2}\b/g;
 
@@ -145,18 +189,22 @@ const CITED = /\b[PR]\d{1,2}\b/g;
  * A post's evidence in its three kinds, made safe. With `known` (the ids the
  * model was shown), an observed line is kept only when every id it cites is
  * one of them and it cites at least one: a "fact" with no source isn't kept as
- * a fact. With no observed line left, the basis can't be "data". Pure.
+ * a fact. With no observed line left, the basis can't be "data". `results` are
+ * the experiments whose result the model was shown: one is a source too, and
+ * its id is taken out of the line, which the customer reads. Pure.
  */
-export function cleanEvidenceSplit(v: unknown, known?: Set<string>): EvidenceSplit | undefined {
+export function cleanEvidenceSplit(v: unknown, known?: Set<string>, results?: readonly string[]): EvidenceSplit | undefined {
   if (!v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   const lines = Array.isArray(o.observed) ? o.observed : [];
   const observed = lines.slice(0, 6).flatMap((l) => {
-    const t = clip(l as string, 240);
-    if (!t) return [];
-    if (!known) return [t];
-    const ids = [...(t.toUpperCase().match(CITED) ?? []), ...citedFindings(t)];
-    return ids.length && ids.every((id) => known.has(id)) ? [t] : [];
+    const raw = clip(l as string, 240);
+    if (!raw) return [];
+    if (!known) return [raw];
+    const tests = resultsCited(raw, results ?? []), t = tests.length ? withoutResultIds(raw, tests) : raw;
+    // Read from the line as it was written: taking an id out can take the brackets with it, and F# counts in brackets only.
+    const ids = [...(raw.toUpperCase().match(CITED) ?? []), ...citedFindings(raw)];
+    return t && ids.length + tests.length > 0 && ids.every((id) => known.has(id)) ? [t] : [];
   }).slice(0, 4);
   const reading = clip(o.reading as string, 400) ?? "";
   const expect = clip(o.expect as string, 300) ?? "";
@@ -207,6 +255,7 @@ export function normalizePlanItem(p: PlanItem): PlanItem {
     editing: clip(p.editing, 600),
     evidenceSplit: cleanEvidenceSplit(p.evidenceSplit),
     ownPosts: Array.isArray(p.ownPosts) ? p.ownPosts.map(sanitizeOwnPost).filter((x): x is OwnPostRef => x != null).slice(0, 4) : undefined,
+    builtOn: cleanBuiltOn(p.builtOn, p.experiment),
     experiment: isExperimentId(p.experiment) ? p.experiment : undefined,
     version: isExperimentId(p.experiment) && isVersionKey(p.version) ? p.version : undefined,
     versionOf: isExperimentId(p.experiment) && isVersionKey(p.version) && isItemId(p.versionOf) ? p.versionOf : undefined,
@@ -240,7 +289,7 @@ export function sanitizePlanItems(items: unknown[]): PlanItem[] {
     const r = raw as Record<string, unknown>;
     const core = Object.fromEntries(Object.entries(CORE).map(([k, n]) => [k, typeof r[k] === "string" ? (r[k] as string).slice(0, n) : ""])) as Pick<PlanItem, "day" | "concept" | "hook" | "format" | "rationale" | "evidence" | "predictedPerformance">;
     if (!core.day || !core.concept) return [];
-    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], experiment: r.experiment as string, version: r.version as PlanItem["version"], versionOf: r.versionOf as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
+    const item = normalizePlanItem({ ...core, title: r.title as string, purpose: r.purpose as string, audience: r.audience as string, platform: r.platform as string, direction: r.direction as string, production: r.production as string, successMetric: r.successMetric as string, cta: r.cta as string, editing: r.editing as string, evidenceSplit: r.evidenceSplit as PlanItem["evidenceSplit"], ownPosts: r.ownPosts as PlanItem["ownPosts"], beats: r.beats as PlanItem["beats"], builtOn: r.builtOn as string[], experiment: r.experiment as string, version: r.version as PlanItem["version"], versionOf: r.versionOf as string, maker: r.maker as PlanItem["maker"], ref: r.ref as PlanItem["ref"], pickedRef: r.pickedRef as PlanItem["pickedRef"], filmRef: r.filmRef as PlanItem["filmRef"], filmLike: r.filmLike as string, animated: r.animated as boolean, slot: r.slot as PlanItem["slot"], footage: r.footage as string, built: r.built as PlanItem["built"], autopilot: r.autopilot as PlanItem["autopilot"] });
     const decision = cleanDecision(r.decision);
     const guide = sanitizeGuide(r.guide, new Date());
     const made = cleanMade(r.made);

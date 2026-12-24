@@ -162,7 +162,7 @@ Settings extend Autopilot's row for the brand. Not a second settings page.
       test account, with Noah's word for each post.
 - [ ] **5. Collection and comparison.** (Readings at day 1, 3, 7 and 14 came with stage 2.) Instagram's average watch time and skip rate
       requested and checked on a real account; trials kept apart.
-- [ ] **6. Lasting learning.** (first slice built, section 7d) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
+- [x] **6. Lasting learning.** (sections 7d and 7e) Closed experiments feed the finding store, plans, ideas and Autopilot. A result that
       stops holding is marked and tested again.
 - [ ] **7. Autonomy and controls.** The three levels, the limits, pause, notices.
 - [ ] **8. In SOCIA Manager.** Start, approve, pause and change a test from the conversation.
@@ -326,13 +326,41 @@ Built (`lib/growthEngine/lessons.ts`, `loadLessons` in `lib/growthEngine/store.t
 
 Lessons are read for the brand's own workspace (brandWorkspaceId, or lessonsWorkspaceId from the idea writer), never
 the competitor scope. Any failed read, a missing table or schema-cache error included, is null and stores nothing.
-Known overlap: a done experiment whose plans are still recent appears both live and as a lesson, with the same verdict.
 
 6. **Autopilot's discovery** (built 2026-12-22, `growth-engine-stage-6b`): the newest 4 lessons join its `learned`
    input (`lessonsForAutopilot`), as leads from small tests, never a reason to propose a video as a test.
 
-Not yet: comparing a lesson with the account's regular posts since, to spot it stopping without a new test; showing
-lessons in Manager's Experiments view beyond the finding store; a lesson's own page.
+7. **Manager's Experiments view** (built 2026-12-23, `manager-lessons`): `testsView` takes the lessons. A finished test is
+   shown by its lesson, with its posts and numbers while their plans can still be read, so the page never advises what
+   the regular posts since have answered; one the strategy dropped stays. "Worth testing again" when it faded, stopped or
+   is old. The newest eight are shown, the rest under "older tests"; the conversation gets the same eight. When the
+   lessons can't be read, the page says so and gives no advice on a finished test.
+
+Not yet: a lesson's own page.
+
+### 7e. Stage 6: does a lesson still hold in regular posts (built 2026-12-23 on `growth-engine-stage-6c`)
+
+1. **Which posts count.** A plan post is asked to name the evidence it stands on by id. When a regular post cites an
+   experiment that was supported or had a version ahead, and isn't marked for testing again, the code puts that
+   experiment's id on it (`weeklyPlan[].builtOn`, set in `polishItem`, never taken from the model). A test post never
+   has it. Citing the stored finding made of that experiment (`F#`, `lib/intel/findingUse.ts`) counts the same. SOCIA doesn't guess from wording: a post that uses a lesson without citing it isn't counted.
+2. **How it is judged.** `lib/growthEngine/since.ts`, in the daily refresh: posts from the last 10 plans made after the
+   experiment ended, once each, not Trial Reels or collabs, read by `evaluateExperiment`, the one verdict rule, against
+   the account's own median. So it takes three settled posts, and two weeks before low numbers count.
+3. **Where it is kept.** In `growth_experiments.result.since`, so there is no SQL: the verdict and how many posts are
+   behind it, no platform numbers, like the result beside it. A failed read, or too few posts, leaves what was there; a
+   platform that can't be read today never hands the question to another one. It names the end it counts from, so an
+   experiment that was run again starts afresh.
+4. **What it changes.** Below the usual (not supported, or faded): "Worth testing again", and the
+   writers leave it out. Above the usual within 90 days: the lesson says so and isn't called old. An
+   experiment that has become a lesson is said once, as the lesson, to the writers, Ask SOCIA and the finding store, so
+   its live reading never advises the opposite. For a version that
+   was ahead, this says how posts using it did against the usual, not whether it still beats the other version.
+5. **A fault this fixed.** Before, a plan post citing a lesson or an experiment's result lost that line when it was
+   saved, because only post ids counted as sources, and the post was then shown as "Thin data". Those ids are sources
+   now, and the code is taken out of the line the customer reads.
+
+Limit: plans made before this have no `builtOn`, so nothing is read until new plans cite lessons and their posts settle.
 
 ## 8. Decisions for Noah
 

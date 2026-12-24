@@ -5,7 +5,7 @@ import { growthLines } from "./growthEngine/lines";
 import { standingOf, testsView } from "./growthEngine/tests";
 import { cleanDraft } from "./intel/insight";
 import { normalizePlanItem, sanitizePlanItems } from "./planItems";
-import { applyEdits, cleanVersions, halfNamed, normalizeStrategy, strategyLines, type ExperimentVersion, type VersionKey } from "./strategy";
+import { applyEdits, cleanVersions, differenceMissing, halfNamed, withoutLeftover, normalizeStrategy, strategyLines, type ExperimentVersion, type VersionKey } from "./strategy";
 
 const V: ExperimentVersion[] = [{ key: "a", label: "Question hook", does: "Opens on a question" }, { key: "b", label: "Bold claim", does: "Opens on a claim" }];
 const NOW = new Date("2026-12-18T12:00:00.000Z");
@@ -159,6 +159,10 @@ describe("versions on the strategy and the plan", () => {
     expect(halfNamed([{ label: "One" }, { label: "" }])).toBe(true);
     expect(halfNamed([{ label: "One" }, { label: "one" }])).toBe(true);
     expect([halfNamed(undefined), halfNamed([{ label: "" }, { label: " " }]), halfNamed(V)]).toEqual([false, false, false]);
+    // Without what differs, "Make versions to test" can't be offered (canMakeVersions), so the form asks.
+    expect([differenceMissing({ versions: V }), differenceMissing({ versions: V, dimension: "hook" }), differenceMissing({}), differenceMissing({ versions: [{ key: "a", label: "", does: "" }] })]).toEqual([true, false, false, false]);
+    const row = { hypothesis: "h", test: "t", measure: "m", dimension: "topic" as const };
+    expect([withoutLeftover(row).dimension, withoutLeftover({ ...row, versions: V }).dimension, withoutLeftover({ ...row, id: "e0lab1" }).dimension]).toEqual([undefined, "topic", "topic"]);
   });
 
   it("tags a plan post with a version only beside an experiment, through a round trip", () => {

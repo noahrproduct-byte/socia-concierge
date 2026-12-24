@@ -75,3 +75,60 @@
   color: var(--hm-iron);
 }
 .ln-terms li { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, 0.16); }
+
+/* ---- the offer ticket in the homepage hero (LaunchBadge) ------------------
+   The page's own language: the ink of its buttons, the gold italic serif of
+   the headline's second line, the mono eyebrow. A ticket, notched where the
+   two halves meet. */
+.ln-hero { display: grid; justify-items: center; gap: 12px; margin: 8px 0; width: 100%; }
+.ln-ticket {
+  --ln-split: 56%;
+  --ln-gold-light: #e8c97f;
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--ln-split) 1fr;
+  align-items: stretch;
+  width: min(100%, 660px);
+  border-radius: var(--hm-r-large);
+  background: var(--hm-mist);
+  color: var(--hm-on-mist);
+  box-shadow: 0 0 0 1px var(--hm-mist), 0 22px 44px -14px rgba(23, 25, 29, 0.45);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+.ln-ticket:hover { transform: translateY(-3px); box-shadow: 0 0 0 1px var(--hm-mist), 0 30px 54px -14px rgba(23, 25, 29, 0.55); }
+/* the two notches, in the page's canvas colour */
+.ln-ticket::before,
+.ln-ticket::after {
+  content: "";
+  position: absolute;
+  left: calc(var(--ln-split) - 13px);
+  width: 26px;
+  height: 13px;
+  background: var(--hm-canvas);
+}
+.ln-ticket::before { top: -1px; border-radius: 0 0 26px 26px; }
+.ln-ticket::after { bottom: -1px; border-radius: 26px 26px 0 0; }
+.ln-ticket-big { display: flex; align-items: baseline; justify-content: center; gap: 10px; padding: 22px 16px 26px; font-family: var(--hm-display); font-style: italic; color: var(--ln-gold-light); line-height: 0.9; white-space: nowrap; }
+.ln-ticket-big strong { font-size: clamp(64px, 11vw, 132px); font-weight: 400; letter-spacing: -0.02em; color: var(--ln-gold-light); }
+.ln-ticket-big span { font-size: clamp(36px, 5.6vw, 66px); }
+.ln-ticket-side { display: grid; align-content: center; justify-items: start; gap: 8px; margin: 18px 0; padding: 0 clamp(14px, 3vw, 32px); border-left: 2px dashed rgba(232, 201, 127, 0.55); text-align: left; }
+.ln-ticket-kicker { font-family: var(--hm-mono); font-size: var(--hm-fs-mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ln-gold-light); }
+.ln-ticket-title { font-family: var(--hm-head); font-size: clamp(19px, 2.8vw, 32px); font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+.ln-ticket-go { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 8px 14px; border-radius: var(--hm-r-btn); background: var(--hm-on-mist); color: var(--hm-ink); font-size: var(--hm-fs-sm); font-weight: 600; white-space: nowrap; }
+.ln-ticket-go svg { width: 16px; height: 16px; }
+.ln-burst { position: absolute; top: -30px; right: -32px; width: 42px; height: 42px; fill: none; stroke: var(--hm-gold); stroke-width: 3; stroke-linecap: round; }
+.ln-burst.is-left { right: auto; left: -32px; transform: scaleX(-1); }
+.ln-hero-note { margin: 0; font-size: var(--hm-fs-sm); color: var(--hm-ash); text-align: center; }
+@media (max-width: 520px) {
+  .ln-ticket { --ln-split: 50%; }
+  .ln-ticket-big { flex-direction: column; align-items: center; gap: 2px; padding: 18px 8px 20px; }
+  .ln-ticket-kicker { font-size: var(--hm-fs-eyebrow); letter-spacing: 0.12em; }
+  .ln-ticket-go { padding: 6px 10px; font-size: var(--hm-fs-label); }
+  .ln-burst { top: -26px; right: -14px; width: 32px; height: 32px; }
+  .ln-burst.is-left { right: auto; left: -14px; }
+}
+@media (prefers-reduced-motion: reduce) { .ln-ticket { transition: none; } .ln-ticket:hover { transform: none; } }
+
+/* The hero's screens hang from its bottom edge, so while the ticket is there the hero is that much taller. */
+.hm-cine:has(.ln-hero) { min-height: clamp(1060px, 94svh + 210px, 1120px); }
+@media (max-width: 520px) { .hm-cine:has(.ln-hero) { min-height: 1050px; } }

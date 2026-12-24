@@ -93,7 +93,13 @@ export function AlertsBell({ alerts = [], unread = 0, activity }: { alerts?: Ale
                 <li key={a.id} className={cn("s-bell-item", `is-${a.severity}`, !a.readAt && "is-unread")}>
                   <Icon aria-hidden />
                   <span className="s-bell-body">
-                    {internal ? (
+                    {internal && (a.entityRef as string).startsWith("/plan?") ? (
+                      // A link to one plan post: a full page load, so the Planner opens that plan and post even when
+                      // it is already on screen (it reads ?plan=&post=&shot= once, when it loads).
+                      <a href={a.entityRef as string} onClick={() => setOpen(false)}>
+                        <b>{a.title}</b>
+                      </a>
+                    ) : internal ? (
                       <Link href={a.entityRef as string} onClick={() => setOpen(false)}>
                         <b>{a.title}</b>
                       </Link>
