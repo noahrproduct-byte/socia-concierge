@@ -187,3 +187,16 @@ describe("graphics are never switched from words (Noah, 2026-11-30)", () => {
     expect(r.reasons).toEqual(["From your prompt: a fast pace, a cinematic look, no captions."]);
   });
 });
+
+// Sentinel, 2026-12-23: "1. 0 to 5s" at the head of a script was read as "about 15 seconds", which then stood in for
+// the script's own 38 and was told to the editor as the person's choice.
+describe("a timed script's beat times are not a length for the video", () => {
+  const script = (firstEnd: number) => `Holiday script\n\n1. 0 to ${firstEnd}s\nFilm: the oven.\nOn screen: "Fresh today"\n\n2. ${firstEnd} to 38s\nFilm: the counter.\nOn screen: "Come by"`;
+  it("recommends no length from a script, whatever its first beat", () => {
+    for (const end of [4, 5, 8, 15]) expect(recommend({ prompt: script(end), promptBy: "socia" }).creative.durationSec, `first beat to ${end}s`).toBeUndefined();
+  });
+  it("still reads a length someone wrote in plain words", () => {
+    expect(recommend({ prompt: "a 30 second video of the oven" }).creative.durationSec).toBe(30);
+  });
+});
+

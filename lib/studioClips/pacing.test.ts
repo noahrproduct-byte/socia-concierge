@@ -95,3 +95,18 @@ describe("the pacing report", () => {
     expect(off.parts.find((p) => p.id === "beat")?.ok).toBe(false);
   });
 });
+
+describe("how long a line stays up (2026-12-23)", () => {
+  const shots = [seg("s1", "b", 0, 2, "opener"), seg("s2", "b", 3, 5), seg("s3", "b", 6, 8), seg("s4", "b", 9, 11), seg("s5", "b", 12, 14), seg("s6", "b", 15, 17), seg("s7", "b", 18, 20, "ending")];
+  const one = (extra: Partial<EdlText> = {}): EdlText => ({ id: "t1", at: 2, end: 12.3, text: "Pizza. Pasta. Stromboli.", role: "mid", presetId: "caption_bar", ...extra });
+  it("a line SOCIA placed is not left up far past its reading time", () => {
+    const { edl: out } = applyPacing(edl(shots, [one()]), [silent]);
+    expect(out.text[0].at).toBe(2);
+    expect(out.text[0].end - out.text[0].at).toBeLessThanOrEqual(PACING.holdMaxSec + 0.01);
+    expect(out.text[0].end - out.text[0].at).toBeGreaterThanOrEqual(minReadSec(one().text));
+  });
+  it("the person's own timing, and a line on its spoken words, are left alone", () => {
+    expect(applyPacing(edl(shots, [one({ byPerson: true })]), [silent]).edl.text[0]).toMatchObject({ at: 2, end: 12.3 });
+    expect(applyPacing(edl(shots, [one({ onWords: true })]), [silent]).edl.text[0]).toMatchObject({ at: 2, end: 12.3 });
+  });
+});

@@ -113,3 +113,29 @@ describe("Tell SOCIA: graphics and remakes asked for in words", () => {
     expect(r.skipped).toHaveLength(1);
   });
 });
+
+// Sentinel, 2026-12-23: a line the check or Tell SOCIA adds must look like the lines beside it.
+describe("lines added or edited by Tell SOCIA are designed text when the words allow", () => {
+  it("a new short line is designed, its words as given; a long one keeps the plain look", () => {
+    const a = applyOps(base, [{ op: "text_add", text: "Need catering? There's still time.", atSec: 4, endSec: 6 }], clips);
+    const added = a.edl.text.find((t) => t.text === "Need catering? There's still time.");
+    expect(added).toMatchObject({ presetId: "hook_pair", designed: true });
+    const long = "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.";
+    const b = applyOps(base, [{ op: "text_add", text: long, atSec: 4, endSec: 6 }], clips);
+    const plain = b.edl.text.find((t) => t.text.startsWith("If you're in Nashville"));
+    expect(plain?.designed).toBeUndefined();
+    expect(plain?.presetId).not.toBe("hook_pair");
+  });
+  it("editing a designed line keeps it designed and whole, past the Hook Pair's own 34 characters", () => {
+    const a = applyOps(base, [{ op: "text_add", text: "Every guest gets a special holiday surprise", atSec: 4, endSec: 6 }], clips);
+    const i = a.edl.text.findIndex((t) => t.designed) + 1;
+    const e = applyOps(a.edl, [{ op: "text_edit", index: i, text: "Every guest gets a special holiday gift 🎁" }], clips);
+    expect(e.edl.text[i - 1]).toMatchObject({ text: "Every guest gets a special holiday gift 🎁", presetId: "hook_pair", designed: true });
+    expect(e.edl.text[i - 1].shortened).toBeUndefined();
+    // Words too long to set that way: the line takes a plain look and is no longer marked designed.
+    const f = applyOps(a.edl, [{ op: "text_edit", index: i, text: "Every single guest who walks in gets a special holiday surprise from all of us" }], clips);
+    expect(f.edl.text[i - 1].designed).toBeUndefined();
+    expect(f.edl.text[i - 1].presetId).not.toBe("hook_pair");
+  });
+});
+

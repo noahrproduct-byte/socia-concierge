@@ -1357,7 +1357,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             <div className="ov-card cbb-player-notes"><div className="cbb-player-meta">
               <b>{title}</b>
               <span>{tl.durationSec.toFixed(1)}s, {edl.segments.length} cut{edl.segments.length === 1 ? "" : "s"}, {edl.width}×{edl.height}</span>
-              {isEditStyle(edl.editStyle) && <small className="sd-pace-line">Edited as {EDIT_STYLES[edl.editStyle].label.toLowerCase()}: {EDIT_STYLES[edl.editStyle].summary.charAt(0).toLowerCase()}{EDIT_STYLES[edl.editStyle].summary.slice(1)}</small>}
+              {isEditStyle(edl.editStyle) && <small className="sd-pace-line">Edited as {EDIT_STYLES[edl.editStyle].label.toLowerCase()}. That style goes for: {EDIT_STYLES[edl.editStyle].summary.charAt(0).toLowerCase()}{EDIT_STYLES[edl.editStyle].summary.slice(1)}</small>}
               {pace && pace.parts.length > 0 && (
                 <div className="sd-ring-row sd-pace">
                   <Ring share={pace.score / 100} size={56} stroke={6} tone={pace.score >= 80 ? "good" : pace.score >= 60 ? "ok" : "low"} label={`Pacing ${pace.score} of 100: ${pace.line}`}><b>{pace.score}</b></Ring>

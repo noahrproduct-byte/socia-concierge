@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Minus, Plus, Trash2, ArrowUp, ArrowDown, Type, X } from "lucide-react";
 import { PresetThumb } from "./TextOverlay";
 import { fmtClock, type EdlText } from "@/lib/studioClips/types";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
+import { DESIGNED_MAX, MAX_TEXT_LAYERS, TEXT_PRESETS, designedLine, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
 import type { FontId } from "@/lib/studioClips/style";
 import type { SafeZoneId } from "@/lib/safeZones";
 import { canvasMeasure, fitMessage, layoutTextLayer, presetFonts } from "@/lib/textRender";
@@ -112,8 +112,11 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
   const changePreset = (id: string, presetId: TextPresetId) => {
     const cur = layers.find((l) => l.id === id);
     if (!cur) return;
-    const preset = TEXT_PRESETS[presetId];
-    update(id, { presetId, slot: undefined, text: clampWords(cur.text, preset.maxChars) });
+    // The words stay whole when the look changes: a line too long for the new look says so under it (fit), and the
+    // save moves it to a roomier look, never cutting a word the person did not delete. Until 2026-12-23 this cut the
+    // line to the new look's length, and going back did not bring the words back.
+    const designed = presetId === "hook_pair" && !cur.text.includes("\n") && designedLine(cur.text) !== null;
+    update(id, { presetId, slot: undefined, designed: designed ? true : undefined });
     setPicking(null);
   };
   const openRow = (l: EdlText) => { const next = open === l.id ? null : l.id; setOpen(next); if (next) onOpen?.(l); };
@@ -134,6 +137,8 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
           const isOpen = open === l.id;
           const count = charCount(l.text);
           const problem = isOpen ? fit(l) : null;
+          // A designed line holds a bold lead and its key words, more than the Hook Pair's own figure and number.
+          const most = l.designed && preset.id === "hook_pair" ? DESIGNED_MAX : preset.maxChars;
           const slot: TextSlot = l.slot ?? preset.slot;
           return (
             <li key={l.id} className={`ov-card txp-row${isOpen ? " open" : ""}${!l.text.trim() ? " empty" : ""}`}>
@@ -164,7 +169,7 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
                     </div>
                   )}
                   <label className="txp-words">
-                    <span className="txp-words-head"><span>Words</span><em className={count >= preset.maxChars ? "max" : ""}>{count} / {preset.maxChars}</em></span>
+                    <span className="txp-words-head"><span>Words</span><em className={count >= most ? "max" : ""}>{count} / {most}</em></span>
                     <textarea
                       rows={preset.lead ? 2 : 2}
                       value={l.text}
@@ -172,10 +177,10 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
                       autoFocus={!l.text}
                       placeholder={preset.lead ? "200+\nthe line under the number" : preset.sample}
                       aria-invalid={Boolean(problem)}
-                      onChange={(e) => update(l.id, { text: clampChars(e.target.value, preset.maxChars), shortened: undefined })}
+                      onChange={(e) => update(l.id, { text: clampChars(e.target.value, Math.max(most, count)), shortened: undefined })}
                     />
                   </label>
-                  {preset.lead && <small className="ov-source">First line is the number, the next line sits under it.</small>}
+                  {preset.lead && <small className="ov-source">{l.designed ? "The first words are bold and the last ones are set large. Press return where you want the break." : "First line is the number, the next line sits under it."}</small>}
                   {problem && <p className="txp-problem" role="alert">{problem}</p>}
                   <div className="txp-time">
                     <span className="txp-time-grp"><span>From</span>

@@ -43,6 +43,8 @@ export const requestCheckOn = (): boolean => process.env.STUDIO_REQUEST_CHECK !=
 
 /** The most asks checked: more is a brief, not a list of asks. */
 export const MAX_ITEMS = 16;
+/** The longest instruction made of fixes. */
+export const FIX_CHARS = 1200;
 /** Order kept when items are capped: what the person asked first, then their earlier corrections, then the plan. */
 const RANK = { request: 0, lesson: 1, plan: 2 } as const;
 
@@ -75,7 +77,16 @@ export function parseCheck(raw: unknown): CheckItem[] {
 
 /** The instruction for Tell SOCIA's engine: every fix, in order. "" when nothing needs changing. */
 export function fixInstruction(items: CheckItem[]): string {
-  return items.filter((i) => !i.met && i.fix).map((i) => i.fix.replace(/[.;]+$/, "")).join("; ").slice(0, 600);
+  // Whole fixes only: a fix cut in the middle would ask for something else. Until 2026-12-23 the list was cut at 600
+  // characters wherever that fell, which lost the later lines of a script with several lines missing.
+  const out: string[] = [];
+  let used = 0;
+  for (const fix of items.filter((i) => !i.met && i.fix).map((i) => i.fix.replace(/[.;]+$/, ""))) {
+    if (used + fix.length + 2 > FIX_CHARS) break;
+    out.push(fix);
+    used += fix.length + 2;
+  }
+  return out.join("; ");
 }
 
 /**

@@ -612,7 +612,16 @@
             "out": 4.5,
             "role": "body",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           },
           {
             "id": "s3",
@@ -621,7 +630,16 @@
             "out": 7.8,
             "role": "ending",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           }
         ],
         "text": [
@@ -631,7 +649,8 @@
             "end": 2,
             "text": "the morning dish",
             "role": "opening",
-            "presetId": "hook_title"
+            "presetId": "hook_pair",
+            "designed": true
           }
         ],
         "captions": {
@@ -646,7 +665,7 @@
           "This cut runs 11.23s, under the recommended 15s. Add another moment or let a clip breathe longer.",
           "Camera sound stays off on 2 shots where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
           "SOCIA checked the cut before showing it: Clip 2 no longer replays a moment already shown.",
-          "SOCIA edited this as food and process because of the kind of business this is (the footage did not decide it). In that style: the finished thing first, the making in order, the real sound of the work, one designed line of text, the finished thing again. Regenerate can make it again in another style.",
+          "SOCIA edited this as food and process because of the kind of business this is (the footage did not decide it). That style goes for: the finished thing first, the making in order, the real sound of the work, one designed line of text, the finished thing again. Regenerate can make it again in another style.",
           "SOCIA chose each join: 1 soft dissolve where time passes between longer shots and 1 hard cut where someone is talking, so the words stay clear.",
           "SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box."
         ],

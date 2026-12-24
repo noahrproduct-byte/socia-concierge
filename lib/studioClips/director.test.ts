@@ -62,7 +62,8 @@ describe("a choice with a reason", () => {
   it("keeps its camera move and its speed through the theme", () => {
     const e = make(raw([{}, { move: "push_in", speed: 1.8, purpose: "development", intent: { move: WHY.move, speed: WHY.speed } }, { move: "pull_out" }]));
     expect(e.segments[1].motion).toMatchObject({ zoom: { from: 1, to: 1.12 }, speed: { rate: 1.8 } });
-    expect(e.segments[2].motion?.zoom).toBeUndefined();
+    // A move with no reason is not kept: the shot gets the Clean theme's own slow push-in (2026-12-23), not the pull-out.
+    expect(e.segments[2].motion?.zoom).toMatchObject({ from: 1, to: 1.035 });
   });
   it("keeps a frame still where stillness is the point, on a theme that moves every shot", () => {
     const e = shaped(directed(raw([{}, { move: "none", intent: { move: "stillness is the point here" } }, {}])), silent, {} as never, null, "process", null, true);

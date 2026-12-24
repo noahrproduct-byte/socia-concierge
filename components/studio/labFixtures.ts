@@ -109,7 +109,8 @@ export function edl(durationSec: number): Edl {
       { id: "s4", clipId: "c3", in: 0, out: 3.2, role: "ending", note: "the menu board", transition: "fade" },
     ],
     text: [
-      { id: "t1", at: 0.2, end: 2.8, text: "Wait for the cheese pull", role: "opening", presetId: "hook_title" },
+      // A new line as SOCIA sets it since 2026-12-23: designed text, the words stored as written.
+      { id: "t1", at: 0.2, end: 2.8, text: "Wait for the cheese pull", role: "opening", presetId: "hook_pair", designed: true },
       { id: "t2", at: 9.2, end: 11.4, text: "Come before 10", role: "cta", presetId: "callout_box" },
     ],
     captions: { source: "transcript" }, enhance: [{ clipId: "c2", kind: "brighten", amount: "slight", why: "darker than the rest" }], audio: [{ clipId: "c2", gainDb: 6, why: "quieter than the other clips" }],

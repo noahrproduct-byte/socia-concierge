@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { checkMessage, checkNotes, fixInstruction, parseCheck, type CheckItem } from "./requestCheck";
+import { checkMessage, checkNotes, fixInstruction, parseCheck, FIX_CHARS, type CheckItem } from "./requestCheck";
 import { keepable } from "./lessons";
 import { validateEdl } from "./edl";
 
@@ -69,5 +69,17 @@ describe("what is kept as a correction for the brand's next videos", () => {
     expect(keepable("don't make it counter just the number itself")).toBe(true);
     expect(keepable("always put the logo at the end")).toBe(true);
     for (const x of ["thanks", "undo that", "can you make it faster?", "remove cut 3", "ok"]) expect(keepable(x), x).toBe(false);
+  });
+});
+
+describe("fixInstruction with many fixes", () => {
+  it("keeps whole fixes and never cuts one in the middle", () => {
+    const fix = (n: number) => `add the line "Line number ${n} of the script, word for word as it was written" over shot ${n}`;
+    const items: CheckItem[] = Array.from({ length: 14 }, (_, i) => ({ ask: `line ${i + 1}`, met: false, fix: fix(i + 1), why: "", from: "plan" as const }));
+    const out = fixInstruction(items);
+    expect(out.length).toBeLessThanOrEqual(FIX_CHARS);
+    const parts = out.split("; ");
+    expect(parts.length).toBeGreaterThan(8);
+    parts.forEach((p, i) => expect(p).toBe(fix(i + 1)));
   });
 });

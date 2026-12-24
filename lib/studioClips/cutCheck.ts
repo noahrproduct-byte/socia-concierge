@@ -20,6 +20,7 @@
 // rest are reported for the person to decide.
 // Pure, unit-tested (cutCheck.test.ts).
 import { apart, without } from "./director";
+import { minReadSec } from "./pacing";
 import { joinedPunches } from "./punch";
 import type { ClipForEdl } from "./edl";
 import { EDL_DEFAULTS } from "./edl";
@@ -164,10 +165,15 @@ export function fitTextToShots(edl: Edl): { edl: Edl; fixed: string[] } {
     let { at, end } = t;
     // A line on its spoken words isn't moved to a cut that only takes a pause out: the shot goes on (lineTiming.ts).
     const cuts = t.onWords ? all.filter((_, i) => !samePlace(edl.segments[i], edl.segments[i + 1])) : all;
-    const early = cuts.find((c) => at < c && c - at <= CHECK.leadInSec && end - c >= CHECK.lineMinSec);
+    // What is left of the line must still be readable (pacing.ts minReadSec), not only a second long: until
+    // 2026-12-23 a 45-character line could be ended with its shot after 1.2 s.
+    // Three quarters of the reading time is enough here: Noah's pasta Reel (2026-11-25) starts a 25-character line
+    // with its shot with 1.8 s left, and that stays.
+    const need = Math.max(CHECK.lineMinSec, minReadSec(t.text) * 0.75);
+    const early = cuts.find((c) => at < c && c - at <= CHECK.leadInSec && end - c >= need);
     if (early != null && at > 0.05) { fixed.push(`“${t.text.replace(/\n/g, " ")}” now starts with its shot instead of ${(early - at).toFixed(1)} s before the cut`); at = early; }
     const spill = cuts.find((c) => at < c - 0.5 && end > c + 0.05 && end - c < CHECK.spillSec);
-    if (spill != null && spill - at >= CHECK.lineMinSec) {
+    if (spill != null && spill - at >= need) {
       fixed.push(spill === all[0] ? `“${t.text}” now ends with the first shot instead of flashing over the second` : `“${t.text.replace(/\n/g, " ")}” now ends with its shot instead of flashing over the next one`);
       end = spill;
     }

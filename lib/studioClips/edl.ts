@@ -6,7 +6,7 @@ import { sanitizeCovers, sanitizeSpellings } from "./oneClip";
 import { sanitizeAudioMix } from "./audioMix";
 import { cleanPunches } from "./punch";
 import type { AudioFacts, Edl, EdlAudio, EdlEnhance, EdlSegment, EdlText, GuideStep, SegmentFrame, TranscriptWord, ClipStory } from "./types";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, presetForRole } from "@/lib/textPresets";
+import { MAX_TEXT_LAYERS, TEXT_PRESETS, fitLine, isTextPresetId, isTextSlot, presetForLine, designedLine, presetForRole } from "@/lib/textPresets";
 import { aspectOf, clipLabel, fmtClock, isSegmentPurpose, isStabilizeStrength, isTransition, type StabilizeStrength } from "./types";
 import { isHouseGenre } from "./houseStyle";
 import { overlapFrames } from "./timeline";
@@ -122,7 +122,7 @@ export type RawEdl = {
   segments: { clipId: string; in: number; out: number; role?: string; note?: string; frame?: { zoom?: number; x?: number; y?: number; path?: unknown } | null; volume?: number; transition?: string; sound?: boolean; purpose?: string; voiceTail?: number; punches?: number[]; motion?: unknown; stabilize?: unknown; /** the cut model's playback rate, 1 to 2 (a speed-up) */ speed?: number; /** the director's camera move and reasons (director.ts) */ move?: string; intent?: unknown; chosen?: unknown; playsOn?: unknown; tease?: unknown }[];
   style?: unknown;
   /** `said`: the spoken words a line belongs to, copied from the transcript; its time is worked out from them (lineTiming.ts). */
-  text?: { at: number; end?: number; text: string; said?: string; onWords?: boolean; byPerson?: boolean; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
+  text?: { at: number; end?: number; text: string; said?: string; onWords?: boolean; byPerson?: boolean; designed?: boolean; role?: string; presetId?: string; slot?: string; shortened?: boolean }[];
   enhance?: { clipId: string; kind: string; amount?: string; why?: string }[];
   cta?: string | null;
   music?: string | null;
@@ -483,12 +483,15 @@ export function validateEdl(raw: RawEdl, clips: ClipForEdl[], opts: { targetSec?
       // The person's own lines are kept as typed: a save, or a build whose brief has an arrow in it (a line quoted
       // from the brief must stay letter for letter, or keepPersonLines puts the original back as a second line).
       const said = opts.fresh && !opts.arrowsAsked ? plainArrows(t.text) || t.text : t.text;
-      const fit = fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
+      // A new line SOCIA wrote is designed text when its words allow it (lib/textPresets.ts designedLine, Noah 2026-12-23).
+      // The words are stored as written; the break between lead and key is chosen when the line is drawn.
+      const designed = opts.fresh && !isTextPresetId(t.presetId) ? designedLine(said) !== null : t.designed === true && t.presetId === "hook_pair";
+      const fit = designed ? { text: said.trim(), preset: TEXT_PRESETS.hook_pair, slot: undefined, shortened: false } : fitLine(said, isTextPresetId(t.presetId) ? TEXT_PRESETS[t.presetId] : opts.fresh ? presetForLine(role, said) : presetForRole(role));
       const preset = fit.preset;
       const asked = isTextSlot(t.slot) ? t.slot : fit.slot;
       const slot = asked && asked !== preset.slot ? asked : undefined;
       const shortened = fit.shortened || t.shortened === true;
-      return { id: `t${i + 1}`, at, end, text: fit.text, role, presetId: preset.id, ...(slot ? { slot } : {}), ...(shortened ? { shortened: true as const } : {}), ...(t.onWords === true ? { onWords: true as const } : {}), ...(t.byPerson === true ? { byPerson: true as const } : {}) };
+      return { id: `t${i + 1}`, at, end, text: fit.text, role, presetId: preset.id, ...(slot ? { slot } : {}), ...(shortened ? { shortened: true as const } : {}), ...(designed ? { designed: true as const } : {}), ...(t.onWords === true ? { onWords: true as const } : {}), ...(t.byPerson === true ? { byPerson: true as const } : {}) };
     });
 
   const inCut = clips.filter((c) => segments.some((s) => s.clipId === c.id));
@@ -538,7 +541,7 @@ export function revalidateEdl(edited: Edl, clips: ClipForEdl[]): { edl: Edl; war
     height: edited.height,
     segments: edited.segments.map((s) => ({ clipId: s.clipId, in: s.in, out: s.out, role: s.role, note: s.note, frame: s.frame, volume: s.volume, transition: s.transition, sound: s.sound, purpose: s.purpose, voiceTail: s.voiceTail, punches: s.punches, motion: s.motion, stabilize: s.stabilize, intent: s.intent, chosen: s.chosen, playsOn: s.playsOn, tease: s.tease })),
     style: edited.style,
-    text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened, onWords: t.onWords, byPerson: t.byPerson })),
+    text: edited.text.map((t) => ({ at: t.at, end: t.end, text: t.text, role: t.role, presetId: t.presetId, slot: t.slot, shortened: t.shortened, onWords: t.onWords, byPerson: t.byPerson, designed: t.designed })),
     enhance: edited.enhance.map((e) => ({ clipId: e.clipId, kind: e.kind, amount: e.amount, why: e.why })),
     cta: edited.cta, music: edited.music, caption: edited.caption,
     // The lines about the cut's length are of the cut as it was made: after an edit they would give an old number.

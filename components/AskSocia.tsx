@@ -16,7 +16,8 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import BrandMark from "@/components/BrandMark";
 import { usePathname, useRouter } from "next/navigation";
-import { editorPrompt, isFilmedScript } from "@/lib/assistant/editorBrief";
+import { editorPrompt, fitScript, isFilmedScript } from "@/lib/assistant/editorBrief";
+import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import { referenceOf, sourceOfLink, type ReelSource } from "@/lib/studioClips/referenceSource";
 import { handFiles } from "@/lib/studioClips/handoff";
 import { Sparkles, Send, ArrowRight, Check, Copy, RotateCcw, Paperclip } from "lucide-react";
@@ -138,7 +139,7 @@ export function AnswerView({ a, onProposal, applied, setApplied, onPlaceScanned,
           {nextSteps(a).map((t) => <button key={t} type="button" className="ov-btn ghost small" onClick={() => onAsk(t)}>{t}</button>)}
           <a className="ov-btn ghost small" href={`/plan?note=${encodeURIComponent(`${a.draft.title}: ${a.draft.body.slice(0, 300)}`)}`}>Add to Content Plan</a>
           {/* The script as written here goes to the editor as its brief, without being written again (or charged again). */}
-          {isFilmedScript(a.draft) && <a className="ov-btn ghost small" href={`/studio?mode=edit&about=${encodeURIComponent(a.draft.title.slice(0, 80))}&brief=${encodeURIComponent(a.draft.body.slice(0, 1500))}${editorRef ? `&refUrl=${encodeURIComponent(editorRef.link)}${editorRef.account ? `&refBy=${encodeURIComponent(editorRef.account)}` : ""}` : ""}`}>Open in the editor</a>}
+          {isFilmedScript(a.draft) && <a className="ov-btn ghost small" href={`/studio?mode=edit&about=${encodeURIComponent(a.draft.title.slice(0, 80))}&brief=${encodeURIComponent(fitScript(a.draft.body, PROMPT_MAX))}${editorRef ? `&refUrl=${encodeURIComponent(editorRef.link)}${editorRef.account ? `&refBy=${encodeURIComponent(editorRef.account)}` : ""}` : ""}`}>Open in the editor</a>}
         </div>
       )}
       {onAddClips && isFilmedScript(a.draft) && (

@@ -1007,7 +1007,16 @@
             "out": 3.5,
             "role": "body",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           },
           {
             "id": "s3",
@@ -1025,7 +1034,8 @@
             "end": 2,
             "text": "the morning dish",
             "role": "opening",
-            "presetId": "hook_title"
+            "presetId": "hook_pair",
+            "designed": true
           }
         ],
         "captions": {
@@ -1039,7 +1049,7 @@
         "notes": [
           "This cut runs 12.33s, under the recommended 15s. Add another moment or let a clip breathe longer.",
           "Camera sound stays off on the one shot where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
-          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. In that style: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
+          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. That style goes for: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
           "SOCIA chose each join: 2 hard cuts where someone is talking, so the words stay clear.",
           "SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box."
         ],
@@ -1497,7 +1507,16 @@
             "out": 3.5,
             "role": "body",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           },
           {
             "id": "s3",
@@ -1515,7 +1534,8 @@
             "end": 2,
             "text": "the morning dish",
             "role": "opening",
-            "presetId": "hook_title"
+            "presetId": "hook_pair",
+            "designed": true
           }
         ],
         "captions": {
@@ -1529,7 +1549,7 @@
         "notes": [
           "This cut runs 12.33s, under the recommended 15s. Add another moment or let a clip breathe longer.",
           "Camera sound stays off on the one shot where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
-          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. In that style: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
+          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. That style goes for: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
           "SOCIA chose each join: 2 hard cuts where someone is talking, so the words stay clear.",
           "SOCIA used the editing choices confirmed for this brand: font Playfair Display; text background Light box; caption style Subtitle; captions at the top; captions on a box."
         ],
@@ -1988,7 +2008,16 @@
             "out": 3.5,
             "role": "body",
             "note": "",
-            "volume": 0
+            "volume": 0,
+            "motion": {
+              "zoom": {
+                "from": 1,
+                "to": 1.035,
+                "x": 0.5,
+                "y": 0.45,
+                "ease": "inOut"
+              }
+            }
           },
           {
             "id": "s3",
@@ -2006,7 +2035,8 @@
             "end": 2,
             "text": "the morning dish",
             "role": "opening",
-            "presetId": "hook_title"
+            "presetId": "hook_pair",
+            "designed": true
           }
         ],
         "captions": {
@@ -2020,7 +2050,7 @@
         "notes": [
           "This cut runs 12.33s, under the recommended 15s. Add another moment or let a clip breathe longer.",
           "Camera sound stays off on the one shot where no one speaks: the voice carries the cut, and the shop noise under it is gone.",
-          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. In that style: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
+          "SOCIA edited this as talking to camera because the speech in your clips can carry the video. That style goes for: the words carry it: whole sentences, hard cuts between thoughts, pauses tightened, captions. Regenerate can make it again in another style.",
           "SOCIA chose each join: 2 hard cuts where someone is talking, so the words stay clear."
         ],
         "editStyle": "talking",

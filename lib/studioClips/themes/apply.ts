@@ -100,7 +100,8 @@ function punchTimes(s: EdlSegment, words: TranscriptWord[] | null | undefined, e
 export function motionForSegment(t: Theme, s: EdlSegment, index: number, words: TranscriptWord[] | null | undefined, emphasis: string[] | undefined): SegmentMotion | undefined {
   const m: SegmentMotion = {};
   const z = t.motion.zoom;
-  if (z.kind !== "none" && (z.from !== 1 || z.to !== 1)) {
+  const talks = z.quietOnly === true && (words ?? []).some((w) => w.startMs / 1000 >= s.in && w.startMs / 1000 < s.out);
+  if (z.kind !== "none" && (z.from !== 1 || z.to !== 1) && !talks) {
     const flip = z.kind === "out" || (z.kind === "alternate" && index % 2 === 1);
     const focal = s.frame ? { x: s.frame.x, y: s.frame.y } : { x: 0.5, y: 0.45 };
     m.zoom = { from: flip ? z.to : z.from, to: flip ? z.from : z.to, x: focal.x, y: focal.y, ease: z.ease };
@@ -152,7 +153,8 @@ export function applyTheme(edl: Edl, theme: Theme, ctx: ApplyContext = {}): Edl 
   // The opening line takes the theme's title look; the words are the person's.
   const title = theme.typography.titlePreset as TextPresetId;
   const text = edl.text.map((t) => {
-    if (t.role !== "opening" || !isTextPresetId(title)) return t;
+    // An opening already set as designed text (the Hook Pair) keeps it under a plain title look: the pair is the default now.
+    if (t.role !== "opening" || !isTextPresetId(title) || (t.presetId === "hook_pair" && title === "hook_title")) return t;
     const fit = fitLine(t.text, TEXT_PRESETS[title]);
     // A theme changes how the line looks, never what it says: words that don't fit the theme's title look keep
     // the look they have (until 2026-11-26 they were cut short at a whole word). Where the person put the line stays.

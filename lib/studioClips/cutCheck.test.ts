@@ -171,6 +171,13 @@ describe("every line on its own shot (Noah, 2026-11-25: the pasta Reel)", () => 
     expect(checkCut(pasta([line("one creamy bite at a time", 4.3, 6.8)]), []).findings.some((f) => /before the cut/.test(f.detail))).toBe(true);
     expect(checkCut(r.edl, []).findings.filter((f) => f.id === "text")).toEqual([]);
   });
+  it("leaves a long line across the cut when ending it with its shot would leave too little time to read it (2026-12-23)", () => {
+    // 45 characters need 2.8 s; ending at the cut would leave 1.2 s, as on the Salvo's holiday cut.
+    const long = "Every guest gets a special holiday surprise 🎁";
+    const r = fitTextToShots(pasta([line(long, 3.8, 5.4)]));
+    expect(r.edl.text[0]).toMatchObject({ at: 3.8, end: 5.4 });
+    expect(r.fixed).toEqual([]);
+  });
   it("ends a line that flashes onto the next shot, whatever its role", () => {
     const r = fitTextToShots(pasta([line("the sauce", 2.4, 5.3)]));
     expect(r.edl.text[0]).toMatchObject({ at: 2.4, end: 5 });

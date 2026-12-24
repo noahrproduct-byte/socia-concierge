@@ -37,7 +37,7 @@ describe("which style a cut is edited in", () => {
   });
   it("explains itself in the cut's notes, without em dashes", () => {
     const note = styleNote({ id: "talking", why: "the speech in your clips can carry the video" });
-    expect(note).toMatch(/^SOCIA edited this as talking to camera because the speech in your clips can carry the video\. In that style: the words carry it/);
+    expect(note).toMatch(/^SOCIA edited this as talking to camera because the speech in your clips can carry the video\. That style goes for: the words carry it/);
     expect(note).not.toMatch(/—/);
     for (const s of Object.values(EDIT_STYLES)) expect(`${s.label} ${s.summary} ${s.prompt}`).not.toMatch(/—/);
   });
@@ -112,7 +112,7 @@ describe("a talking video labelled food and process (Noah's day 1 of 30 video, 2
 
   it("says why in words that are true of the measure: not 'most of the footage'", () => {
     const note = styleNote(styleForFootage({ typed: own, videoSec: 14, niche: null, clips: footage }));
-    expect(note).toMatch(/^SOCIA edited this as talking to camera because the speech in your clips can carry the video\. In that style: the words carry it/);
+    expect(note).toMatch(/^SOCIA edited this as talking to camera because the speech in your clips can carry the video\. That style goes for: the words carry it/);
     expect(note).not.toMatch(/most of the footage/);
     // His silent clips have no transcript and never will: they are not "unread".
     expect(note).not.toMatch(/had not been transcribed/);
@@ -241,7 +241,7 @@ describe("the editing style is not silently substituted", () => {
     const quiet = [silent("a", 0, 12), silent("b", 1, 9)];
     const guess = styleForFootage({ typed: null, niche: "software app", clips: quiet });
     expect(guess).toMatchObject({ id: "demo", basis: "niche" });
-    expect(styleNote(guess)).toMatch(/because of the kind of business this is \(the footage did not decide it\)\. In that style: /);
+    expect(styleNote(guess)).toMatch(/because of the kind of business this is \(the footage did not decide it\)\. That style goes for: /);
   });
 
   it("9. footage whose sound has not been transcribed is unknown, not silent; a clip with no sound is simply silent", () => {

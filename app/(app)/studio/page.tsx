@@ -12,6 +12,8 @@ import StudioMode from "@/components/studio/StudioMode";
 import GuideStudio from "@/components/studio/GuideStudio";
 import { formatConcept, planConcept, planPost } from "@/lib/studioGuideLoad";
 import { editorBrief, planPostTitle } from "@/lib/planEditorBrief";
+import { fitScript } from "@/lib/assistant/editorBrief";
+import { PROMPT_MAX } from "@/lib/studioClips/reference";
 import type { GoalId } from "@/lib/studio";
 import { resolveContext, brandWorkspace } from "@/lib/context";
 import { scopeToWorkspace } from "@/lib/workspaces";
@@ -67,7 +69,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     }
     // A published post's diagnosis (lib/postDiagnosis.ts, "Make a better opening") or an Ask SOCIA script: its brief,
     // as written there, and the reference Reel the person chose in Ask SOCIA when there is one (?refUrl, ?refBy).
-    if (variant === "edit" && !fromPlan && brief?.trim()) fromPlan = { title: (about ?? "").trim().slice(0, 80) || "your post", day: "", prompt: brief.trim().slice(0, 1500), from: "post", reference: refUrl ? referenceOf(sourceOfLink(refUrl.slice(0, 400), refBy?.slice(0, 60) ?? null)) : null };
+    if (variant === "edit" && !fromPlan && brief?.trim()) fromPlan = { title: (about ?? "").trim().slice(0, 80) || "your post", day: "", prompt: fitScript(brief, PROMPT_MAX), from: "post", reference: refUrl ? referenceOf(sourceOfLink(refUrl.slice(0, 400), refBy?.slice(0, 60) ?? null)) : null };
     return (
       <Suspense fallback={null}>
         <ClipsStudio key={variant} viewerId={user.id} modeTabs={<StudioMode mode={variant === "build" ? "clips" : variant} />} variant={variant} fromPlan={fromPlan} />

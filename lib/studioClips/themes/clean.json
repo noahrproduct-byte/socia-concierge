@@ -48,10 +48,11 @@
   },
   "motion": {
     "zoom": {
-      "kind": "none",
+      "kind": "in",
       "from": 1,
-      "to": 1,
-      "ease": "inOut"
+      "to": 1.035,
+      "ease": "inOut",
+      "quietOnly": true
     },
     "punchIn": 0,
     "shake": 0,

@@ -1,0 +1,264 @@
+# Editor: make the plan's video, with designed text (2026-12-23)
+
+Branch `editor-plan-fidelity` (from origin/main 610c1bbc), worktree `.claude/worktrees/brand-workspace-pin`.
+Noah's word, 2026-12-23: "yes build all the fixes and make the designed text to match the video. It should match
+the theme of the video... always try to make it premium, very good looking, just like how yours was... Your
+animations were really good. It should make the same thing as well. Apply all these changes."
+Not authorised: merging, deploying, paid AI calls (a real remake costs credits). Open a PR and ask.
+
+## What happened (evidence)
+
+Noah gave SOCIA's editor 8 food clips and a five-beat script ("Salvo's holiday gift and catering", 38 s, each
+beat with Film / On screen / Say / Transition, then "Your lines:"). Build `12106c38-21ff-456b-9824-127c3fd32be2`
+(Salvo's Pizza workspace) came out 28.3 s, 9 cuts. Read from `GET /api/studio/builds/<id>`:
+
+- `edl.brief.prompt` null; `edl.brief.expanded` is the script cut at exactly 1,500 characters, ending mid-sentence
+  in beat 4 ("...slide left across the food. Use"). The editor never saw "Need catering? There's still time." or
+  the three closing lines. The script format is written by `lib/assistant/brief.ts` (`full_script`). Caps seen:
+  `lib/studioClips/creativePlan.ts:74` and `lib/videoWorkspace.ts:344` (`script` 1,500), `PLAN_GUIDE_MAX` 1,500,
+  `PROMPT_MAX` 2,000 (`lib/studioClips/reference.ts`), `QuickEdit.tsx:237` slices a handed prompt. Which one cut
+  this build: `app/(app)/studio/page.tsx:70`, `prompt: brief.trim().slice(0, 1500)` on the `?brief=` hand-off
+  (`from: "post"`). The text then goes in as SOCIA's (`sociaText` handed, `expanded`). Also
+  `lib/assistant/editorBrief.ts` `editorPrompt` cuts the end of a long script with an ellipsis, and the server
+  bounds every part at `PROMPT_MAX` 2,000 (`cleanPrompt`); the whole Salvo's script is about 2,400 characters.
+- `edl.brief.guide` starts with `PICTURE_BRIEF` (`lib/studioClips/quickEdit.ts:185`) including "15 to 30 seconds";
+  `QuickEdit.tsx:457` only removes that when `choice.plan`, a set duration or a reference exists.
+- All five text lines use `presetId: "caption_bar"`; `textLook` "clean"; the look was read from the account's past
+  videos ("regular to semibold sans... small to medium"). The italic serif exists (`lib/studioClips/style.ts`,
+  `fontMatch.ts`, `components/fonts/instrumentSerif.ts`).
+- Text times: "Every guest gets a special holiday surprise" 7.6 to 8.75 s (1.2 s); "Pizza. Pasta. Stromboli."
+  9.6 to 19.9 s. Notes say SOCIA re-paced the cut after placing lines.
+- `edl.endCard` = `{cta: "Comment your favorite", location, site}` while a note says "End-card ask left empty".
+- The request check is sent an empty ask when the box text is SOCIA's (`QuickEdit.tsx:700`,
+  `asked: choice.helper ? "" : ask`), so nothing checked the script's lines.
+- The summary line says "the real sound of the work, one designed line of text"; every clip is muted and there
+  are five lines.
+
+The video Noah liked (made by hand): `demo-video/src/salvo-holiday/Reel.tsx`. Its text: a bold sans line
+(Montserrat 800) plus the key words big in Instrument Serif italic, white, soft shadow, no box, upper third, a
+soft top shade behind it; each line settles in over 6 frames (blur 10 px to 0, scale 1.08 to 1), fades in 5;
+every shot pushes in 3.5%; hard cuts; each line stays inside its own beat.
+
+Root cause of the lost beats, confirmed 2026-12-23: Ask SOCIA's "Open in the editor" link
+(`components/AskSocia.tsx:141`) puts `a.draft.body.slice(0, 1500)` in `?brief=`, and the Studio page cuts it at
+1,500 again. `editorPrompt` (same file family, used for the "add clips" path at `AskSocia.tsx:281`) is the
+better hand-off but still cuts the end.
+
+Design for step 1: one pure function in `lib/assistant/editorBrief.ts` that fits a script to a length by
+priority, used by the link, the page and `editorPrompt`: keep the title, every beat's time and every
+"On screen:" line always; drop the "Your lines:", Caption, Sound and Filming notes blocks first; then drop
+"Transition:" lines; then keep only the first sentence of each "Film:" line; then drop a "Say:" line that
+repeats its "On screen:" line; never cut in the middle. Tests with the Salvo's script as the fixture
+(`demo-video/src/salvo-holiday/Reel.tsx` has the ten lines; the full script is in docs/log.md's session).
+
+## Steps
+
+- [x] 1. (done: `fitScript` in `lib/assistant/editorBrief.ts`, used by the Ask SOCIA link, the Studio page and
+      `editorPrompt`; fixture `lib/assistant/fixtures/salvo-holiday-script.txt` is Noah's pasted script; 9 tests pass)
+      Trace how the script reached the editor and remove the cut: a handed script or plan is carried whole.
+      Where length must be bounded, shorten Film and Transition lines first; never drop an On screen line.
+- [x] 2. The script's On screen lines are required: all of them, in order, word for word, each inside its beat.
+      Check after the cut and repair or say why (the existing "carried out or answered with why" rule). The script
+      stays labelled as SOCIA-written text (Noah's rule: SOCIA's guidance is never read as the customer's
+      request); what makes the lines required is that the person chose to make this script. My reading: tell Noah.
+- [x] 3. Length follows the script's times when it gives them; the "15 to 30 seconds" guide line is dropped then.
+- [x] 4. Reading time: every line stays long enough to read and does not run past its beat; re-pacing keeps both.
+- [x] 5. No default end card ask when the script gives its own closing lines; the note and the card agree.
+- [x] 6. Designed text by default: bold sans line plus italic serif key words, settle entrance, soft shade, accent
+      taken from the video; replaces the copied account look as the starting look (a look the person chose
+      still wins). Push-in on shots if not already on.
+- [x] 7. The summary line states what was made (sound on or off, number of lines).
+- [ ] 8. Tests, type check, lint, antiSlop and designBudget, full suite; lab browser check; qa; sentinel.
+- [ ] 9. PR; ask Noah to merge; real remake of the Salvo's script needs his go (credits).
+
+## Progress (2026-12-23, after the disk was freed)
+
+- Steps 2, 3 and 5 committed (b2c5f18c, 15b2089e): `scriptBeats`, `scriptSeconds`, `scriptGuide`,
+  `scriptCheckLines` in `lib/assistant/editorBrief.ts`; `QuickEdit.tsx` puts the script guide before
+  `PICTURE_BRIEF` and drops "15 to 30 seconds"; the check route passes `scriptLines`; `fixInstruction` keeps whole
+  fixes up to `FIX_CHARS` 1,200. The ending rule is a guide line and a check line (model-level, so a person's own
+  typed ask for an ending still wins). The end card's "Comment your favorite" probably came from an earlier
+  correction for the brand (lessons), not a default: not confirmed.
+- Known limit: the check runs with `noRemake: "first"`, so a wrong length cannot be fixed after the cut; the
+  guide has to get it right the first time. Only a real remake (credits, Noah's go) shows whether it does.
+- Left: 4 (reading time), 6 (designed text default, settle entrance, push-in), 7 (summary line), 8, 9.
+
+## Map of the text system (read 2026-12-23, for steps 4, 6, 7)
+
+- Presets: `TEXT_PRESETS` in `lib/textPresets.ts:118-206`. `hook_pair` (:122-131) is already the wanted look:
+  Montserrat 800 lead plus Instrument Serif italic 400 key, shadow, top, pop. The split is a `\n` in the text:
+  first line sans, the rest serif; a single line draws all serif. `asHookPair(text)` (:266) makes the split but
+  only a test calls it (null under 3 words or key over 14 characters). `hook_pair.maxChars` is 34; `fitLine`
+  (:337) sends longer lines to `caption_bar`.
+- The model gives only at/end/text/role (`lib/studioClips/analysis.ts:389`); presets are assigned in code.
+  Fresh cuts: `presetForLine` (`lib/textPresets.ts:256`, called at `lib/studioClips/edl.ts:486`). Other
+  `caption_bar` defaults: `presetForRole` :290 (stored cuts, leave), `fitLine` :340, `newCut.ts:49`,
+  `overlay.ts:66`, `numberedPick.ts:109`, `lib/studioFixes.ts:53`.
+- The current default is a recorded decision ("never the default", `textPresets.ts:251`,
+  `lib/editingKnowledge/seed/techniques.ts:125`), pinned by `lib/studioClips/defaultLook.test.ts:183-184, :208`.
+  Noah's word on 2026-12-23 replaces it: update the comment, the seed and those tests, and say so.
+- Theme: `DEFAULT_THEME_ID = "clean"` (`themes/index.ts:27`), `clean.json:30-31` `titlePreset: "hook_title"`,
+  `titleAnimation: "settle"`; `applyTheme` sets titlePreset on opening lines only (`themes/apply.ts:153-162`).
+  The account's read look sets font and accent only (`styleTemplates.ts:82`), not presets.
+- Drawing: preview and export share `components/studio/remotion/ClipComposition.tsx`; `TextLayer` (:154) draws a
+  canvas PNG via `lib/textRender.ts:285`. Settle exists (:200-207): 5 frames, blur 8 px, scale 1.08, skipped when
+  textBox is "outline"; fade out 3 frames (:180). Serif italic is in `public/fonts/editor/manifest.json`.
+- Push-in exists: `segment.motion.zoom` (`motion.ts:53`), defaulted from theme `motion.zoom`
+  (`themes/apply.ts:100`); `clean.json:50` is `kind: "none"`; editorial.json is in, 1 to 1.05. Setting clean to
+  in, 1 to 1.035 covers every unlocked shot (also stored "clean" cuts when re-themed).
+- Timing: `minReadSec` (`pacing.ts:70`) 0.8 s + 0.045 s per character, 1 to 4 s, enforced in `applyPacing`
+  (:153-160). `fitTextToShots` (`cutCheck.ts:157`) only trims a spill under 0.6 s: no hard rule that a line ends
+  with its shot, and nothing caps how long a line stays (the 10 s "Pizza. Pasta. Stromboli.").
+- Summary: `EDIT_STYLES.process.summary` (`profiles.ts:40`), fixed copy, used by `styleNote` (:266) and
+  `ClipBuilder.tsx:1360`; snapshots contain it.
+- Traps: `keepBriefWords` (`briefIntent.ts:72-94`) turns an added `\n` into a space on lines the person quoted,
+  and `asNewCut` runs it late, so a quoted pair would draw all serif; `cleanLook` (`keepWords.ts:341`) turns
+  short `caption_bar` lines into `hook_title`.
+- The Mac's disk filled a second time right after this was read; commands stopped again.
+
+## Step 6 as built (uncommitted until tests pass)
+
+- `designedLine(text)` in `lib/textPresets.ts` (lead up to 26 characters, key up to 30); `lib/studioClips/edl.ts`
+  uses it for fresh lines without a preset, as `hook_pair`; too long means the old plain look.
+- `themes/apply.ts` keeps an opening `hook_pair` under the Clean theme's `hook_title`.
+- `lib/textRender.ts` `renderTextLayer`: a line with a lead that is too long draws as a plain Caption, never nothing.
+- `briefIntent.ts` `keepBriefWords` keeps the pair's line break on a quoted line.
+- `themes/clean.json` zoom: in, 1 to 1.035 (push-in on every unlocked shot).
+- `lib/editingKnowledge/seed/techniques.ts` `clean-default-text` reworded for Noah's 2026-12-23 word.
+- The settle entrance already existed (5 frames, blur 8 px, scale 1.08) for text without an outline: not changed.
+- Next: run the whole suite, fix pinned tests and snapshots (`defaultLook.test.ts:183`, any fresh-cut fixture),
+  add tests for `designedLine` with the nine Salvo's lines, then steps 4 and 7.
+
+## Step 6 test fallout (2026-12-23): 28 failing tests in `npx vitest run lib`, by group
+
+Committed as WIP so nothing is lost. Each group must be read, not blindly regenerated:
+
+1. Parity suites that pin main's exact model params and saved rows: `cutInputs.parity.test.ts` (4),
+   `cutKnowledge.wiring.test.ts` (3), `cutKnowledgeOn.parity.test.ts` (2), `brandLook.parity.test.ts` (1),
+   `existingStyleReader.test.ts` (1, "equals the package acdc58a0's code"), the pinned seed ("update PINNED only
+   on purpose", "regenerate with `node scripts/editing-knowledge-seed.mjs`"), `creativeDecision/plan.test.ts`
+   (guide size and price). Cause: the reworded `clean-default-text` seed entry, the saved lines' `presetId` and
+   text break, and the Clean theme's zoom. Question to settle first: whether the seed rewording should instead
+   be a new seed version (the tests speak of seed versions), and whether "switch off" paths (EDITING_KNOWLEDGE
+   off) must stay byte-for-byte main's, in which case the designed default needs to sit where those paths
+   do not pass, or the pins are updated on purpose with Noah's word cited.
+2. `defaultLook.test.ts` (9): the 2026-11-29 decision tests ("drawn plain: no box, no italic"), quoted-line
+   tests. Update to the 2026-12-23 rule; check the quoted-line ones are only about the look, not lost words.
+3. Theme zoom: "keeps its camera move and its speed through the theme", "a move on the middle part stays there".
+   Check whether the Clean push-in overrides or adds to a director's move; it must not.
+4. "A → B reads A to B; edge arrows go; the person's own lines are kept", "the person's line a step dropped
+   comes back on the saying it was on": check for a real behaviour change (the line break inside kept lines).
+
+## Built, 2026-12-23 (all committed; whole suite green apart from one timing test that passes alone)
+
+- Step 6: `designedLine` (lead up to 26, key up to 30 characters; break at the last sentence end, comma, "+" or
+  "&", else before the last word or two). The words are stored as written with `designed: true` and
+  `presetId: "hook_pair"`; the break is made when the line is drawn (`ClipComposition.tsx` TextLayer). A stored
+  Hook Pair line without the flag draws as before. Too long for a pair: the old plain look. `renderTextLayer`
+  draws a too-long pair as a plain Caption rather than nothing. Clean theme: push-in 1 to 1.035 with
+  `quietOnly` (schema field added) so talking takes cut into parts do not jump. Settle entrance already existed.
+- Measured in the browser with the editor's real fonts at 1080 wide (827 px available): the eight Salvo's lines
+  fit (widest bold lead 778 px at 56 px). Seen drawn in `/dev/studio-lab?screen=editor` (lab fixture line t1 is
+  now designed): bold "Wait for the cheese", italic serif "pull" (before the last-word tweak).
+- Recorded cuts in `lib/studioClips/__snapshots__` changed only in `presetId`, `designed`, `motion.zoom` and the
+  style note wording; `cutFunctions.flag-off.before-record.json` aligned by script after checking the rows
+  matched apart from those fields.
+- NOT changed: the pinned editing-knowledge entry `clean-default-text` still says "no italic or script face".
+  Changing it needs its paid evaluation and the seed SQL in production: Noah's decision.
+- Step 4: `fitTextToShots` leaves a line alone unless three quarters of its reading time remains; `applyPacing`
+  caps a line SOCIA placed at `PACING.holdMaxSec` 6 s (or 1.5 times its reading time). The exact step that cut
+  "Every guest gets..." to 1.2 s on build 12106c38 was not traced.
+- Step 7: the style note and the editor line say "That style goes for:".
+- Not done: the first script line (78 characters) is too long for designed text and stays plain; a long hook
+  could be shown as two designed moments, which needs the model or the script writer to split it. No real
+  remake has been run (credits). Sentinel and qa reviews, PR.
+
+## Review round 1, 2026-12-23: sentinel FAIL, qa FAIL (first fail for each)
+
+Sentinel's blocker and how it was fixed:
+
+- A cut held at most five text lines (`MAX_TEXT_LAYERS`), so the script's nine could never all be on it, and a
+  repair that added the missing ones lost them at the next save. The most is now 12. How many lines a cut should
+  have is still the editor's decision (the editing prompt says 0, 1 or 2 without a script); 12 is only what a
+  video can hold. Test: the nine Salvo's lines through `validateEdl` (fresh) and `revalidateEdl`.
+
+Should-fix, all fixed:
+
+- A length the person chose stands: `scriptGuide(body, { length: false })` gives the beats and the lines without
+  the seconds, and the check has no length line.
+- The check holds the cut only to what the editor was told (`scriptChecksFor`): nothing when the stored guidance
+  does not start with the script guide (a reference or a production plan set the video).
+- The check finds the script in `prompt`, or in `expanded` when the person's own words are in `prompt`.
+- Editing a designed line in the text panel no longer cuts it at 34 characters (`DESIGNED_MAX` 57), and the hint
+  under it says what a designed line does.
+- Tell SOCIA's `text_add` makes designed text when the words allow and no theme sets another look; `text_edit`
+  keeps a designed line designed when its new words still fit; `newCut.ts` restores a quoted line as designed.
+
+qa's findings, fixed: one numbered line with times is not a script (two beats needed, in every helper);
+`designedLine` no longer leaves a scrap on either side ("I" over "tried it", "Dec." over "25").
+
+Left, with the reason:
+
+- `designedLine` joins a third typed line onto the second: the Hook Pair has two parts; the words are kept.
+- `quietOnly` reads the transcript, the only sign of speech at that step; a muted shot with background talk only
+  misses a 3.5% push-in.
+- The editing prompt (`analysis.ts:516`) still tells the model lines are set with "no italic, no script face".
+  It is the main cut prompt, recorded in nine files, and rewording it wants a real run to judge: put to Noah
+  together with the pinned knowledge entry.
+- Full-suite failures in both reviewers' runs were 5 s time limits on a machine at load 100+, in files this branch
+  does not touch; each passed alone.
+
+## Review round 2, 2026-12-23: sentinel FAIL (second fail: the task is Blocked for Noah, board row EP1)
+
+Sentinel confirmed fixed: the five-line cap (all nine lines survive a new cut, pacing, shot fitting, the finished
+repair and a save), the check's scope, the script found in `expanded`, typing in a designed line, Tell SOCIA's
+added and edited lines, the panel hint. It found, in the round 1 fixes:
+
+- Blocker A: the "person chose a length" test used `creative.durationSec`, which also holds SOCIA's own
+  recommendation, and the recommendation read a script's "1. 0 to 5s" as "about 15 seconds". A script whose first
+  beat ends at 5 s or later lost its own length and the guide spoke of a length "the person chose".
+- Should-fix B: changing a designed line's look cut its words to the new look's limit.
+- Should-fix C: `numberedPick.ts` still assumed five lines.
+- Nit D: with nine lines, the reading-time extension can leave two close lines up at once for half a second.
+
+Fixes written and tested after the fail, NOT reviewed (head of the branch, "WIP round 2 fixes"):
+
+- A: `recommend` (creative.ts) reads no length from a timed script; QuickEdit passes `length: false` only when
+  the person set a length themselves (`mine`) or through a style they chose (`chose`).
+- B: changing the look keeps the words whole; typing never cuts existing words, it only stops the line growing
+  past the look's limit; picking Hook Pair on a line that can be set as designed text marks it designed.
+- C: `numberedPick.ts` uses `MAX_TEXT_LAYERS`.
+- D: not done.
+
+qa's second round also FAILED at 69e2a19e, on one item: `designedLine("See you at 6 🕕")` left a key of one figure
+("6 🕕"). Its other five checks passed (type check, lint, 1,877 targeted tests, the script helpers, nine lines
+through a cut and a save, Tell SOCIA's lines). Fixed and tested after the fail, not reviewed: the key takes the
+word before it. qa also listed breaks that read a little off and are left: "Ask Dr. / Lee about it", "We do / it
+all", "Is it just me or is / it hot"; and an 81-character edit is still shortened at a whole word by the older
+`fitLine` rule.
+
+A third review round needs Noah's word.
+
+## Review round 3, 2026-12-23 (Noah: "yes, do a third round"): sentinel PASS, qa PASS at 048a449b
+
+- sentinel: PASS, no blockers. A, B, C and the "See you at 6" break confirmed fixed; round 1 finding 2 fixed for a
+  chosen setting. One should-fix: a length typed in words above a script ("Make it 20 seconds.") is no longer
+  read, so the guide states the script's length against the typed one (the person's words still reach the editor
+  in `prompt`). Four nits in the text panel: a false "Too long" note on some designed lines (there before this
+  branch), picking Hook Pair again on a line with a typed break drops its designed mark, a line too long for a
+  new look can be blank in the preview until saved, typing in the middle of an over-long line removes its last
+  character.
+- qa: PASS on all seven checks. Type check clean, lint clean on the 34 changed files, 1,859 targeted tests, the
+  ratchet unchanged, full suite 828 files / 8,837 tests passed with no failures. Breaks that still read a little
+  off are recorded above.
+- Known limits, left on purpose: D (two close lines can overlap for about half a second after the reading-time
+  extension); the 78-character opening hook stays plain; a third typed line joins the second.
+- The should-fix and the nits go with the next branch (`script-voiceover`, stacked on this one), reviewed there.
+- Not done by any review: a real remake in the browser.
+
+## Risks
+
+- Mac disk under 0.3 GB free on 2026-12-23: test runs can fail for that reason alone.
+- Weekly usage 29% against Noah's 35% stop (resets 2026-12-27 07:00 UTC).
+- No keyword detectors for creative instructions: parsing SOCIA's own script format (its fixed headings) is
+  structure, not interpretation; anything a person typed freely stays with the model.
