@@ -55,7 +55,9 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
               </span>
               {statusKnown && (
                 <span className="wl-side">
-                  <span className={`wl-status is-${r.status}`}>{r.label}</span>
+                  {w?.holder && r.status === "needs_footage"
+                    ? <span className="wl-status is-waiting">Waiting on footage from {w.holder}</span>
+                    : <span className={`wl-status is-${r.status}`}>{r.label}</span>}
                   {r.shots && <span className="wl-shots">{r.shots}</span>}
                 </span>
               )}
