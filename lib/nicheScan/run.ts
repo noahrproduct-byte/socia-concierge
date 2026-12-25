@@ -15,6 +15,7 @@
 // read and paid call is counted in counters only the server writes
 // (SCAN_CAPS), never in the row's attempts, created_at or status.
 
+import { recordFetchFailures } from "../library/publicReels";
 import { frameFailureCounts } from "./plan";
 import { historyForPrompt, libraryReadOn, withHistory } from "./playbookHistory";
 import { detectLanguage, relevanceCheckOn, stageA } from "../research/relevance";
@@ -420,6 +421,8 @@ async function step(ctx: Ctx, state: ScanState, now: Date, jobId: string): Promi
       const watched = await studyBatch(ctx.ownerId, await nicheNow(ctx).catch(() => null), prior.toStudy);
       for (const w of watched) state.watched[w.id] = w;
       if (cacheSvc) await saveStudies(cacheSvc, watched, new Date());
+      // A link that expired or a video that is gone is a fact about the Reel: kept on the shared record (LIBRARY_WRITE).
+      await recordFetchFailures(watched).catch(() => 0);
       state.counts.watched = Object.keys(state.watched).length;
       state.counts.withFrames = Object.values(state.watched).filter((w) => (w as { read?: string }).read === "frames").length;
       state.counts.frameFailures = frameFailureCounts(Object.values(state.watched));
@@ -853,7 +856,8 @@ export async function readScan(ctx: Ctx, opts: { continueRun?: boolean } = {}): 
 export async function playbookText(client: Supa, scopeId: string): Promise<string> {
   const { playbook } = await readStoredPlaybook(client, scopeId);
   // With LIBRARY_READ on, each format says how long it has held up (lib/nicheScan/playbookHistory.ts). Off: as before.
-  return playbookPrompt(playbook, libraryReadOn() ? historyForPrompt(playbook) : {});
+  // With it on, the text also says how many studies saw frames inside the video and how many only the cover.
+  return playbookPrompt(playbook, libraryReadOn() ? { ...historyForPrompt(playbook), evidence: true } : {});
 }
 
 /**

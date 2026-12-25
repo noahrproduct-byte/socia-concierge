@@ -14,6 +14,7 @@ import type { ReelEditing } from "./editing";
 import type { InsightDraft } from "../intel/insight";
 import { confidenceFor } from "../intel/insight";
 import { cutText, type ScanReel } from "./plan";
+import { basisClause, basisCounts, sawVideo, type BasisCounts, type StudySources } from "../library/evidence";
 
 export const PATTERN_MIN_REELS = 2;
 export const PATTERN_MIN_ACCOUNTS = 2;
@@ -71,6 +72,8 @@ export type WatchedReel = ScanReel & {
   editing?: ReelEditing | null;
   /** Why no frame inside the video could be read (lib/nicheScan/frames.ts, R0.2); null or absent when frames were read. */
   frameFailure?: FrameFailure | null;
+  /** What the study had in front of it (lib/library/evidence.ts); absent on a study kept before this was recorded. */
+  evidence?: StudySources | null;
 };
 
 export type Evidence = { id: string; url: string; account: string; platform: string; multiplier: number | null; views: number | null; basis: string; publishedAt: string | null };
@@ -83,6 +86,8 @@ export type Pattern = {
   /** Median of the Reels' results against their own accounts; null when none had a baseline. */
   medianMultiplier: number | null;
   evidence: Evidence[];
+  /** How many of its Reels were studied from frames inside the video, not the cover or caption alone; absent on older playbooks. */
+  fromFrames?: number;
 };
 
 export type TextTemplate = { template: string; examples: string[]; reels: number; accounts: number; evidence: Evidence[] };
@@ -91,7 +96,8 @@ export type Playbook = {
   v: 1;
   niche: string | null;
   builtAt: string;
-  scanned: { accounts: number; reels: number; studied: number; from: string | null; to: string | null };
+  /** `basis`: how many of the studied Reels were read from frames inside the video, the cover, or the caption alone; absent on older playbooks. */
+  scanned: { accounts: number; reels: number; studied: number; from: string | null; to: string | null; basis?: BasisCounts };
   formats: Pattern[];
   ctas: Pattern[];
   texts: TextTemplate[];
@@ -122,9 +128,11 @@ export function patternOf(key: string, label: string, reels: (WatchedReel | Scan
   if (reels.length < PATTERN_MIN_REELS || accounts < PATTERN_MIN_ACCOUNTS) return null;
   const mult = reels.map((r) => r.multiplier).filter((m): m is number => m != null);
   const med = median(mult);
+  const studied = reels.filter((r): r is WatchedReel => "read" in r);
   return {
     key, label, reels: reels.length, accounts, medianMultiplier: med != null ? r1(med) : null,
     evidence: [...reels].sort((a, b) => (b.multiplier ?? -1) - (a.multiplier ?? -1)).slice(0, 5).map(evidenceOf),
+    ...(studied.length === reels.length ? { fromFrames: studied.filter(sawVideo).length } : {}),
   };
 }
 
@@ -212,7 +220,7 @@ export function buildPlaybook(input: {
   const dates = input.read.map((r) => r.publishedAt).filter((d): d is string => Boolean(d)).sort();
   return {
     v: 1, niche: input.niche, builtAt: input.now.toISOString(),
-    scanned: { accounts: input.accountsRead, reels: input.read.length, studied: input.watched.length, from: dates[0] ?? null, to: dates[dates.length - 1] ?? null },
+    scanned: { accounts: input.accountsRead, reels: input.read.length, studied: input.watched.length, from: dates[0] ?? null, to: dates[dates.length - 1] ?? null, basis: basisCounts(input.watched) },
     // A template that is the opening line already shows under hooks; it isn't listed twice.
     formats, ctas, texts: input.texts.filter((t) => !input.hooks.some((h) => h.template.toLowerCase() === t.template.toLowerCase())), hooks: input.hooks, avoid, notes: input.notes ?? [],
   };
@@ -229,17 +237,24 @@ const day = (iso: string | null) => (iso ? iso.slice(0, 10) : null);
  * planner: only what the Reels support, with counts and dates. Empty when
  * nothing repeated.
  */
-export function playbookPrompt(p: Playbook | null, opts: { history?: (key: string) => string; dropped?: string[] } = {}): string {
+export function playbookPrompt(p: Playbook | null, opts: { history?: (key: string) => string; dropped?: string[]; evidence?: boolean } = {}): string {
   if (!p || !patternCount(p)) return "";
   const held = (key: string) => opts.history?.(key) ?? "";
+  // With `evidence`, the text says what the studies rest on, so a format judged from covers is never read as a video
+  // that was watched (lib/library/evidence.ts). Without it, or on a playbook that kept no counts: as before.
+  const basis = opts.evidence && p.scanned.basis ? basisClause(p.scanned.basis) : "";
+  const seenIn = (f: Pattern) => {
+    if (!opts.evidence || f.fromFrames == null || f.fromFrames >= f.reels) return "";
+    return f.fromFrames === 0 ? "; judged from covers and captions only, not seen in a video" : `; seen in the video in ${f.fromFrames} of ${f.reels}`;
+  };
   const range = p.scanned.from && p.scanned.to ? `, posted ${day(p.scanned.from)} to ${day(p.scanned.to)}` : "";
   const lines = [
-    `What goes viral in this niche (SOCIA studied ${p.scanned.studied} real Reels and Shorts from ${p.scanned.accounts} accounts${range}; read ${day(p.builtAt)}):`,
-    ...p.formats.slice(0, 4).map((f) => `- Format that took off: ${f.label} (${f.reels} Reels, ${f.accounts} accounts${times(f.medianMultiplier)}${held(f.key)}).`),
+    `What goes viral in this niche (SOCIA studied ${p.scanned.studied} real Reels and Shorts from ${p.scanned.accounts} accounts${range}; read ${day(p.builtAt)}${basis ? `; ${basis}` : ""}):`,
+    ...p.formats.slice(0, 4).map((f) => `- Format that took off: ${f.label} (${f.reels} Reels, ${f.accounts} accounts${times(f.medianMultiplier)}${held(f.key)}${seenIn(f)}).`),
     ...p.texts.slice(0, 4).map((t) => `- Proven on-screen text: "${t.template}" (${t.reels} Reels, ${t.accounts} accounts; for example "${t.examples[0]}").`),
     ...p.hooks.slice(0, 3).map((t) => `- Opening line that worked: "${t.template}" (${t.reels} Reels, ${t.accounts} accounts).`),
     ...p.ctas.slice(0, 3).map((c) => `- Call to action that worked: ${c.label} (${c.reels} Reels, ${c.accounts} accounts).`),
-    ...p.avoid.slice(0, 2).map((a) => `- Did badly for its own accounts: ${a.label} (${a.reels} Reels, ${a.accounts} accounts${times(a.medianMultiplier)}).`),
+    ...p.avoid.slice(0, 2).map((a) => `- Did badly for its own accounts: ${a.label} (${a.reels} Reels, ${a.accounts} accounts${times(a.medianMultiplier)}${seenIn(a)}).`),
     ...(opts.dropped?.length ? [`- No longer found since the scan before: ${opts.dropped.slice(0, 3).join(", ")}.`] : []),
     "Use one of these proven on-screen text formats when it fits the footage, filled in with what the footage really shows; keep text to one or two lines. Never claim the video will go viral.",
   ];
@@ -258,7 +273,11 @@ export function playbookInsights(p: Playbook): InsightDraft[] {
       title: `In your niche, ${f.label} takes off`,
       observation: `${f.reels} Reels from ${f.accounts} accounts in your niche used ${f.label}${f.medianMultiplier != null ? ` and did a median ${f.medianMultiplier}× their accounts' usual` : ""}.`,
       metrics: [metric(f.reels, "Reels"), metric(f.accounts, "Accounts")], posts: f.evidence.map(post), periodStart: p.scanned.from, periodEnd: p.scanned.to,
-      explanations: [], confidence: confidenceFor(f.reels), limitations: ["Read from public Reels through Instagram's and YouTube's official data; Instagram numbers are likes and comments unless views were published."],
+      explanations: [], confidence: confidenceFor(f.reels),
+      limitations: [
+        "Read from public Reels through Instagram's and YouTube's official data; Instagram numbers are likes and comments unless views were published.",
+        ...(f.fromFrames != null && f.fromFrames < f.reels ? [`${f.reels - f.fromFrames} of the ${f.reels} were judged from the cover and caption only, not from the video.`] : []),
+      ],
       recommendation: { action: `Make one ${f.label} video this week`, why: "It repeats across accounts in your niche.", learning: "Whether your audience responds the same way.", href: "/studio" },
       source: { rule: "≥2 Reels from ≥2 accounts", data: f.evidence.map((e) => e.url), retrievedAt: at },
     });
