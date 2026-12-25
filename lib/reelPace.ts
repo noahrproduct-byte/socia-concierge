@@ -1,20 +1,57 @@
-// How one of the account's own Reels is doing so far, for Home's "Your latest Reels" (components/dashboard/LatestReels.tsx).
-// The comparison is its views against the account's usual (the median views per post, the same number Home shows as
-// "Usual views per post"). No views read means no verdict, never zero; a Reel under a day old is too early to judge.
+// How the account's own Reels are doing, for Home's "Your latest Reels" (components/dashboard/LatestReels.tsx).
+// Ages are measured at the moment Instagram's views were read (the snapshot's media_read_at), never from today, so a
+// stale sync can't make a Reel look slow. A Reel a week or older is compared with the middle views of the account's
+// other Reels that were also a week or older then (at least MIN_OTHERS of them). A younger Reel is still gaining views:
+// it can only show as already ahead, never as behind. Collab posts another account published are not the account's own
+// and are left out. Without views, a read time or enough Reels to compare with, there is no verdict; never zero.
 
-export type ReelVerdict = { label: string; tone: "up" | "even" | "down" | "early" };
+import type { PostCard } from "./overview";
+
+export type ReelVerdict = { label: string; spoken: string; tone: "up" | "even" | "down" | "early" };
 
 const DAY_MS = 86_400_000;
+export const SETTLED_DAYS = 7;
+export const MIN_OTHERS = 5;
 
-export function reelVerdict(views: number | null, usual: number | null, publishedIso: string, nowMs: number): ReelVerdict | null {
-  if (views == null) return null;
-  const age = nowMs - new Date(publishedIso).getTime();
-  if (!Number.isFinite(age)) return null;
-  if (age < DAY_MS) return { label: "Too early to tell", tone: "early" };
-  if (usual == null || usual <= 0) return null;
-  const r = views / usual;
-  const x = r >= 10 ? Math.round(r) : Math.round(r * 10) / 10;
-  if (r >= 1.25) return { label: `${x}× your usual`, tone: "up" };
-  if (r <= 0.8) return { label: `${x}× your usual`, tone: "down" };
-  return { label: "About your usual", tone: "even" };
+/** The account's own Reels, newest first (posts arrive newest first from lib/overview.ts postCards). */
+export const ownReels = (posts: PostCard[]): PostCard[] => posts.filter((p) => p.isVideo && !p.collabWith);
+
+const ageAt = (p: PostCard, readMs: number) => readMs - Date.parse(p.published);
+
+function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/** The middle views of the other own Reels that were a week or older when read; null with fewer than MIN_OTHERS. */
+export function usualFor(reel: PostCard, reels: PostCard[], readMs: number): number | null {
+  const others = reels
+    .filter((r) => r.id !== reel.id && r.views != null && ageAt(r, readMs) >= SETTLED_DAYS * DAY_MS)
+    .map((r) => r.views as number);
+  return others.length >= MIN_OTHERS ? median(others) : null;
+}
+
+function times(r: number): string {
+  return String(r >= 10 ? Math.round(r) : Math.round(r * 10) / 10);
+}
+
+export function reelVerdict(reel: PostCard, reels: PostCard[], readIso: string | null): ReelVerdict | null {
+  if (reel.views == null || !readIso) return null;
+  const readMs = Date.parse(readIso);
+  const age = ageAt(reel, readMs);
+  if (!Number.isFinite(age) || age < 0) return null;
+  const usual = usualFor(reel, reels, readMs);
+  const settled = age >= SETTLED_DAYS * DAY_MS;
+  const r = usual != null && usual > 0 ? reel.views / usual : null;
+  if (!settled) {
+    if (r != null && r >= 1.25) return { label: `${times(r)}× your usual already`, spoken: `${times(r)} times your usual already`, tone: "up" };
+    return { label: "Still gaining views", spoken: "Still gaining views", tone: "early" };
+  }
+  if (r == null) return null;
+  if (r >= 1.25) return { label: `${times(r)}× your usual`, spoken: `${times(r)} times your usual`, tone: "up" };
+  if (r > 0.8) return { label: "About your usual", spoken: "About your usual", tone: "even" };
+  if (r < 0.1) return { label: "Well below your usual", spoken: "Well below your usual", tone: "down" };
+  return { label: `${times(r)}× your usual`, spoken: `${times(r)} times your usual`, tone: "down" };
 }

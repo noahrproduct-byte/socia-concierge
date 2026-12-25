@@ -1171,7 +1171,10 @@
 }
 .s-hm-reel-pic {
   flex: none;
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-3);
   width: 56px;
   aspect-ratio: 9 / 16;
   overflow: hidden;
@@ -1221,5 +1224,11 @@
 @media (max-width: 900px) {
   .s-hm-reel-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .s-hm-reel-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-3);
   }
 }

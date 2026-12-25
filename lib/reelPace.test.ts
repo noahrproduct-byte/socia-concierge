@@ -1,24 +1,64 @@
 import { describe, expect, it } from "vitest";
-import { reelVerdict } from "./reelPace";
+import type { PostCard } from "./overview";
+import { ownReels, reelVerdict, usualFor } from "./reelPace";
 
-const now = Date.parse("2026-12-24T12:00:00Z");
-const daysAgo = (d: number) => new Date(now - d * 86_400_000).toISOString();
+const read = "2026-12-24T12:00:00.000Z";
+const readMs = Date.parse(read);
+const at = (days: number) => new Date(readMs - days * 86_400_000).toISOString();
+const reel = (id: string, days: number, views: number | null, extra: Partial<PostCard> = {}): PostCard => ({
+  id, title: id, caption: id, published: at(days), format: "Reel", platform: "instagram", isVideo: true,
+  views, reach: null, likes: null, comments: null, saves: null, shares: null, engagements: 0, multiplier: null,
+  thumb: null, permalink: null, ...extra,
+});
+// Five settled Reels with a middle of 1,000 views.
+const settled = [reel("s1", 10, 800), reel("s2", 12, 900), reel("s3", 14, 1000), reel("s4", 20, 1100), reel("s5", 25, 1200)];
+
+describe("ownReels", () => {
+  it("keeps the account's own videos and leaves out collab posts another account published", () => {
+    const list = [reel("a", 1, 10), reel("b", 2, 10, { collabWith: "partner" }), reel("c", 3, 10, { isVideo: false })];
+    expect(ownReels(list).map((p) => p.id)).toEqual(["a"]);
+  });
+});
+
+describe("usualFor", () => {
+  it("is the middle of the other settled Reels, never the Reel itself", () => {
+    const six = [...settled, reel("s6", 30, 1300)];
+    expect(usualFor(six[0], six, readMs)).toBe(1100);
+    expect(usualFor(settled[0], settled, readMs)).toBeNull();
+    expect(usualFor(reel("n", 8, 5000), settled, readMs)).toBe(1000);
+  });
+  it("needs at least five other settled Reels", () => {
+    expect(usualFor(reel("n", 8, 5000), settled.slice(0, 4), readMs)).toBeNull();
+  });
+  it("only counts Reels that were a week old when read", () => {
+    expect(usualFor(reel("n", 8, 5000), [...settled.slice(0, 4), reel("young", 3, 9999)], readMs)).toBeNull();
+  });
+});
 
 describe("reelVerdict", () => {
-  it("gives no verdict without views, never zero", () => {
-    expect(reelVerdict(null, 1000, daysAgo(3), now)).toBeNull();
+  it("gives no verdict without views or a read time", () => {
+    expect(reelVerdict(reel("n", 10, null), settled, read)).toBeNull();
+    expect(reelVerdict(reel("n", 10, 500), settled, null)).toBeNull();
   });
-  it("says it is too early for a Reel under a day old", () => {
-    expect(reelVerdict(50, 1000, daysAgo(0.5), now)).toEqual({ label: "Too early to tell", tone: "early" });
+  it("measures age at the read, not today", () => {
+    // Posted 2 hours before the read: still gaining views, however long ago the read was.
+    const fresh = { ...reel("n", 0, 100), published: new Date(readMs - 2 * 3_600_000).toISOString() };
+    expect(reelVerdict(fresh, settled, read)?.label).toBe("Still gaining views");
   });
-  it("gives no verdict without a usual", () => {
-    expect(reelVerdict(500, null, daysAgo(3), now)).toBeNull();
-    expect(reelVerdict(500, 0, daysAgo(3), now)).toBeNull();
+  it("never calls a Reel under a week old behind, but says when it is already ahead", () => {
+    expect(reelVerdict(reel("n", 2, 300), settled, read)).toMatchObject({ label: "Still gaining views", tone: "early" });
+    expect(reelVerdict(reel("n", 2, 2300), settled, read)).toMatchObject({ label: "2.3× your usual already", tone: "up" });
   });
-  it("compares views with the usual", () => {
-    expect(reelVerdict(2300, 1000, daysAgo(3), now)).toEqual({ label: "2.3× your usual", tone: "up" });
-    expect(reelVerdict(1100, 1000, daysAgo(3), now)).toEqual({ label: "About your usual", tone: "even" });
-    expect(reelVerdict(400, 1000, daysAgo(3), now)).toEqual({ label: "0.4× your usual", tone: "down" });
-    expect(reelVerdict(17_400, 1000, daysAgo(3), now)).toEqual({ label: "17× your usual", tone: "up" });
+  it("compares a settled Reel with the usual", () => {
+    expect(reelVerdict(reel("n", 8, 2300), settled, read)).toMatchObject({ label: "2.3× your usual", tone: "up", spoken: "2.3 times your usual" });
+    expect(reelVerdict(reel("n", 8, 1100), settled, read)).toMatchObject({ label: "About your usual", tone: "even" });
+    expect(reelVerdict(reel("n", 8, 400), settled, read)).toMatchObject({ label: "0.4× your usual", tone: "down" });
+    expect(reelVerdict(reel("n", 8, 17_400), settled, read)?.label).toBe("17× your usual");
+  });
+  it("never rounds a small result to zero", () => {
+    expect(reelVerdict(reel("n", 8, 30), settled, read)?.label).toBe("Well below your usual");
+  });
+  it("gives no verdict with too few Reels to compare", () => {
+    expect(reelVerdict(reel("n", 8, 2300), settled.slice(0, 3), read)).toBeNull();
   });
 });

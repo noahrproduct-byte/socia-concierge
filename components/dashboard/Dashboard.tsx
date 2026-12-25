@@ -65,6 +65,8 @@ export type DashboardData = {
   insights: Insight[];
   top: PostCard[];
   posts: PostCard[];
+  /** When Instagram last answered the posts read, so the posts' views are as of then; null when unknown. */
+  mediaReadAt?: string | null;
   baseline: number | null;
   medianViews: number | null;
   focus: Focus | null;
@@ -538,7 +540,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
       {(d.tasks?.length ?? 0) > 0 && <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />}
 
       {/* ---- the newest Reels with their views so far and how each is doing ---- */}
-      <LatestReels posts={d.posts} usual={d.medianViews} clock={clock} />
+      <LatestReels posts={d.posts} readAt={d.mediaReadAt ?? null} clock={clock} />
 
       {/* ---- this week ---- */}
       {!nothingConnected && (showGrid || d.focus || d.upcoming.length > 0 || quiet) && (

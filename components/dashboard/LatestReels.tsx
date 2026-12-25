@@ -1,12 +1,14 @@
 "use client";
 
-// Home's "Your latest Reels": the account's newest Reels with their views so far and how each is doing against the
-// account's usual (lib/reelPace.ts). Every number is Instagram's, as SOCIA last synced it (lib/dashboardLoad.ts posts);
-// a Reel whose views aren't read yet says so instead of showing zero. Nothing shows until the account has a Reel.
+// Home's "Your latest Reels": the account's own newest Reels with their views and how each is doing (lib/reelPace.ts).
+// Every number is Instagram's, as of SOCIA's last read of the posts (readAt); the verdict is measured at that read,
+// never from today. A Reel whose views Instagram didn't report says so instead of showing zero. Collab posts another
+// account published are left out. Nothing shows until the account has a Reel of its own.
 
 import Link from "next/link";
+import { Play } from "lucide-react";
 import { fmtNum, type PostCard } from "@/lib/overview";
-import { reelVerdict } from "@/lib/reelPace";
+import { ownReels, reelVerdict } from "@/lib/reelPace";
 
 const SHOW = 4;
 
@@ -14,10 +16,12 @@ function ago(iso: string, clock: Date): string {
   const days = Math.floor((new Date(clock.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86_400_000);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
 }
+const readDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export default function LatestReels({ posts, usual, clock }: { posts: PostCard[]; usual: number | null; clock: Date | null }) {
-  const reels = posts.filter((p) => p.isVideo).slice(0, SHOW);
-  if (!reels.length) return null;
+export default function LatestReels({ posts, readAt, clock }: { posts: PostCard[]; readAt: string | null; clock: Date | null }) {
+  const reels = ownReels(posts);
+  const shown = reels.slice(0, SHOW);
+  if (!shown.length) return null;
   return (
     <section className="s-hm-card s-hm-reels" aria-labelledby="s-hm-reels-h">
       <div className="s-hm-card-head">
@@ -25,34 +29,35 @@ export default function LatestReels({ posts, usual, clock }: { posts: PostCard[]
         <Link href="/analytics" className="s-link">Analytics</Link>
       </div>
       <ul className="s-hm-reel-row">
-        {reels.map((p) => {
-          const v = clock ? reelVerdict(p.views, usual, p.published, clock.getTime()) : null;
-          const said = `${p.views != null ? `${fmtNum(p.views)} views` : "Views not read yet"}${clock ? `, ${ago(p.published, clock).toLowerCase()}` : ""}${v ? `, ${v.label}` : ""}`;
+        {shown.map((p) => {
+          const v = reelVerdict(p, reels, readAt);
+          const views = p.views != null ? `${fmtNum(p.views)} views` : "No views reported";
           const body = (
             <>
               <span className="s-hm-reel-pic">
                 {/* eslint-disable-next-line @next/next/no-img-element -- Instagram's own cover URL, shown as it is */}
-                {p.thumb ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : null}
+                {p.thumb ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <Play aria-hidden />}
               </span>
               <span className="s-hm-reel-text">
-                <b>{p.views != null ? `${fmtNum(p.views)} views` : "Views not read yet"}</b>
+                <span className="s-sr">{/[.!?]$/.test(p.title.trim()) ? p.title.trim() : `${p.title.trim()}.`} </span>
+                <b>{views}</b>
                 {clock && <small>{ago(p.published, clock)}</small>}
-                {v && <small className={`s-hm-reel-tag is-${v.tone}`}>{v.label}</small>}
+                {v && (
+                  <small className={`s-hm-reel-tag is-${v.tone}`}>
+                    <span aria-hidden>{v.label}</span>
+                    <span className="s-sr">{v.spoken}</span>
+                  </small>
+                )}
+                {p.permalink && <span className="s-sr"> (opens Instagram in a new tab)</span>}
               </span>
             </>
           );
-          return (
-            <li key={p.id}>
-              {p.permalink ? (
-                <a href={p.permalink} target="_blank" rel="noreferrer noopener" aria-label={`Open on Instagram: ${p.title}. ${said}`}>{body}</a>
-              ) : (
-                <div aria-label={`${p.title}. ${said}`}>{body}</div>
-              )}
-            </li>
-          );
+          return <li key={p.id}>{p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer noopener">{body}</a> : <div>{body}</div>}</li>;
         })}
       </ul>
-      <p className="s-hm-reel-src">Views so far, from Instagram as of SOCIA&apos;s last sync.{usual != null ? ` Your usual is ${fmtNum(Math.round(usual))} views, the middle of your posts.` : ""}</p>
+      <p className="s-hm-reel-src">
+        Views from Instagram{readAt ? ` as of ${readDay(readAt)}` : ", as of SOCIA's last read"}. A Reel a week or older is compared with the middle views of your other Reels that are a week or older; a newer one is still gaining views.
+      </p>
     </section>
   );
 }
