@@ -4,6 +4,7 @@
 // model reasons over these facts; it is told to cite nothing else.
 
 import { libraryReadOn } from "./library/flags";
+import { studiesBlock, studiesFor } from "./library/read";
 import { brandResultsBlock } from "./library/brandResultsFromPlans";
 import { patternDecisionsBlock } from "./library/brandDecisions";
 import { videoKeyOf } from "@/lib/videoObservations/keys";
@@ -559,6 +560,11 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   // A competitor's Reel goes into one plan only: Reels an earlier plan already built a post on are left out.
   const proven = withoutSkipped(unusedReels(niche?.proven ?? [], usedRefs), skip, (r) => [r.accountHandle, r.accountName]).slice(0, 8);
   const trendsBlock_ = trendsEvidence(trends);
+  // With LIBRARY_READ on, the Reels a niche scan already studied say what was found inside them and what that rests
+  // on (lib/library/read.ts): a read of the study cache, never a new study. Off, or none studied: as before.
+  const provenStudies = libraryReadOn() && proven.length
+    ? studiesBlock(proven, await studiesFor(createServiceClient(), proven.map((r) => ({ url: r.url, platform: r.platform, caption: r.title })), opts.now ?? new Date()).catch(() => new Map()))
+    : "";
   const igSnaps = await loadIgSnaps(supabase, userId, [...tracked, ...accounts].filter((x) => x.platform === "instagram" && x.handle).map((x) => x.handle!));
   const competitorsBlock_ = competitorsBlock(accounts, tracked, winning, igSnaps);
   // With LIBRARY_READ on, the outcomes also say what the account's own posts show per pattern
@@ -598,7 +604,7 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.
-    provenBlock: provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName)), (r) => { const s = styleOfReel(r); return s ? STYLE_LABEL[s] : null; }),
+    provenBlock: [provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName)), (r) => { const s = styleOfReel(r); return s ? STYLE_LABEL[s] : null; }), provenStudies].filter(Boolean).join("\n\n"),
     provenStyles: Object.fromEntries(proven.map((r) => [r.id, styleOfReel(r)])),
     proven,
     ownPosts: postsBlock ? ownPostRefs(media) : [],

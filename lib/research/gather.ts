@@ -10,6 +10,9 @@ import { nicheReadFor } from "@/lib/intel/profileLoad";
 import { trendsEvidence } from "@/lib/trendSignals";
 import { exampleLine, rankExamples, type ResearchExample } from "./examples";
 import { linkIn, type ResearchIntent, type SourcePlan } from "./intent";
+import { libraryReadOn } from "@/lib/library/flags";
+import { studiesBlock, studiesFor, studyLine } from "@/lib/library/read";
+import { createServiceClient } from "@/lib/supabase/service";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -128,13 +131,29 @@ export async function gatherResearch(opts: {
   } else if (plan.external || plan.niche) {
     blocks.push(`# Comparable public videos\nNone were found for this request. Say so plainly; never describe an example video.`);
   }
+  // With LIBRARY_READ on: what a niche scan already found inside these Reels, and inside a linked Reel SOCIA can't
+  // open (lib/library/read.ts). A read of the study cache only; nothing is studied for an answer. Off: as before.
+  const linked = ref && !ref.readable && ref.platform === "instagram" ? [{ url: ref.url, platform: "instagram" }] : [];
+  const studied = libraryReadOn() && (examples.length || linked.length)
+    ? await within(studiesFor(createServiceClient(), [...examples.map((x) => ({ url: x.url, platform: x.platform, caption: x.title })), ...linked], now), new Map() as Awaited<ReturnType<typeof studiesFor>>)
+    : new Map() as Awaited<ReturnType<typeof studiesFor>>;
+  const studiedBlock = studiesBlock(examples.map((x) => ({ id: x.ref, url: x.url })), studied);
+  if (studiedBlock) {
+    blocks.push(`# Inside some of those videos\n${studiedBlock}`);
+    notes.push("For some of those Reels SOCIA also used what it found when it studied them for your niche.");
+  }
   if (niche && plan.niche) {
     const t = trendsEvidence(niche.signals);
     if (t) blocks.push(`# Hooks and topics leading in the brand's niche (SOCIA's grouping of other accounts' recent Reels)\n${t}`);
   }
   if (ref) {
     blocks.push(linkedVideoBlock(ref));
-    notes.push(ref.readable ? "Read the linked video's public details (not the video itself)." : ref.note);
+    const known = linked.length ? studied.get(ref.url) : undefined;
+    const line = known ? studyLine(known) : "";
+    if (line) {
+      blocks.push(`# What SOCIA found when it studied the linked Reel earlier, for niche research (the link itself was not opened now)\n${line}`);
+      notes.push("SOCIA can't open an Instagram link, but it had studied this Reel before for niche research, and used that.");
+    } else notes.push(ref.readable ? "Read the linked video's public details (not the video itself)." : ref.note);
   }
   return { evidence: blocks.join("\n\n"), examples, notes, reference: ref };
 }
