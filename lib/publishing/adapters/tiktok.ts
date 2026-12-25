@@ -245,6 +245,33 @@ type CreatorInfo = {
 // Upload: storage -> server -> TikTok, one chunk at a time
 // ---------------------------------------------------------------------------
 
+/** The whole file's size from `Content-Range: bytes 0-0/12345`; null when the server did not say. */
+export function sizeFromContentRange(header: string | null | undefined): number | null {
+  const m = /^bytes\s+\d+-\d+\/(\d+)$/i.exec((header ?? "").trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+/**
+ * Measure a stored video whose size was never recorded, by asking storage for
+ * its first byte. Nothing is guessed: an answer without a total gives null and
+ * the caller refuses the post as before.
+ */
+async function measureStored(media: MediaItem): Promise<{ size: number | null } | { failure: PublishOutcome }> {
+  const src = storageFetchUrl(media, storageOrigin());
+  if (!src) return { size: null };
+  try {
+    const res = await fetch(src, { headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(15000), cache: "no-store" });
+    const total = res.status === 206 ? sizeFromContentRange(res.headers.get("content-range")) : null;
+    await res.body?.cancel().catch(() => {});
+    if (!res.ok) return { failure: fail("The video could not be read from storage.", "media_fetch", true) };
+    return { size: total };
+  } catch {
+    return { failure: fail("The video could not be read from storage.", "media_fetch", true) };
+  }
+}
+
 async function uploadChunks(media: MediaItem, plan: ChunkPlan, uploadUrl: string): Promise<PublishOutcome | null> {
   const src = storageFetchUrl(media, storageOrigin());
   if (!src) return fail("The video is not in SOCIA's storage, so it could not be sent to TikTok.", "media_source", false);
@@ -316,10 +343,14 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if (!media) return fail("Add a video before publishing to TikTok.", "media_missing");
   if (media.kind !== "video") return fail("TikTok needs a video file.", "media_kind");
   if (ctx.item.media.length > 1) return fail("TikTok takes one video per post.", "media_count");
-  if (typeof media.size !== "number" || !Number.isFinite(media.size) || media.size <= 0) {
-    return fail("The video's size was not recorded. Re-upload it and try again.", "media_size", false);
-  }
-  const plan = planChunks(Math.floor(media.size));
+  // A video saved from the editor and an older Calendar post carry no recorded size.
+  // TikTok needs the exact byte count, so measure the stored file instead of refusing.
+  const recorded = typeof media.size === "number" && Number.isFinite(media.size) && media.size > 0 ? Math.floor(media.size) : null;
+  const measured = recorded == null ? await measureStored(media) : null;
+  if (measured && "failure" in measured) return measured.failure;
+  const videoSize = recorded ?? measured?.size ?? null;
+  if (!videoSize) return fail("The video's size was not recorded. Re-upload it and try again.", "media_size", false);
+  const plan = planChunks(videoSize);
   const source_info = { source: "FILE_UPLOAD", video_size: plan.videoSize, chunk_size: plan.chunkSize, total_chunk_count: plan.totalChunks };
   const settings = ctx.destination.settings as TikTokSettings;
 

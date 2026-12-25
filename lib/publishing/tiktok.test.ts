@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   planChunks, chunkRange, buildPostInfo, statusFromFetch, describeFailReason, permalinkFor, canUpload, canPublishDirect, parseTikTokJson,
   sessionIsDead, MIN_CHUNK, MAX_CHUNK, INBOX_NOTE,
+  sizeFromContentRange,
 } from "./adapters/tiktok";
 import { defaultSettings } from "./types";
 
@@ -124,5 +125,17 @@ describe("TikTok scope checks", () => {
     expect(canUpload(null)).toBe(true); // pre-scope-tracking row: the publisher tries
     expect(canPublishDirect(["video.upload"])).toBe(false);
     expect(canPublishDirect(["video.upload", "video.publish"])).toBe(true);
+  });
+});
+
+describe("TikTok measures a stored video whose size was never recorded", () => {
+  it("reads the whole file's size from a first-byte answer", () => {
+    expect(sizeFromContentRange("bytes 0-0/44192864")).toBe(44192864);
+    expect(sizeFromContentRange("  Bytes 0-0/1  ")).toBe(1);
+  });
+  it("never invents a size when storage does not give a total", () => {
+    for (const h of [null, undefined, "", "bytes 0-0/*", "bytes */100", "bytes 0-0/0", "bytes 0-0/-5", "bytes 0-0/12.5", "items 0-0/100", "bytes 0-0/99999999999999999999"]) {
+      expect(sizeFromContentRange(h)).toBeNull();
+    }
   });
 });
