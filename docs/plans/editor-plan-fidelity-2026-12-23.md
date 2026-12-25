@@ -432,7 +432,16 @@ Third attempt, on Noah's word after the board row was Blocked. The step now only
 - [x] The result screen's label for a scripted cut is now "The words on screen", with no claim about whose they are.
 - [x] Tests: 30 in `scriptLinesFill.test.ts`, including the second review's three blockers as cases. Type check and
       lint clean; whole suite 838 files, 9,019 tests.
-- [ ] Review round 3 (sentinel, qa).
+- [x] Review round 3, 2026-12-25 at fb16a46e: qa FAILED (sentinel's report came after this was written, see the
+      board). Blocked for Noah again.
+      Blocker: a typed removal is undone. `linesCheckWants` lets a line on when a request item quotes it whole and is
+      not met; "leave out the line <whole line>" is exactly that, because `met` describes the cut before the check's
+      own fix took the line off. The same for "say X instead of <whole line>".
+      Should-fix: a line used twice can be silent for one use when one close layer covers both; a cut-off long line
+      (not marked shortened) counts as on; a line whose words sit inside a longer line elsewhere in the video is
+      added again; a second run is not the same object in 15 of 12,000 cuts (the route runs it once).
+      Held (12,000 cuts, 20,997 lines added): no existing text changed, no overlap with text or graphics, none under
+      a second or past the end, nothing of the person's moved, at most 12 layers.
 - [ ] Named limits, left as they are: adding depends on the request check listing the line with its words in the
       item, so a check that rewrites its items adds nothing and the line is only named; a line of one template word
       ("Read", "Screen") can be read into another line's item; the finished-video repair, which runs after this step,
