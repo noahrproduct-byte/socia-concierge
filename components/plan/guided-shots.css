@@ -64,7 +64,7 @@
 
 /* A shot handed to someone else (Noah, 2026-12-23): it steps back so the viewer moves on to the next one. */
 .gc-step.is-handed { background: var(--surface-hover); border-style: dashed; }
-.gc-step.is-handed b { color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.gc-step.is-handed b { color: var(--ink-2); font-weight: 500; }
 .gc-step.is-handed small { color: var(--ink-2); font-weight: 600; }
 .gc-handed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-control); background: var(--surface-hover); color: var(--ink); font-size: var(--fs-meta); }
 .gc-step.is-yours { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }

@@ -72,9 +72,6 @@
    stands out with its deadline. */
 .wl-item.is-handed .wl-title { color: var(--ink-2); font-weight: 500; }
 .wl-item.is-handed .wl-meta { color: var(--ink-3); }
-.wl-who.is-handed { align-self: flex-start; padding: 2px var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--r-control); background: var(--surface-hover); color: var(--ink); font-weight: 600; }
-.wl-who.is-handed .wl-due { flex-basis: auto; padding-left: 0; }
-.wl-who.is-handed .wl-due::before { content: "·"; margin-right: var(--sp-1); }
 .wl-item.is-mine { box-shadow: inset 3px 0 0 var(--accent); background: var(--accent-subtle); }
 .wl-who { flex-wrap: wrap; }
 .wl-due { flex-basis: 100%; padding-left: calc(13px + var(--sp-1)); color: var(--ink-2); font-weight: 500; }
@@ -87,3 +84,12 @@
 .pf-card.is-aside .pf-title { color: var(--ink-2); font-weight: 500; }
 .pf-card.is-aside .pl-track, .pf-card.is-aside .pf-chips { opacity: .7; }
 .wl-status.is-waiting { color: var(--ink-2); font-weight: 600; }
+
+/* Handed off (Noah, 2026-12-25): the row recedes onto a soft grey ground, a badge and a plain line say who is handling
+   it. Not struck through: it is still a planned video, only someone else's. */
+.wl-item.is-handed { background: var(--surface-muted); }
+.wl-item.is-handed .wl-row:hover { background: var(--surface-hover); }
+.wl-handoff { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: 2px; font-size: var(--fs-meta); color: var(--ink-2); }
+.wl-handoff-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 1px var(--sp-2); border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font-weight: 600; }
+.wl-handoff-text { overflow-wrap: anywhere; }
+.wl-handoff-text .is-late { color: var(--warning-ink); font-weight: 600; }
