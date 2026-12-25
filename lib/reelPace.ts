@@ -1,7 +1,7 @@
 // How the account's own Reels are doing, for Home's "Your latest Reels" (components/dashboard/LatestReels.tsx).
 // Ages are measured at the moment Instagram's views were read (the snapshot's media_read_at), never from today, so a
 // stale sync can't make a Reel look slow. A Reel a week or older is compared with the middle views of the account's
-// other Reels that were also a week or older then (at least MIN_OTHERS of them). A younger Reel is still gaining views:
+// other Reels that were also a week or older then (at least MIN_OTHERS of them). A younger Reel is too new to judge:
 // it can only show as already ahead, never as behind. Collab posts another account published are not the account's own
 // and are left out. Without views, a read time or enough Reels to compare with, there is no verdict; never zero.
 
@@ -47,7 +47,7 @@ export function reelVerdict(reel: PostCard, reels: PostCard[], readIso: string |
   const r = usual != null && usual > 0 ? reel.views / usual : null;
   if (!settled) {
     if (r != null && r >= 1.25) return { label: `${times(r)}× your usual already`, spoken: `${times(r)} times your usual already`, tone: "up" };
-    return { label: "Still gaining views", spoken: "Still gaining views", tone: "early" };
+    return { label: "Under a week old", spoken: "Under a week old", tone: "early" };
   }
   if (r == null) return null;
   if (r >= 1.25) return { label: `${times(r)}× your usual`, spoken: `${times(r)} times your usual`, tone: "up" };

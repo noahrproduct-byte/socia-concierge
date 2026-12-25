@@ -43,10 +43,10 @@ describe("reelVerdict", () => {
   it("measures age at the read, not today", () => {
     // Posted 2 hours before the read: still gaining views, however long ago the read was.
     const fresh = { ...reel("n", 0, 100), published: new Date(readMs - 2 * 3_600_000).toISOString() };
-    expect(reelVerdict(fresh, settled, read)?.label).toBe("Still gaining views");
+    expect(reelVerdict(fresh, settled, read)?.label).toBe("Under a week old");
   });
   it("never calls a Reel under a week old behind, but says when it is already ahead", () => {
-    expect(reelVerdict(reel("n", 2, 300), settled, read)).toMatchObject({ label: "Still gaining views", tone: "early" });
+    expect(reelVerdict(reel("n", 2, 300), settled, read)).toMatchObject({ label: "Under a week old", tone: "early" });
     expect(reelVerdict(reel("n", 2, 2300), settled, read)).toMatchObject({ label: "2.3× your usual already", tone: "up" });
   });
   it("compares a settled Reel with the usual", () => {
@@ -57,6 +57,12 @@ describe("reelVerdict", () => {
   });
   it("never rounds a small result to zero", () => {
     expect(reelVerdict(reel("n", 8, 30), settled, read)?.label).toBe("Well below your usual");
+  });
+  it("counts a Reel exactly a week old at the read as settled", () => {
+    expect(reelVerdict(reel("n", 7, 400), settled, read)).toMatchObject({ label: "0.4× your usual", tone: "down" });
+  });
+  it("gives no verdict for a Reel published after the read", () => {
+    expect(reelVerdict(reel("n", -1, 400), settled, read)).toBeNull();
   });
   it("gives no verdict with too few Reels to compare", () => {
     expect(reelVerdict(reel("n", 8, 2300), settled.slice(0, 3), read)).toBeNull();

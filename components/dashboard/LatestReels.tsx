@@ -44,9 +44,10 @@ export default function LatestReels({ posts, readAt, clock }: { posts: PostCard[
               <span className="s-hm-reel-text">
                 <span className="s-sr">{/[.!?]$/.test(p.title.trim()) ? p.title.trim() : `${p.title.trim()}.`} </span>
                 <b>{views}</b>
-                {clock && <small>{ago(p.published, clock)}</small>}
+                {clock && <small><span className="s-sr">, </span>{ago(p.published, clock)}</small>}
                 {v && (
                   <small className={`s-hm-reel-tag is-${v.tone}`}>
+                    <span className="s-sr">, </span>
                     <span aria-hidden>{v.label}</span>
                     <span className="s-sr">{v.spoken}</span>
                   </small>
@@ -59,7 +60,8 @@ export default function LatestReels({ posts, readAt, clock }: { posts: PostCard[
         })}
       </ul>
       <p className="s-hm-reel-src">
-        Views from Instagram{readAt ? ` as of ${readDay(readAt)}` : ", as of SOCIA's last read"}. A Reel a week or older is compared with the middle views of your other Reels that are a week or older; a newer one is still gaining views.
+        {/* The read date waits for the clock, like every date on Home: the server's time zone isn't the viewer's. */}
+        Views from Instagram{readAt && clock ? ` as of ${readDay(readAt)}` : ", as of SOCIA's last read"}. A Reel a week or older is compared with the middle views of your other Reels a week or older, from the last 50 posts SOCIA read.
       </p>
     </section>
   );
