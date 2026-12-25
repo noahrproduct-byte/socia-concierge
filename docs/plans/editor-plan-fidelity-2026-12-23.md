@@ -504,7 +504,17 @@ Fifth version, on Noah's word after round 4 failed with both reviewers on the sa
 - [x] Tests: 19 in `scriptLinesNamed.test.ts`. Type check and lint clean. Whole suite: 836 of 838 files in one
       pass (two unrelated files timed out at about 9 s under load, `lib/editingKnowledge/conflicts.test.ts` and
       `lib/studioFixes.test.ts`); both pass alone (22 tests).
-- [ ] Review round 5 (sentinel, qa).
+- [x] Review round 5, 2026-12-25 at ea4cf43e: sentinel FAILED on wording only (qa's report came after this was
+      written, see the board). Blocked for Noah. Round 4's blocker 1 is fixed: `kept` is the cut that is rendered
+      on every path, and a failed check no longer matters.
+      Blocker: "longer than a line of text can be (80 characters)" is untrue for a designed line, which holds 89
+      (`DESIGNED_MAX`), and the length is counted in code units, so a 79-character line with three emoji is told
+      it is over 80.
+      Should-fix: nothing is named when the person's text has timed beats but no "On screen" lines and SOCIA's
+      fuller version has them (`own` should follow `scriptChecksFor`); numbers joined by other signs still read as
+      the same ("1/2 price" and "12 price", "5:30" and "530", "$5-10" and "$510"); a script made with a reference
+      Reel or a plan names nothing, because the script guide is not set there.
+      Nits: "Pick 7,8,9" against "Pick 7, 8, 9" reads as different; "Now here" and "Nowhere" read as the same.
 - [ ] Left as they are: a short line counts as on when its words sit whole inside any layer, even an opposite
       sentence ("Open Christmas Day" inside "Not open Christmas Day"); an inch mark in a script line ends the quoted
       line early (the existing script reader); not seen in a browser, since the result screen needs a paid make.
