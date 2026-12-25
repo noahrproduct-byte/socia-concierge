@@ -11,6 +11,11 @@ vi.mock("@/lib/youtube", () => ({
 const niche = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/lib/trendSignalsLoad", () => ({ loadCachedNicheRead: niche.read }));
 
+const lib = vi.hoisted(() => ({ rows: [] as { niche: string; data: unknown }[], reads: 0 }));
+vi.mock("@/lib/supabase/service", () => ({
+  createServiceClient: () => ({ from: () => ({ select: () => ({ in: async () => { lib.reads++; return { data: lib.rows, error: null }; } }) }) }),
+}));
+
 import { gatherResearch } from "./gather";
 import { planSources, type ResearchIntent } from "./intent";
 
@@ -72,5 +77,35 @@ describe("gatherResearch", () => {
     expect(r.notes).toEqual([]);
     expect(yt.search).not.toHaveBeenCalled();
     expect(niche.read).not.toHaveBeenCalled();
+  });
+});
+
+describe("what SOCIA already studied (E3)", () => {
+  const LINK = "https://www.instagram.com/reel/AbC123xyz/";
+  const study = { format: "process", onScreenText: "how we make our dough", textSeen: true, hook: "how we make our dough", cta: { kind: "none", text: null }, textStyle: null, framing: null, read: "cover", editing: null, at: new Date().toISOString() };
+  beforeEach(() => { lib.rows = [{ niche: "reelstudy:v2:ig:AbC123xyz", data: study }]; lib.reads = 0; delete process.env.LIBRARY_READ; });
+
+  it("reads no study and says what it said before, with LIBRARY_READ off", async () => {
+    const r = await run(intent(), `make one like ${LINK}`);
+    expect(lib.reads).toBe(0);
+    expect(r.evidence).not.toContain("studied the linked Reel");
+  });
+
+  it("uses an earlier study of a linked Instagram Reel, and says what it rests on, with it on", async () => {
+    process.env.LIBRARY_READ = "1";
+    const r = await run(intent(), `make one like ${LINK}`);
+    expect(r.evidence).toContain("What SOCIA found when it studied the linked Reel earlier");
+    expect(r.evidence).toContain('text on screen: "how we make our dough"');
+    expect(r.evidence).toContain("The video itself was not seen.");
+    expect(r.notes.join(" ")).toContain("had studied this Reel before");
+    expect(r.reference?.readable).toBe(false);
+  });
+
+  it("says nothing about a linked Reel it never studied", async () => {
+    process.env.LIBRARY_READ = "1";
+    lib.rows = [];
+    const r = await run(intent(), `make one like ${LINK}`);
+    expect(r.evidence).not.toContain("studied the linked Reel");
+    expect(r.notes.join(" ")).toContain("can't open Instagram");
   });
 });

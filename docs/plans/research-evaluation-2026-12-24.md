@@ -40,6 +40,54 @@ branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on 
   - Conclusion: retries cannot recover these, and nothing permitted can fetch them. The one retry that is
     permitted already exists: an expired link is re-read once through Business Discovery (`freshVideo.ts`).
 
+- E3 map (read only, 2026-12-24), branch `research-read` from origin/main f4718394. Where each feature gets Reel research today:
+  - A partial shared layer exists: `intelFor` / `nicheReadFor` (lib/intel/profileLoad.ts:124, :140), kept in
+    `niche_trends` as `<owner>:<scope|default>:intel:v1`: `NicheRead {signals, proven: ProvenReel[]}` (max 16),
+    built by lib/trendSignalsLoad.ts:58. It holds no playbook, no `reelstudy:` study, nothing from `public_reels`.
+  - Manager: `loadManager` lib/manager/load.ts:76. No playbook, studies or competitor Reels; only insights and
+    opportunities. Seam: the second Promise.all at load.ts:105 plus one block in `managerFacts` (lib/manager/converse.ts:104).
+  - Planner: `loadEvidence` lib/planEvidence.ts:486 (`intelFor` live :499, `playbookTextFor` :522, snapshots :562).
+    Seam: :560, attach studies to `proven`.
+  - Ask: `gatherResearch` lib/research/gather.ts:85 (`nicheReadFor` saved :102) and `buildAskEvidence`
+    lib/askContext.ts:151. Never reads the playbook or studies; a linked Instagram Reel is declared unreadable
+    (gather.ts:70-82) though a study of it may exist. Seam: gather.ts:102.
+  - Discover: `loadDiscoverData` lib/discoverData.ts:69. No playbook or studies. Its trend watch
+    (`watchOne` lib/trendWatchServer.ts:231) keeps frame reads in `reel_watches`, a second cache that does not
+    share with `reelstudy:`, so one Reel can be paid for twice. Seam: beside `readWatches`, discoverData.ts:376.
+  - Editor: `accountContext` lib/studioClips/server.ts:363, playbook text only (:368). `breakDownReference`
+    (lib/studioClips/analysis.ts:168) is a paid per-brand breakdown with timed shots; a study can add to it, not replace it.
+  - No feature but the scan and that breakdown pays for a public Reel analysis at read time.
+  - Hazards: `public_reels` has no caption, cover, account name or file link, so it cannot feed `provenReels`
+    alone. Its multiplier (videos only, 5 or more) differs from `rankTrendingReels` (all posts, 3 or more); the
+    "same floor" comment at publicReels.ts:47 is wrong. Playbook scope (`nicheScopeId`) differs from `intelFor`'s
+    (`competitorScopeId`). `playbookTextFor` (run.ts:868) falls back to the owner's default-brand playbook when a
+    workspace has none (the editor's read does not): check whether that crosses brands. Neither store has a niche field.
+
+- E3: PARTLY DONE on branch `research-read`. Everything below is behind `LIBRARY_READ` (on in production); off, each prompt is unchanged.
+  - `lib/library/read.ts`: `studiesFor()` reads the study cache for any list of Reels and hands each study on with
+    its sources, level and per-finding basis; `studyLine()` / `studiesBlock()` put it in a prompt with cover-only
+    judgements marked as guesses. It never starts a study, a frame read or a model call (test: only `niche_trends` is read).
+  - Planner: the proven Reels in a plan's evidence say what a scan found inside them (`provenBlock`).
+  - Ask: the examples it cites say the same, and a linked Instagram Reel it cannot open is answered from an earlier
+    study when one exists (before: always "SOCIA hasn't seen this one").
+  - Manager: reads the brand's own playbook text for the first time (`ManagerData.nicheResearch`), with no fallback to
+    another brand's playbook.
+  - Discover: "Adapt this Reel" gets the Reel's existing study with the cover, at no extra cost.
+  - Editor: already reads the playbook text, which since E1 carries the basis split. No change.
+  - NOT done, and why:
+    - Nothing reads `public_reels` yet. It has no caption, cover, account name or file link, so it cannot replace
+      the per-user snapshots without a join; that is a larger change than this phase.
+    - Discover's trend watch (`reel_watches`) and the scan's study cache stay two caches. Their schemas differ (a
+      watch has the opening, the people and the cut in words; a study has format, ask and text style), so neither
+      can stand in for the other without inventing fields. One schema means changing a paid prompt: needs Noah.
+    - The editor's reference breakdown is not fed a study (it works from the uploaded file's timed shots).
+    - Discover and Planner cards show no "what this rests on" line (screen work, not started).
+    - `managerFacts` has no unit test for the new block; Manager's wiring is covered by type check only.
+    - Two rules for "times its usual" (see publicReels.ts MIN_BASELINE) are not yet one.
+  - For Noah: `playbookTextFor` (lib/nicheScan/run.ts) gives a brand with no playbook of its own the owner's
+    default-brand playbook. That predates this work and is used by the Planner. If the two brands are in different
+    niches the plan gets the wrong niche's research. Not changed here.
+
 ## Rules from the brief
 
 - Small phases, existing infrastructure only. Tests, type check and lint for each phase.
