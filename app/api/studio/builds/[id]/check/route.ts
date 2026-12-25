@@ -8,8 +8,7 @@ import type { InstructClip } from "@/lib/studioClips/instruct";
 import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
 import { scriptChecksFor } from "@/lib/assistant/editorBrief";
-import { scriptLinesPut } from "@/lib/studioClips/scriptLinesFill";
-import { graphicTimes } from "@/lib/studioClips/lineClear";
+import { scriptLinesNamed } from "@/lib/studioClips/scriptLinesNamed";
 import type { Edl } from "@/lib/studioClips/types";
 import { checkedAnswer, linesOneAtATime } from "@/lib/studioClips/oneAtATime";
 import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
@@ -49,27 +48,19 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
     cutReceived(body.edl, { asked });
     const checked = await requestChecked({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, edl: body.edl, clips, asked, reference: body.reference === true, plan: cleanPlan(data.build.edl?.brief?.plan, known), scriptLines: scriptChecksFor(data.build.edl?.brief) });
     cutAfter("Request check", checked.edl, { items: checked.items, notes: checked.notes });
-    // A script's on-screen line the cut still lacks is put on inside its own beat, in time nothing else is on: no
-    // model call (scriptLinesFill.ts scriptLinesPut). Before the parting and the repair, so they see the added lines.
     const words = Object.fromEntries(clips.map((c) => [c.id, c.words]));
-    // A fault in this step never costs the person the check itself: the cut goes on as the check left it.
-    const lines = ((): ReturnType<typeof scriptLinesPut<typeof checked>> => {
-      try { return scriptLinesPut(checked, data.build.edl?.brief, graphicTimes(checked.edl, words)); }
-      catch (e) { console.error("[studio] script lines:", e instanceof Error ? e.message : e); return { checked, filled: null, notes: () => [] }; }
-    })();
-    const lined = lines.checked;
-    if (lined !== checked) cutAfter("Script lines put on", lined.edl, { added: lines.filled?.added });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
     // One line at a time in each place before the repair (oneAtATime.ts linesOneAtATime): the request check can put
     // lines back (a script's missing lines), and the repair parts two lines in one place by moving one elsewhere on the
     // frame, which leaves both up at once. This route is the make screen's, on the cut SOCIA has just made.
-    const parted = linesOneAtATime(lined.edl, words);
+    const parted = linesOneAtATime(checked.edl, words);
     const repaired = rows.length ? finishedRepair(parted, rows, { moments: true }) : null;
     if (repaired) cutAfter("Finished-video repairs", repaired.edl, { notes: repaired.notes });
-    const out = checkedAnswer(lined, parted, repaired);
-    // What is said about the script's lines is read from the cut as it finally is, after the parting and the repair.
-    const notes = lines.notes(out.edl);
+    const out = checkedAnswer(checked, parted, repaired);
+    // A script's on-screen lines that are not on the final cut are named for the person (scriptLinesNamed.ts): no
+    // model call, and the cut is not changed. Read after the parting and the repair, so it is true of what they get.
+    const notes = scriptLinesNamed(out.edl, data.build.edl?.brief);
     return NextResponse.json(notes.length ? { ...out, notes: [...out.notes, ...notes] } : out);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

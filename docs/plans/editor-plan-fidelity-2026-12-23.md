@@ -453,3 +453,25 @@ Third attempt, on Noah's word after the board row was Blocked. The step now only
       ("Read", "Screen") can be read into another line's item; the finished-video repair, which runs after this step,
       can stretch an old too-short line 0.15 s onto an added one in another place on the frame (1 in 8,000 generated
       cuts in the second review); beat times are the script's scaled to the cut's length.
+
+### The script's last lines, naming only (2026-12-25, Noah: "yes, cut it down to naming only")
+
+Fourth version, on Noah's word after round 3 failed. The step that put lines on is deleted
+(`scriptLinesFill.ts`). `lib/studioClips/scriptLinesNamed.ts` only reads the final cut and names lines.
+
+- [x] The cut is never changed: nothing is added, moved or reworded, so nothing the person typed can be undone.
+- [x] Each line of the script gets one standing, read from the final cut (after parting and repair): on, cut short,
+      close (a line on during its beat shares at least two words and 60% of them), or not on screen.
+- [x] Notes: "Cut short on screen: ... You can retype it in the editor, under Words."; "Not word for word on screen
+      from your script, but a line close to it is: ..."; "Not on screen from your script: ... You can add it in the
+      editor, under Words.", or at 12 lines of text, "... so remove one in the editor, under Words, to add it."
+      "the script" when the script is SOCIA's fuller version of what the person typed.
+- [x] Round 3's findings that still apply: a line used twice is looked for once per use and the note says which
+      time; one longer layer covers one use; a line cut off at 60 letters or marked shortened is named as cut short;
+      a line's own layer is not taken as the beginning of a longer line; words inside a longer layer count as on
+      wherever the layer is; a repeated line is named once.
+- [x] Tests: 16 in `scriptLinesNamed.test.ts` (the real remake's and the live make's cuts, each rule above, 3,000
+      generated cuts, the route's order). Type check and lint clean; whole suite 838 files, 9,005 tests.
+- [ ] Review round 4 (sentinel, qa).
+- [ ] Left for later, if Noah wants nine of nine lines without a tap: make the request check's own "add this line"
+      step take a shape the editor accepts. The check has read the person's words; this step has not.
