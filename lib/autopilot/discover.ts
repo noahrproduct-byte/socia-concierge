@@ -48,7 +48,7 @@ export type DiscoveryInput = {
   business: { niche: string | null; goals: string | null };
   /** What the customer told SOCIA Manager they like or don't want (lib/manager/memory.ts managerLines). */
   told?: string[];
-  /** What earlier decisions and results suggest (lib/autopilot/learning.ts), already worded as correlation. */
+  /** What earlier decisions and results suggest (lib/autopilot/learning.ts) and what finished experiments taught (lessonsForAutopilot in lib/growthEngine/lessons.ts), already worded as correlation. */
   learned: string[];
 };
 

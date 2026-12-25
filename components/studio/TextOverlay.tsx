@@ -7,7 +7,8 @@
 // default; see useSafeZoneGuide).
 import { useEffect, useState } from "react";
 import { peekRendered, renderKey, renderTextLayer, type RenderArgs, type RenderedText } from "@/lib/textRender";
-import { safeZoneFor, TEXT_PRESETS, type TextPresetId } from "@/lib/textPresets";
+import { designedLine, safeZoneFor, TEXT_PRESETS, type TextPresetId } from "@/lib/textPresets";
+import { DEFAULT_STYLE, type FontId } from "@/lib/studioClips/style";
 import type { SafeZoneId } from "@/lib/safeZones";
 import type { EdlText } from "@/lib/studioClips/types";
 
@@ -60,9 +61,15 @@ export function SafeZoneGuide({ width, height, zone }: { width: number; height: 
   );
 }
 
-function OverlayImage({ layer, width, height }: { layer: EdlText; width: number; height: number }) {
+/** The look a line is drawn with outside a cut: the video's own when it is known, else the one a new cut starts with. */
+export type OverlayLook = { font?: FontId | null; textBox?: string | null; accent?: string | null };
+const lookOf = (look?: OverlayLook) => ({ font: look?.font ?? DEFAULT_STYLE.font, textBox: look?.textBox ?? DEFAULT_STYLE.textBox, accent: look?.accent ?? DEFAULT_STYLE.accent });
+
+function OverlayImage({ layer, width, height, look, zone }: { layer: EdlText; width: number; height: number; look?: OverlayLook; zone?: SafeZoneId }) {
   const presetId = (layer.presetId && TEXT_PRESETS[layer.presetId] ? layer.presetId : null) as TextPresetId | null;
-  const r = useRenderedText(presetId ? { presetId, text: layer.text, slot: layer.slot, width, height } : null);
+  // Drawn as the composition draws it (ClipComposition TextLayer): the same look, zone and designed-line break.
+  const shown = layer.designed && presetId === "hook_pair" ? designedLine(layer.text) ?? layer.text : layer.text;
+  const r = useRenderedText(presetId ? { presetId, text: shown, slot: layer.slot, width, height, ...lookOf(look), zone } : null);
   if (!r || !r.layout.fits) return null;
   // eslint-disable-next-line @next/next/no-img-element
   return <img className="txo-layer" src={r.url} alt="" draggable={false} />;
@@ -73,11 +80,11 @@ function OverlayImage({ layer, width, height }: { layer: EdlText; width: number;
  * (the parent fills that frame). No animation here: the Rate preview shows
  * where a line sits, the composition plays it in.
  */
-export function TextOverlayPreview({ layers, t, width, height, guide, zone }: { layers: EdlText[]; t: number; width: number; height: number; guide?: boolean; zone?: SafeZoneId }) {
+export function TextOverlayPreview({ layers, t, width, height, guide, zone, look }: { layers: EdlText[]; t: number; width: number; height: number; guide?: boolean; zone?: SafeZoneId; /** the video's font and text background; absent = a new cut's */ look?: OverlayLook }) {
   if (!width || !height) return null;
   return (
     <>
-      {layers.filter((l) => l.text.trim() && t >= l.at && t < l.end).map((l) => <OverlayImage key={l.id} layer={l} width={width} height={height} />)}
+      {layers.filter((l) => l.text.trim() && t >= l.at && t < l.end).map((l) => <OverlayImage key={l.id} layer={l} width={width} height={height} look={look} zone={zone} />)}
       {guide && <SafeZoneGuide width={width} height={height} zone={zone} />}
     </>
   );
@@ -87,9 +94,9 @@ export function TextOverlayPreview({ layers, t, width, height, guide, zone }: { 
 const THUMB = { width: 540, height: 960 } as const;
 
 /** One preset's look, as the picker shows it: its sample line on a dark frame. */
-export function PresetThumb({ presetId, text }: { presetId: TextPresetId; text?: string }) {
+export function PresetThumb({ presetId, text, look }: { presetId: TextPresetId; text?: string; look?: OverlayLook }) {
   const preset = TEXT_PRESETS[presetId];
-  const r = useRenderedText({ presetId, text: text?.trim() || preset.sample, width: THUMB.width, height: THUMB.height });
+  const r = useRenderedText({ presetId, text: text?.trim() || preset.sample, width: THUMB.width, height: THUMB.height, ...lookOf(look) });
   return (
     <span className="txp-thumb" aria-hidden>
       {/* eslint-disable-next-line @next/next/no-img-element */}

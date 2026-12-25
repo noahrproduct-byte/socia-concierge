@@ -126,6 +126,20 @@ describe("postsUsingFinding", () => {
     expect(postsUsingFinding({ findingsUsed, weeklyPlan }, { id: "zzz", fingerprint: "nothing" })).toEqual([]);
   });
 
+  it("still names them once the experiment has ended and its finding is a lesson", () => {
+    const cites = [post("Monday", ["[F2] Faces first beat your median"])];
+    expect(postsUsingFinding({ findingsUsed, weeklyPlan: cites }, { id: "new", fingerprint: "lesson:e1:supported" }).map((p) => p.day)).toEqual(["Monday"]);
+    // Another answer than the one the post was written from.
+    expect(postsUsingFinding({ findingsUsed, weeklyPlan: cites }, { id: "new", fingerprint: "lesson:e1:not_supported" })).toEqual([]);
+    expect(postsUsingFinding({ findingsUsed, weeklyPlan: cites }, { id: "new", fingerprint: "lesson:e2:supported" })).toEqual([]);
+  });
+
+  it("names the posts built on an experiment, which cite no finding, only for a result a post can build on", () => {
+    const built = [post("Monday", ["Supported by 5 test posts."], { builtOn: ["e1"] }), post("Friday", ["Supported."], { builtOn: ["e1"], decision: { status: "rejected", at: "2026-12-21T00:00:00Z" } })];
+    for (const fingerprint of ["lesson:e1:supported", "lesson:e1:ahead:recheck", "experiment:e1:supported"]) expect(postsUsingFinding({ weeklyPlan: built }, { id: "n", fingerprint }).map((p) => p.day)).toEqual(["Monday"]);
+    for (const fingerprint of ["lesson:e1:not_supported", "lesson:e2:supported", "niche:format:e1"]) expect(postsUsingFinding({ weeklyPlan: built }, { id: "n", fingerprint })).toEqual([]);
+  });
+
   it("links nothing on a plan made before findings were stored", () => {
     expect(postsUsingFinding({ weeklyPlan }, { id: "a", fingerprint: "niche:format:a" })).toEqual([]);
     expect(postsUsingFinding(null, { id: "a", fingerprint: "niche:format:a" })).toEqual([]);

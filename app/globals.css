@@ -11800,6 +11800,9 @@ p.cbm-muted { display: block; }
 .txlab-col { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-primary); }
 .txlab-frame { position: relative; width: 100%; max-height: 70vh; margin: 0 auto; background: #35383f; border-radius: 10px; overflow: hidden; }
 .txlab-panel { max-width: 720px; }
+.txlab-sheets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.txlab-sheet { background: #4a3a2e; }
+.txlab-sheet.bright { background: #f1e3c4; }
 @media (max-width: 900px) { .txlab-grid { grid-template-columns: 1fr; } }
 /* Improve walkthrough lab (components/studio/ImproveLab.tsx, development only) */
 .imw-grid { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 16px; align-items: start; }

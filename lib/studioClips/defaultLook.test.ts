@@ -193,7 +193,11 @@ describe("stored cuts keep their fallbacks (A2, A3, A4, A6)", () => {
     expect(fresh.every((t) => t.designed === true)).toBe(true);
     expect(savedLines.some((t) => t.designed)).toBe(false);
     const long = validateEdl(raw([{ at: 0, end: 3, text: "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", role: "opening" }]), clips, { fresh: true }).edl.text;
-    expect(long.map((t) => [t.presetId, t.designed])).toEqual([["caption_bar", undefined]]);
+    // A full-sentence hook is designed text too, every word as written: its bold lead wraps (2026-12-23; it had fallen to the small Caption).
+    expect(long.map((t) => [t.presetId, t.designed, t.text, t.shortened])).toEqual([["hook_pair", true, "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.", undefined]]);
+    // Only words too long to set that way keep the plain look.
+    const longer = validateEdl(raw([{ at: 0, end: 3, text: "this is a very long line of words that keeps going well past what one bold lead and a key can hold", role: "opening" }]), clips, { fresh: true }).edl.text;
+    expect(longer.map((t) => [t.presetId, t.designed])).toEqual([["caption_bar", undefined]]);
     expect(presetForLine("opening", "the cleanest\nfade").id).toBe("hook_title");
   });
   it("a stored partial style fills in the stored-data fallback, not the new default (A6)", () => {
@@ -688,11 +692,10 @@ describe("a script's on-screen lines all reach the cut and stay", () => {
     expect(saved.text.map((t) => t.text)).toEqual(said);
     expect(saved.text.map((t) => [t.presetId, t.designed])).toEqual(fresh.text.map((t) => [t.presetId, t.designed]));
   });
-  it("eight are designed text and the long opening line keeps the plain look", () => {
+  it("all nine are designed text, the full-sentence opening line too (2026-12-23: it had kept the plain look)", () => {
     const fresh = validateEdl(raw(nine), clips, { fresh: true }).edl;
-    expect(fresh.text.filter((t) => t.designed).length).toBe(8);
-    expect(fresh.text[0]).toMatchObject({ presetId: "caption_bar" });
-    expect(fresh.text[0].designed).toBeUndefined();
+    expect(fresh.text.filter((t) => t.designed).length).toBe(9);
+    expect(fresh.text[0]).toMatchObject({ presetId: "hook_pair", designed: true });
   });
 });
 

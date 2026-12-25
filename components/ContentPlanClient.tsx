@@ -42,7 +42,7 @@ import {
   MessageCircle,
   Zap,
   Maximize2,
-  Lock,
+  Lock, UserRound,
 } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { AskDrawer } from "@/components/AskSocia";
@@ -87,7 +87,7 @@ import { animatedHour, weekdayOf } from "@/lib/animated/day";
 const MakeWithAi = dynamic(() => import("@/components/animated/MakeWithAi"), { ssr: false });
 const WeekAnimator = dynamic(() => import("@/components/animated/WeekAnimator"), { ssr: false });
 import { PlanTaskRow, PlanTeamSummary, usePlanTasks } from "@/components/plan/PlanTasks";
-import { sameShot } from "@/lib/teamWork";
+import { responsibleFor, sameShot, shortName } from "@/lib/teamWork";
 import { reasonLabel, wholeSentences } from "@/lib/planItems";
 import { Tabs, TabList, Tab, TabPanel } from "@/components/system";
 import type { GrowthStrategy } from "@/lib/strategy";
@@ -99,7 +99,7 @@ import { AuditSection, CompetitorSection, OverviewSection, PLAN_SECTIONS, Strate
 import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
-import { postOf, weekCounts, weekRows, whoHas } from "@/lib/plannerWeek";
+import { postOf, stepsAside, weekRows, whoHas } from "@/lib/plannerWeek";
 import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
@@ -174,7 +174,14 @@ function MiniAvatar({ c }: { c: PlanCompetitor }) {
 const OPEN_KEY = "socia.plan.open";
 const focusKey = (planId: string) => `socia.plan.focus.${planId}`;
 
+/** Someone else's video, for a teammate: what it is and its shots, folded until they want to look. */
+function AsideFold({ on, children }: { on: boolean; children: ReactNode }) {
+  if (!on) return <>{children}</>;
+  return <details className="pl-more pf-aside"><summary>See the video and its shots</summary>{children}</details>;
+}
+
 /** The storyboard, timeline and shot list, folded under one summary when Guided Creation already shows the shots. */
+
 function FoldIf({ on, label, children }: { on: boolean; label: string; children: ReactNode }) {
   if (!on) return <>{children}</>;
   return <details className="pl-more pf-allshots"><summary>{label}</summary>{children}</details>;
@@ -259,7 +266,7 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
         try { linked = new URLSearchParams(window.location.search).get("plan"); } catch { /* no-op */ }
         try { want = localStorage.getItem(OPEN_KEY); } catch { /* storage may be off */ }
         const open = plans.find((p) => p.id === linked) ?? plans.find((p) => p.id === want) ?? plans[0];
-        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home) opens that post at that shot.
+        // A link to one post of it (?post=<id>&shot=<n>, from Your assigned tasks on Home and the hand-out bell) opens that post at that shot.
         try {
           const q = new URLSearchParams(window.location.search);
           const item = q.get("post");
@@ -354,12 +361,11 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
       {/* header */}
       <PageHeader
         title="Planner"
-        sub="Plan it, film it, edit it, post it."
         status={
           context.connected ? (
             <span className="ov-status">
               <i className="live" />
-              Account connected{context.syncedAgo ? ` · Updated ${context.syncedAgo}` : ""} · Uses your posts, competitors and audience
+              Account connected{context.syncedAgo ? ` · Updated ${context.syncedAgo}` : ""}
             </span>
           ) : (
             <span className="ov-status">
@@ -704,7 +710,12 @@ export default function ContentPlanClient({ context, canSchedule = true, initial
             </div>
           )}
           {/* With a plan open, the week comes first and one-off ideas sit under it (docs/plans/planner-redesign.md). */}
-          {!videoWs && result && !loading ? <ContentIdeas onMakeVideo={() => openVideoWs(null)} /> : null}
+          {!videoWs && result && !loading ? (
+            <details className="pl-more cpl-ideas-more">
+              <summary>Ideas for one more video</summary>
+              <ContentIdeas onMakeVideo={() => openVideoWs(null)} />
+            </details>
+          ) : null}
         </section>
       </div>
     </div>
@@ -751,6 +762,18 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   };
   const wholeMine = (itemId: string | undefined) => mineOn(itemId).some((t) => t.shot < 0);
   // A shot handed to someone else stays theirs, even for the person filming the whole video.
+  // Who films shot k when someone else does (the shot's own task, else the whole video's): the shot steps back so the
+  // viewer moves on. Unfinished tasks only, on the shot as it was handed out (sameShot).
+  const handedTo = (itemId: string | undefined, k: number): string | null => {
+    if (!itemId || !team.state?.enabled) return null;
+    const post = data.weeklyPlan.find((p) => p.id === itemId);
+    const open = team.state.tasks.filter((t) => t.itemId === itemId && t.status !== "done" && sameShot(post?.beats, t.shot, t.shotLabel));
+    const t = responsibleFor(open, itemId, k);
+    if (!t || t.assigneeId === me) return null;
+    // Someone no longer in the workspace films nothing: the shot stays the viewer's to sort out, not crossed out.
+    const p = team.state.people.find((x) => x.userId === t.assigneeId);
+    return p ? shortName(p.label) : null;
+  };
   const takenByOthers = (itemId: string | undefined, k: number) => (team.state?.tasks ?? []).some((t) => t.itemId === itemId && t.shot === k && t.assigneeId !== me);
   // Times are SOCIA's, from the audience data, never the model's guess. The
   // same rule the Calendar uses, so the two never disagree.
@@ -1125,15 +1148,15 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           <StrategySection data={shown} strategy={strategy} goal={goal} />
         </TabPanel>
         <TabPanel value="week" keepMounted className="cpl-panel">
-      {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
-      {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
-      {data.weeklyPlan?.length > 0 && (
-        <PlanSummary review={review} counts={weekCounts(weekRows(data.weeklyPlan ?? [], weekIdx, factsOf))} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={locked ? undefined : () => void approvePlan()} onOpen={pickFocus} />
+      {/* The page shows the week and the next step only (Noah, 2026-12-23): filming sessions, the plan's reasoning and the
+          export sit under More about this plan; someone who can't change the plan gets one line instead of the summary. */}
+      {data.weeklyPlan?.length > 0 && !locked && (
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
           <Lock size={14} aria-hidden />
-          <span>The owner or an admin made this plan, so only they can change it.{!footageLocked ? " You can still film and add footage to its videos." : (team.state?.tasks ?? []).some((t) => t.assigneeId === me) ? " Add your footage to the videos and shots given to you." : " Nothing on it is given to you yet."}</span>
+          <span>{!footageLocked ? "Only the owner or an admin can change this plan. You can film and add footage." : (team.state?.tasks ?? []).some((t) => t.assigneeId === me) ? "Only the owner or an admin can change this plan. Film what was given to you." : "Only the owner or an admin can change this plan. Nothing is given to you yet."}</span>
         </p>
       )}
       {data.weeklyPlan?.length > 0 && team.state && <PlanTeamSummary state={team.state} items={data.weeklyPlan} onOpen={pickFocus} />}
@@ -1195,7 +1218,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
           )}
           {weekIdx.length > 0 && (() => {
             // The week as a list; an opened post shows in full under its row (components/plan/WeekList.tsx).
-            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf);
+            const rows = weekRows(data.weeklyPlan ?? [], weekIdx, factsOf, new Date());
             // On the Calendar, its real time; otherwise the plan's day and suggested hour, marked when it is the default.
             const whenOf = (k: number) => {
               const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
@@ -1207,7 +1230,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
             };
             // Who has each video (team assignments): the open card's shot rule (sameShot), leaving out finished tasks.
-            const who = (k: number) => (team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null);
+            const who = (k: number) => {
+              const w = team.state?.enabled ? whoHas(team.state.tasks, team.state.people, data.weeklyPlan[k]) : null;
+              // For a teammate who can't hand out work, a video with nothing of theirs on it steps back too, shots handed out included.
+              const k2 = data.weeklyPlan[k]?.id;
+              return w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(k2).length > 0 }) ? { ...w, aside: true } : w;
+            };
             // A teammate who can't hand out work sees what was given to them first: only those rows, with the rest one tap away.
             const mineIdx = weekIdx.filter((k) => who(k)?.mine);
             const canFilter = Boolean(team.state?.enabled && !team.state.canAssign && mineIdx.length > 0);
@@ -1256,9 +1284,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                         <ButtonLink href="/plan/calendar"><CalendarDays size={15} aria-hidden /> On your Calendar</ButtonLink>
                       )}
             </>) : null;
+            // A teammate who can't hand out work, on a video where nothing is theirs but something is handed out: the video
+            // steps back to who has it, its details one tap away (Noah, 2026-12-24). Owners and admins always see it all.
+            const w = who(i);
+            const aside = w && team.state && stepsAside(w, { canAssign: team.state.canAssign, locked: footageLocked, hasAnyTask: mineOn(post.id).length > 0 }) ? w : null;
             const guided = Boolean(!post.animated && planId && post.beats?.length && post.decision?.status !== "rejected" && !post.posted && (!post.made || openShots.has(i)));
             return (
-                <article className={`pf-card${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
+                <article className={`pf-card${aside ? " is-aside" : ""}${applied === post.day ? " applied" : ""}${post.decision?.status === "rejected" ? " pi-rejected" : ""}`} aria-label={`${post.day}: ${post.title ?? post.hook}`}>
                   <div className="pf-chips">
                     <span className="pf-pill"><CalendarDays size={14} aria-hidden /> {weekdayOf(post.day)}{when ? `, ${when}` : ""}{when && !aud.enough ? " (default)" : ""}</span>
                     <span className="pf-pill">{post.animated ? <Film size={14} aria-hidden /> : <Clapperboard size={14} aria-hidden />} {[post.platform, post.animated ? "Animated video" : formatLabel(post.format), length].filter(Boolean).join(", ")}</span>
@@ -1304,6 +1336,13 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                     <h2 className="pf-title">{post.title ?? post.hook}</h2>
                     {headActs && <div className="pf-head-acts">{headActs}</div>}
                   </div>
+                  {aside && (
+                    <p className="pf-aside-line">
+                      <UserRound size={14} aria-hidden />
+                      <span>{aside.handed ? `Handed to ${aside.text}` : aside.text}{aside.due ? `. ${aside.due.text}` : ""}. Nothing here is yours to film.</span>
+                    </p>
+                  )}
+                  <AsideFold on={Boolean(aside)}>
                   {(post.successMetric || post.audience || duration || post.cta) && (
                     <ul className="pf-meta" aria-label="About this video">
                       {post.successMetric && <li><Target size={15} aria-hidden /><span><span className="pf-meta-k">Goal:</span> {plainReason(post.successMetric)}</span></li>}
@@ -1354,6 +1393,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                       // On a locked plan only the viewer's own shots take footage, and only the whole video's person builds it.
                       filmable={footageLocked ? (k) => mineOn(post.id).some((t) => t.shot === k) || (wholeMine(post.id) && !takenByOthers(post.id, k)) : undefined}
                       canBuildVideo={!footageLocked || wholeMine(post.id)}
+                      handedTo={(k) => handedTo(post.id, k)}
                       onFilmed={(k, on) => void markShot(i, k, on)}
                       onSave={(patch) => persist(latestPlan.current.map((d, j) => ((post.id ? d.id === post.id : j === i) ? { ...d, ...(patch.footage !== undefined ? { footage: patch.footage } : {}), ...(patch.beats ? { beats: patch.beats } : {}), ...(patch.built ? { built: patch.built } : {}) } : d)), "")}
                     />
@@ -1435,6 +1475,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   </Tabs>
 
                   </details>
+                  </AsideFold>
 
                   <RejectedNote item={post} />
                   {planId && team.state && post.decision?.status !== "rejected" && <PlanTaskRow planId={planId} item={post} state={team.state} reload={team.reload} />}
@@ -1555,6 +1596,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         </TabPanel>
         <details className="pl-more">
           <summary>More about this plan</summary>
+          {/* The latest plan's posts laid out over the person's filming days (lib/filmingPlan.ts). */}
+          {data.weeklyPlan?.length > 0 && <FilmingSessions where="plan" />}
         <TabList className="cpl-tabs" aria-label="Plan sections">
           {PLAN_SECTIONS.map((t) => (
             <Tab key={t.id} value={t.id}>
@@ -1579,17 +1622,17 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         )}
       </div>
 
+      <div className="cpl-ractions">
+        <button className="cpl-export" onClick={() => window.print()} type="button">
+          <FileDown size={14} /> Export as PDF
+        </button>
+      </div>
         </details>
       </Tabs>
 
       {ask && (
         <AskDrawer open onClose={() => setAsk(null)} context={{ page: "plan", planId: planId ?? undefined, planDay: ask.day ?? undefined }} contextLabel={ask.day ? `Day: ${ask.day}` : `Plan for ${data.clientHandle}`} initialQuestion={ask.q} onProposal={onProposal} title="Ask SOCIA about this plan" />
       )}
-      <div className="cpl-ractions">
-        <button className="cpl-export" onClick={() => window.print()} type="button">
-          <FileDown size={14} /> Export as PDF
-        </button>
-      </div>
     </div>
   );
 }

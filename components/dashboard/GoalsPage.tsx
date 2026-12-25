@@ -1,17 +1,18 @@
 "use client";
 
-// Goals and platforms (/dashboard/goals): goals, connected platforms, the posting streak and first week, video ideas
-// and posts worth sharing again, moved off Home on 2026-12-21 so Home answers only "what do I do today". The same
-// pieces and the same data as before (lib/dashboardLoad.ts); nothing new is computed here.
+// Goals and platforms (/dashboard/goals): goals and connected platforms first, then today's recommendations, what's
+// working (with SOCIA's summary of the account), the posting streak and posts worth sharing. Moved off Home on
+// 2026-12-21; simplified on 2026-12-23 (Noah: "simple, understandable, professional"): the Video ideas card and the
+// two repost cards left this page on his word. Reusing a posted video stays on the Calendar and the post panel
+// (components/ReuseVideo.tsx); the Video ideas card (components/VideoIdeasCard.tsx) is no longer shown anywhere.
+// The same data as before (lib/dashboardLoad.ts); nothing new is computed here.
 import "@/app/(app)/dashboard/dashboard.css";
 import Link from "next/link";
-import { ArrowLeft, Film, Image as ImageIcon } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { ButtonLink, Card, CardHeader, PlatformMark, Skeleton, TableWrap, Unavailable, type Platform } from "@/components/system";
 import Mounted from "@/components/ov/Mounted";
-import Momentum from "./Momentum";
+import Momentum, { type MomentumData } from "./Momentum";
 import ShareWins from "./ShareWins";
-import VideoIdeasCard from "@/components/VideoIdeasCard";
-import RepurposeCard from "@/components/RepurposeCard";
 import { AngleSections, BriefingLines, GoalBars, GoalNotes, WorksBars, WorksNotes } from "./IntelSections";
 import TodayCard, { useTodaySummary } from "@/components/TodayCard";
 import DateRangeSelector from "@/components/DateRangeSelector";
@@ -20,14 +21,15 @@ import { Details } from "./motion";
 import { fmtNum } from "@/lib/overview";
 import type { DashboardData } from "./Dashboard";
 
-export default function GoalsPage({ d }: { d: DashboardData }) {
+/** `perks`: a made-up streak for the lab (app/dev/goals-lab); the real page reads it from /api/perks. */
+export default function GoalsPage({ d, perks }: { d: DashboardData; perks?: MomentumData }) {
   const nothingConnected = !d.summaries.some((s) => s.connected);
   const todayView = useTodaySummary(d.today.facts);
   return (
     <div className="dash-stack">
       <header className="dash-head">
         <div className="dash-hello">
-          <Link href="/dashboard" className="s-link"><ArrowLeft aria-hidden size={14} /> Home</Link>
+          <Link href="/dashboard" className="s-link dash-back"><ArrowLeft aria-hidden size={14} /> Home</Link>
           <h1>Goals and platforms</h1>
         </div>
         {!nothingConnected && (
@@ -39,15 +41,6 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
           </div>
         )}
       </header>
-
-      {/* Today's recommendations (Growth+) and what SOCIA read this week, moved from Home on 2026-12-21. */}
-      {!nothingConnected && (
-        <Card>
-          <CardHeader title="Recommendations" />
-          <BriefingLines b={d.intel.briefing} />
-          <TodayCard {...d.today} view={todayView} />
-        </Card>
-      )}
 
       <div className="dash-duo">
         <Card>
@@ -63,13 +56,12 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
               <li key={s.platform} className={s.connected ? "is-on" : undefined}>
                 <PlatformMark platform={s.platform as Platform} brand={s.connected} />
                 <span className="dash-plat-body">
-                  <b>{s.label}</b>
-                  {s.connected ? (
-                    <small>{s.audience != null ? `${fmtNum(s.audience)} ${s.audienceLabel || "audience"}` : "Connected"}</small>
-                  ) : (
-                    <ButtonLink href={s.platform === "instagram" ? d.connectHref : "/settings#accounts"} size="sm">Connect</ButtonLink>
-                  )}
+                  <b title={s.label}>{s.label}</b>
+                  <small>{s.connected ? (s.audience != null ? `${fmtNum(s.audience)} ${s.audienceLabel || "audience"}` : "Connected") : "Not connected"}</small>
                 </span>
+                {!s.connected && (
+                  <span className="dash-plat-act"><ButtonLink href={s.platform === "instagram" ? d.connectHref : "/settings#accounts"} size="sm">Connect</ButtonLink></span>
+                )}
               </li>
             ))}
           </ul>
@@ -98,12 +90,19 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
         </Card>
       </div>
 
+      {/* Today's recommendations (Growth and up; a plan note below that). */}
+      {!nothingConnected && <TodayCard {...d.today} view={todayView} />}
+
       {!nothingConnected && (
         <Card>
           <CardHeader title="What's working" />
-          {/* Formats when there is more than one to compare; hooks, topics and niche trends always. */}
-          {(d.intel.works.length > 0 || !d.intel.angles.length) && <WorksBars works={d.intel.works} gap={d.intel.worksGap} />}
-          <AngleSections intel={d.intel} />
+          {/* SOCIA's summary of the account, then formats (when there is more than one to compare), hooks, topics and
+              niche trends. */}
+          <BriefingLines b={d.intel.briefing} />
+          <div className={d.intel.briefing.lines.length || d.intel.briefing.missing.length ? "dash-sect" : undefined}>
+            {(d.intel.works.length > 0 || !d.intel.angles.length) && <WorksBars works={d.intel.works} gap={d.intel.worksGap} />}
+            <AngleSections intel={d.intel} />
+          </div>
           {(d.intel.works.length > 0 || d.intel.angles.length > 0 || d.intel.nicheRead) && (
             <Details label="Details" openLabel="Less"><WorksNotes works={d.intel.works} themes={d.intel.themes} postsRead={d.intel.postsRead} nicheRead={d.intel.nicheRead} /></Details>
           )}
@@ -111,42 +110,7 @@ export default function GoalsPage({ d }: { d: DashboardData }) {
       )}
 
       {/* The first-week list for a new account and the posting streak (lib/perks); renders nothing when neither applies. */}
-      <Momentum />
-
-      <div className="dash-trio">
-        {!nothingConnected && (
-          <Card>
-            <CardHeader title="Video ideas" />
-            <p className="dash-line">Ideas in the theme of your own posts, with a shot plan.</p>
-            <Details label="Open" openLabel="Close"><div className="dash-nested"><VideoIdeasCard /></div></Details>
-          </Card>
-        )}
-        {(d.reposts?.length ?? 0) > 0 && (
-          <Card>
-            <CardHeader title="Ready to post again" />
-            <p className="dash-line">Your best posts old enough to share again. Each becomes a draft for you to approve.</p>
-            <Details label="Open" openLabel="Close"><div className="dash-nested"><RepurposeCard candidates={d.reposts!} variant="again" /></div></Details>
-          </Card>
-        )}
-        {d.repurpose.length > 0 && (
-          <Card>
-            <CardHeader title="Worth posting again" />
-            <ul className="dash-thumbs" aria-label="Posts worth reposting">
-              {d.repurpose.slice(0, 4).map((c) => (
-                <li key={c.key} title={c.title}>
-                  {c.thumb ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={c.thumb} alt={c.title} width={56} height={56} loading="lazy" />
-                  ) : (
-                    <span className="dash-thumb-ph" aria-label={c.title}>{c.kind === "video" ? <Film aria-hidden /> : <ImageIcon aria-hidden />}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <Details label="Open" openLabel="Close"><div className="dash-nested"><RepurposeCard candidates={d.repurpose} /></div></Details>
-          </Card>
-        )}
-      </div>
+      <Momentum initial={perks} />
 
       {/* Posts that beat the account's usual result, with an image to share (lib/share). */}
       <ShareWins />

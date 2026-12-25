@@ -1,10 +1,10 @@
 // The Planner's week as a list (docs/plans/planner-redesign.md phase 1): one row per planned post, in the same status
-// words as Home (lib/contentStatus.ts), and four counts for the top of the week. The facts come from the same server
+// words as Home (lib/contentStatus.ts). The facts come from the same server
 // read as Home (lib/todayContent.ts statusFactsFor, through GET /api/plans/[id]/outcomes). Pure.
 import { contentStatus, STATUS_LABEL, type ContentStatus, type StatusFacts, type StatusPost, type StatusResult } from "./contentStatus";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
-import { sameShot, shortName, type Person, type PlanTask } from "./teamWork";
+import { dueLabel, sameShot, shortName, type Person, type PlanTask } from "./teamWork";
 
 export type WeekRow = {
   index: number;
@@ -17,8 +17,6 @@ export type WeekRow = {
   result: StatusResult;
 };
 
-export type WeekCounts = { planned: number; needsFootage: number; inProgress: number; done: number };
-
 /** The Calendar post as lib/contentStatus.ts reads it, from the Planner's outcome read: only where the shared facts
  *  are missing (a plan not saved yet has no Calendar posts at all). */
 export function postOf(o: ItemOutcome | null | undefined): StatusPost | null {
@@ -26,10 +24,10 @@ export function postOf(o: ItemOutcome | null | undefined): StatusPost | null {
   return { state: o.state, hasMedia: Boolean(o.hasMedia), scheduledAt: o.scheduledAt, review: o.review ?? null, readyAt: o.readyAt ?? null };
 }
 
-export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number) => StatusFacts): WeekRow[] {
+export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number) => StatusFacts, now?: Date): WeekRow[] {
   return order.map((index) => {
     const it = items[index];
-    const result = contentStatus(it, factsOf(index));
+    const result = contentStatus(it, factsOf(index), now);
     // Filming progress only while footage is the job: a shot counts once it has its footage or was marked filmed;
     // a skipped shot was not filmed.
     const beats = it.beats ?? [];
@@ -47,19 +45,8 @@ export function weekRows(items: PlanItem[], order: number[], factsOf: (i: number
   });
 }
 
-export function weekCounts(rows: WeekRow[]): WeekCounts {
-  const live = rows.filter((r) => r.status !== "skipped");
-  return {
-    planned: live.length,
-    needsFootage: live.filter((r) => r.status === "needs_footage").length,
-    // Being made or waiting for approval: not a post nobody has started, and not one that didn't go out.
-    inProgress: live.filter((r) => r.status === "in_creation" || r.status === "ready_for_approval").length,
-    done: live.filter((r) => r.status === "scheduled" || r.status === "published").length,
-  };
-}
-
-/** Most urgent first: a post that didn't go out, then waiting for approval, then needing footage, in week order. */
-const URGENCY: ContentStatus[] = ["failed", "ready_for_approval", "in_creation", "needs_footage", "ready_to_create"];
+/** Most urgent first: a post that didn't go out, then one not out yet (stuck in publishing), then waiting for approval, then needing footage, in week order. */
+const URGENCY: ContentStatus[] = ["failed", "stuck", "ready_for_approval", "in_creation", "needs_footage", "ready_to_create"];
 export function mostUrgent(rows: WeekRow[]): WeekRow | null {
   for (const s of URGENCY) {
     const r = rows.find((x) => x.status === s);
@@ -74,10 +61,11 @@ export function mostUrgent(rows: WeekRow[]): WeekRow | null {
  * shot tasks whose shot is still the one handed out (sameShot). Null when nothing on it is handed out. Pure.
  */
 export function whoHas(
-  tasks: Pick<PlanTask, "itemId" | "shot" | "shotLabel" | "assigneeId" | "status">[],
+  tasks: (Pick<PlanTask, "itemId" | "shot" | "shotLabel" | "assigneeId" | "status"> & { dueOn?: string | null })[],
   people: Person[],
   item: { id?: string; beats?: { label?: unknown; show?: unknown }[] } | null | undefined,
-): { text: string; mine: boolean } | null {
+  now: Date = new Date(),
+): WhoHas | null {
   const itemId = item?.id;
   if (!itemId) return null;
   const on = tasks.filter((t) => t.itemId === itemId && t.status !== "done" && (t.shot < 0 || sameShot(item?.beats, t.shot, t.shotLabel)));
@@ -94,5 +82,27 @@ export function whoHas(
   const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   const shotText = shots.length ? `${shots.length} shot${shots.length === 1 ? "" : "s"} to ${list}` : "";
   const text = whole ? `${name(whole.assigneeId)}${shotText ? `, ${shotText}` : ""}` : shotText;
-  return { text, mine };
+  // The deadline that matters to the viewer: the soonest of their own tasks, else the whole video's.
+  const dueOf = (list: typeof on) => list.map((t) => t.dueOn ?? null).filter((d): d is string => Boolean(d)).sort()[0] ?? null;
+  const label = dueLabel(mine ? dueOf(on.filter((t) => t.assigneeId === me)) : dueOf(whole ? [whole] : on), now);
+  // Someone else's deadline reads as theirs ("Due tomorrow"), not as the viewer's own job ("Film by tomorrow").
+  const due = label && !mine ? { ...label, text: label.text.replace(/^Film by /, "Due ") } : label;
+  // The whole video is someone else's: the viewer can move on to the next one.
+  // Not for someone no longer in the workspace: nobody will film it, so it must not look taken care of.
+  const handed = Boolean(whole && whole.assigneeId !== me && people.some((p) => p.userId === whole.assigneeId));
+  const myShots = on.filter((t) => t.shot >= 0 && t.assigneeId === me).length;
+  const left = Boolean(whole && whole.assigneeId !== me && !people.some((p) => p.userId === whole.assigneeId));
+  return { text, mine, handed, aside: handed, left, due, wholeMine: Boolean(whole && whole.assigneeId === me), myShots };
 }
+
+/**
+ * Whether a video steps back for this viewer (Noah, 2026-12-24): a teammate who can't hand out work, on the owner's
+ * plan, with no task of theirs on it (finished ones included), while someone still in the workspace has work on it.
+ * Owners and admins never: they see and manage everything.
+ */
+export function stepsAside(w: WhoHas | null, viewer: { canAssign: boolean; locked: boolean; hasAnyTask: boolean }): boolean {
+  return Boolean(w && !viewer.canAssign && viewer.locked && !viewer.hasAnyTask && !w.mine && !w.left);
+}
+
+/** Who has a video and by when, for its row. */
+export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number; /** The whole video is held by someone no longer in the workspace. */ left?: boolean; /** Steps back on the row: handed out, or (set by the Planner for a teammate) nothing on it is theirs. */ aside?: boolean };

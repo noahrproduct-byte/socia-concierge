@@ -11,6 +11,7 @@ import { Button, Card, CardHeader, CardSource } from "@/components/system";
 import type { ScanView } from "@/lib/nicheScan/run";
 import { nothingRead, type Evidence, type Pattern, type Playbook, type TextTemplate } from "@/lib/nicheScan/playbook";
 import { day, pausedLineFor } from "@/lib/nicheScan/cardLines";
+import { basisClause } from "@/lib/library/evidence";
 
 const POLL_MS = 5000;
 
@@ -86,14 +87,17 @@ function PlaybookView({ p }: { p: Playbook }) {
       )}
       {p.notes.length > 0 && <p className="s-niche-note">{p.notes.join(" ")}</p>}
       <CardSource>
-        From {p.scanned.studied} studied of {p.scanned.reels} Reels and Shorts by {p.scanned.accounts} accounts in your niche, read through Instagram&rsquo;s and YouTube&rsquo;s official data on {day(p.builtAt)}. Other accounts&rsquo; results, not a forecast for yours. SOCIA&rsquo;s editor and plans follow it.
+        From {p.scanned.studied} studied{p.scanned.basis && basisClause(p.scanned.basis) ? ` (${basisClause(p.scanned.basis)})` : ""} of {p.scanned.reels} Reels and Shorts by {p.scanned.accounts} accounts in your niche, read through Instagram&rsquo;s and YouTube&rsquo;s official data on {day(p.builtAt)}. Other accounts&rsquo; results, not a forecast for yours. SOCIA&rsquo;s editor and plans follow it.
       </CardSource>
     </>
   );
 }
 
-export default function NicheScanCard({ compact = false, initial }: {
+export default function NicheScanCard({ compact = false, statusOnly = false, initial }: {
   compact?: boolean;
+  /** Content Studio: only the research while it runs, and the paused refresh with Refresh now. The playbook's
+   *  text stays out; the Studio shows the niche's Reels as pictures instead (components/studio/NicheReels.tsx). */
+  statusOnly?: boolean;
   /** Fixture lab only (app/dev/background-lab): show this view instead of reading it. */
   initial?: ScanView;
 }) {
@@ -128,6 +132,8 @@ export default function NicheScanCard({ compact = false, initial }: {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) setError((j as { error?: string }).error ?? "SOCIA couldn't start the research. Try again in a few minutes.");
       else setView(j as ScanView);
+    } catch {
+      setError("SOCIA couldn't reach the server. Check your connection and try again.");
     } finally {
       setStarting(false);
     }
@@ -154,6 +160,18 @@ export default function NicheScanCard({ compact = false, initial }: {
           ))}
         </ol>
       </Card>
+    );
+  }
+
+  if (statusOnly) {
+    const paused = view.playbook && !nothingRead(view.playbook) ? pausedLineFor(view) : null;
+    if (!paused) return null;
+    return (
+      <div className="s-niche-paused sd-niche-status">
+        <p className="s-niche-note"><b>Niche research.</b> {paused}</p>
+        <Button size="sm" variant="secondary" onClick={start} disabled={starting}>{starting ? "Starting" : "Research my niche now"}</Button>
+        {error && <p className="s-niche-note" role="alert">{error}</p>}
+      </div>
     );
   }
 

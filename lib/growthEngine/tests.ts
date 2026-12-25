@@ -7,15 +7,16 @@ import { GOAL_PLATFORM_NAME } from "../growth";
 import type { Opportunity } from "../intel/opportunities";
 import { fmtMultiplier } from "../multiplier";
 import { DIMENSION_LABEL, type StrategyExperiment } from "../strategy";
+import { RECHECK_AFTER_DAYS, endedOn, lessonAction, lessonReading, sinceLine, type Lesson } from "./lessons";
 
 /** Settled test posts before a supported result is called confirmed rather than promising. */
 export const CONFIRM_TESTS = 6;
 const DAY = 86_400_000;
 
-export type Standing = "collecting" | "behind" | "promising" | "confirmed" | "fading" | "inconclusive" | "unsuccessful" | "unfinished";
+export type Standing = "collecting" | "behind" | "promising" | "confirmed" | "fading" | "inconclusive" | "unsuccessful" | "unfinished" | "recheck";
 export const STANDING_LABEL: Record<Standing, string> = {
   collecting: "Collecting results", behind: "Below your usual so far", promising: "Promising, still early", confirmed: "Confirmed so far",
-  fading: "Worked before, not lately", inconclusive: "No clear answer", unsuccessful: "Didn't work", unfinished: "Ended early",
+  fading: "Worked before, not lately", inconclusive: "No clear answer", unsuccessful: "Didn't work", unfinished: "Ended early", recheck: "Worth testing again",
 };
 
 const ageDays = (t: ExperimentTest, now: Date) => (t.publishedAt ? (now.getTime() - Date.parse(t.publishedAt)) / DAY : 0);
@@ -37,12 +38,13 @@ export type TestView = {
   id: string; title: string; about: string | null; how: string; measure: string; standing: Standing;
   planned: number; posted: number; measured: number; needed: number;
   /** What the posts show, and what to do about it. */
-  reading: string; next: string; posts: TestPost[];
+  reading: string; /** "" when SOCIA can't say. */ next: string; posts: TestPost[];
+  /** The day a finished test ended, "Dec 21, 2026", once SOCIA keeps what it taught. */ ended?: string;
   /** The versions side by side, where it has them. */
   versions?: { label: string; does: string; measured: number; typical: string | null; ahead: boolean }[]; same?: string;
 };
 export type NextTest = { title: string; seen: string; you: string; how: string };
-export type TestsView = { active: TestView[]; results: TestView[]; next: NextTest | null };
+export type TestsView = { active: TestView[]; results: TestView[]; next: NextTest | null; /** What finished tests taught couldn't be read, so some may be missing. */ unread?: boolean };
 
 const posts = (n: number) => `${n} test ${n === 1 ? "post" : "posts"}`;
 
@@ -89,6 +91,8 @@ function nextOf(r: ExperimentRow["result"], standing: Standing, running: boolean
     case "inconclusive": return running ? "Post two more before deciding." : "It ended without an answer. If you run it again, change one thing.";
     case "unsuccessful": return running ? "Stop this test, or change one thing about it and run it again." : "Leave it out, unless you change one thing about it.";
     case "unfinished": return r.measured < MIN_TESTS ? "It ended before there were enough results to say." : "It ended below your usual, before the posts had two weeks to collect numbers.";
+    // Only a kept lesson stands here, and lessonView gives its next step.
+    case "recheck": return "";
   }
 }
 
@@ -117,6 +121,32 @@ function viewOf(row: ExperimentRow, e: StrategyExperiment | undefined, now: Date
   };
 }
 
+/** Where a finished test stands by what SOCIA kept of it (lib/growthEngine/lessons.ts), its regular posts since included. */
+function lessonStanding(l: Lesson): Standing {
+  if (l.recheck) return l.recheck === "faded" ? "fading" : "recheck";
+  switch (l.verdict) {
+    case "supported": return l.measured >= CONFIRM_TESTS ? "confirmed" : "promising";
+    case "ahead": return (l.each ?? 0) >= CONFIRM_PER_VERSION ? "confirmed" : "promising";
+    case "not_supported": return "unsuccessful";
+    default: return "inconclusive";
+  }
+}
+
+/**
+ * A finished test, by its lesson, so this page never advises what the regular posts since have answered. Its test posts
+ * and numbers stay while the plans they came from can still be read (`row`); after that only what was kept is left.
+ */
+function lessonView(l: Lesson, live?: { view: TestView; row: ExperimentRow }): TestView {
+  const whole = live && live.row.result.verdict === l.verdict && (l.verdict !== "ahead" || live.row.result.versions?.ahead === l.ahead) && live.view.measured >= l.measured ? live.view : null;
+  const old = l.recheck === "old" ? ` It ended over ${RECHECK_AFTER_DAYS} days ago, and audiences change.` : "";
+  const base: TestView = whole ?? { id: l.id, title: live?.view.title ?? l.hypothesis, about: live?.view.about ?? null, how: live?.view.how ?? "", measure: live?.view.measure ?? "", standing: "inconclusive", planned: 0, posted: 0, measured: l.measured, needed: MIN_TESTS, reading: "", next: "", posts: [] };
+  return {
+    ...base, ended: endedOn(l.at), next: lessonAction(l),
+    standing: whole && !l.recheck ? whole.standing : lessonStanding(l),
+    reading: (whole ? whole.reading + (l.since ? sinceLine(l.since) : "") : lessonReading(l)) + old,
+  };
+}
+
 const words = (s: string) => new Set(s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 3 && !["hook", "cover", "more", "post"].includes(w)));
 /** Whether an experiment, running or finished, already asks this question. */
 export function alreadyTested(o: Pick<Opportunity, "title">, tested: string[]): boolean {
@@ -124,8 +154,15 @@ export function alreadyTested(o: Pick<Opportunity, "title">, tested: string[]): 
   return want.size > 0 && tested.some((t) => { const have = words(t); return [...want].every((w) => have.has(w)); });
 }
 
-export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment[], opportunities: Opportunity[], now: Date, /** Questions tested before that the strategy no longer holds. */ past: string[] = []): TestsView {
-  const views = rows.map((r) => viewOf(r, experiments.find((e) => e.id === r.id), now));
+export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment[], opportunities: Opportunity[], now: Date, /** Questions tested before that the strategy no longer holds. */ past: string[] = [], /** Every lesson kept, newest first, or null when they couldn't be read. */ lessons: Lesson[] | null = []): TestsView {
+  const views = rows.map((row) => {
+    const view = viewOf(row, experiments.find((e) => e.id === row.id), now), l = lessons?.find((x) => x.id === row.id);
+    if (l) return lessonView(l, { view, row });
+    // A finished test may have stopped holding since: with the lessons unread, SOCIA gives no advice on it.
+    return !lessons && row.status !== "running" ? { ...view, next: "" } : view;
+  });
+  const kept = (lessons ?? []).filter((l) => !rows.some((r) => r.id === l.id)).map((l) => lessonView(l));
+  const order = (v: TestView) => (lessons ?? []).findIndex((l) => l.id === v.id);
   const open = (v: TestView) => v.standing === "collecting" || v.standing === "behind";
   const tested = [...experiments.flatMap((e) => [e.hypothesis, e.test, ...(e.versions ?? []).map((v) => `${v.label} ${v.does}`)]), ...past];
   // Posting more often is a plan, not something one post can test against another.
@@ -133,7 +170,10 @@ export function testsView(rows: ExperimentRow[], experiments: StrategyExperiment
   return {
     active: views.filter(open),
     // A test that ended without a single post has nothing to tell.
-    results: views.filter((v) => !open(v) && !(v.standing === "unfinished" && !v.planned)),
-    next: o ? { title: o.title, seen: o.observed, you: o.you, how: o.how } : null,
+    // What is still being tested first, then the finished ones, newest first.
+    results: [...views.filter((v) => !open(v) && !(v.standing === "unfinished" && !v.planned)), ...kept].sort((a, b) => order(a) - order(b)),
+    ...(lessons ? {} : { unread: true }),
+    // With the lessons unread, a question a finished test answered could be suggested again.
+    next: o && lessons ? { title: o.title, seen: o.observed, you: o.you, how: o.how } : null,
   };
 }

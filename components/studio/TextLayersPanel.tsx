@@ -9,7 +9,7 @@
 // (Text & captions) and by Rate → Improve.
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Minus, Plus, Trash2, ArrowUp, ArrowDown, Type, X } from "lucide-react";
-import { PresetThumb } from "./TextOverlay";
+import { PresetThumb, type OverlayLook } from "./TextOverlay";
 import { fmtClock, type EdlText } from "@/lib/studioClips/types";
 import { DESIGNED_MAX, MAX_TEXT_LAYERS, TEXT_PRESETS, designedLine, TEXT_PRESET_IDS, TEXT_SLOTS, charCount, clampChars, clampWords, defaultTiming, presetInStyle, presetOf, type TextPresetId, type TextSlot } from "@/lib/textPresets";
 import type { FontId } from "@/lib/studioClips/style";
@@ -55,7 +55,7 @@ export type TextLayersPanelProps = {
   style?: { font: FontId; textBox: string; accent?: string } | null;
 };
 
-function PresetPicker({ onPick, onClose, current }: { onPick: (id: TextPresetId) => void; onClose: () => void; current?: TextPresetId | null }) {
+function PresetPicker({ onPick, onClose, current, look }: { onPick: (id: TextPresetId) => void; onClose: () => void; current?: TextPresetId | null; /** the cut's own look: the thumbnails are drawn with it */ look?: OverlayLook }) {
   return (
     <div className="txp-picker ov-card" role="group" aria-label="Text style">
       <div className="txp-picker-head"><b>Pick a style</b><button type="button" className="ov-x" aria-label="Close" onClick={onClose}><X size={14} /></button></div>
@@ -64,7 +64,7 @@ function PresetPicker({ onPick, onClose, current }: { onPick: (id: TextPresetId)
           const p = TEXT_PRESETS[id];
           return (
             <button key={id} type="button" className={`txp-choice${current === id ? " on" : ""}`} aria-pressed={current === id} onClick={() => onPick(id)}>
-              <PresetThumb presetId={id} />
+              <PresetThumb presetId={id} look={look} />
               <span className="txp-choice-text"><b>{p.label}</b><small>{p.hint}</small></span>
             </button>
           );
@@ -157,11 +157,11 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
               {isOpen && (
                 <div className="txp-edit">
                   {picking === l.id ? (
-                    <PresetPicker current={preset.id} onPick={(p) => changePreset(l.id, p)} onClose={() => setPicking(null)} />
+                    <PresetPicker current={preset.id} look={style ?? undefined} onPick={(p) => changePreset(l.id, p)} onClose={() => setPicking(null)} />
                   ) : (
                     <div className="txp-edit-row">
                       <button type="button" className="txp-style-btn" disabled={locked} onClick={() => setPicking(l.id)} aria-label={`Style: ${preset.label}. Change`}>
-                        <PresetThumb presetId={preset.id} text={l.text} />
+                        <PresetThumb presetId={preset.id} text={l.designed && preset.id === "hook_pair" ? designedLine(l.text) ?? l.text : l.text} look={style ?? undefined} />
                         <span><b>{preset.label}</b><small>Change style</small></span>
                       </button>
                       <div className="txp-slots" role="radiogroup" aria-label="Where in the frame">
@@ -212,7 +212,7 @@ export default function TextLayersPanel({ layers, onChange, durationSec, frame, 
         })}
       </ul>
       {picking === "new" ? (
-        <PresetPicker onPick={add} onClose={() => setPicking(null)} />
+        <PresetPicker look={style ?? undefined} onPick={add} onClose={() => setPicking(null)} />
       ) : (
         <div className="st-row-actions">
           <button type="button" className="ov-btn primary small" disabled={locked || full} onClick={() => setPicking("new")}><Plus size={12} /> Add text</button>

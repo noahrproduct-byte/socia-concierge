@@ -7,7 +7,7 @@
 //
 // Written only when LIBRARY_WRITE is "1" (off until the table exists). Nothing reads it yet. Server only.
 import { createServiceClient } from "@/lib/supabase/service";
-import { igShortCode } from "@/lib/videoObservations/keys";
+import { igShortCode, videoKeyOf } from "@/lib/videoObservations/keys";
 import { BAIT_KINDS, baitKind } from "@/lib/trendSignals";
 import type { IgCompetitorPost } from "@/lib/igCompetitorData";
 
@@ -40,7 +40,11 @@ export type PublicReelRow = {
   flags: string[];
 };
 
-/** A creator's usual needs at least this many measured posts; under it there is no multiplier (lib/trendSignals.ts keeps the same floor). */
+/**
+ * A creator's usual needs at least this many measured videos; under it there is no multiplier. This is stricter than
+ * lib/trendSignals.ts rankTrendingReels, which takes three posts of any kind, so the same Reel can carry a different
+ * "times its usual" here than on Discover or in a plan. Not yet made one rule (research evaluation plan, E3 notes).
+ */
 export const MIN_BASELINE = 5;
 
 const median = (xs: number[]): number | null => {
@@ -129,4 +133,45 @@ export async function recordPublicReels(account: { handle: string; id?: string |
     console.warn("[public-reels] not kept:", (e as Error)?.message ?? e);
     return 0;
   }
+}
+
+/**
+ * What a failed frame read says about the Reel itself, for the shared record: an expired link, or a video that is
+ * gone. A timeout, a file SOCIA couldn't decode or a missing tool says nothing about the Reel, so nothing is kept
+ * for those; "no file" is already kept when the account is read. Pure.
+ */
+export function availabilityFromFailure(failure: string | null | undefined): Availability | null {
+  if (failure === "link_expired") return "link_expired";
+  if (failure === "not_found") return "gone";
+  return null;
+}
+
+/**
+ * Notes on the shared record that a Reel's file could not be fetched, and why. Only `availability` changes, only on
+ * rows that exist, and the next read of the account sets it again from the fresh link. Best effort, off unless
+ * LIBRARY_WRITE is "1". Returns how many Reels were marked.
+ */
+export async function recordFetchFailures(reels: { url: string; frameFailure?: string | null }[]): Promise<number> {
+  if (!libraryWriteOn() || Date.now() < offUntil) return 0;
+  const by = new Map<Availability, string[]>();
+  for (const r of reels) {
+    const a = availabilityFromFailure(r.frameFailure);
+    const key = a ? videoKeyOf(r.url) : null;
+    if (a && key) by.set(a, [...(by.get(a) ?? []), key]);
+  }
+  if (!by.size) return 0;
+  const svc = createServiceClient();
+  if (!svc) return 0;
+  let marked = 0;
+  try {
+    for (const [availability, keys] of by) {
+      const { error } = await svc.from("public_reels").update({ availability }).in("video_key", [...new Set(keys)]);
+      if (error) throw error;
+      marked += new Set(keys).size;
+    }
+  } catch (e) {
+    offUntil = Date.now() + BACKOFF_MS;
+    console.warn("[public-reels] fetch failures not kept:", (e as Error)?.message ?? e);
+  }
+  return marked;
 }

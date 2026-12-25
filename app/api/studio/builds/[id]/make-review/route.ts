@@ -12,6 +12,7 @@ import { storedAskedOf } from "@/lib/studioClips/briefParts";
 import { cutRefusal, jpegData, soundIn } from "@/lib/studioClips/reviewInput";
 import { QC_VERSION } from "@/lib/studioClips/autoQc";
 import { blocking, coversPlan, FILE_FRAMES, LOOK_FRAMES, lookPlan, MAX_FRAMES_CHARS, type MakeIssue } from "@/lib/studioClips/makeReview";
+import { clearLines } from "@/lib/studioClips/lineClear";
 import { applyOwnFixes } from "@/lib/studioClips/makeReviewFix";
 import { lookAsk } from "@/lib/studioClips/makeReviewAsk";
 import { craftOn } from "@/lib/editingCraft/flag";
@@ -88,8 +89,10 @@ export const POST = withSteps("auto_check", async (req: Request, { params }: { p
       const playlist = await playlistForEdit(ctx.client, ctx.ownerId, wsId).catch(() => undefined);
       const done = applyOwnFixes(edl, look.ops, clips, { playlist });
       applied = done.done.slice(0, 16);
-      // A corrected cut goes through the same step that kept the first one off the person's face (placeShots.ts), when its clips were measured.
-      if (applied.length && done.edl.segments.length) fixed = cutAfter("SOCIA's corrections to its own video", offFaceMeasured(done.edl, data.sources)?.edl ?? done.edl, { applied, skipped: done.skipped });
+      // A corrected cut goes through the same step that kept the first one off the person's face (placeShots.ts), when its
+      // clips were measured; when they were not, its lines are still cleared of each other and of the graphics
+      // (lineClear.ts), so a line the correction added is not left under another where it would never show.
+      if (applied.length && done.edl.segments.length) fixed = cutAfter("SOCIA's corrections to its own video", offFaceMeasured(done.edl, data.sources)?.edl ?? clearLines(done.edl, Object.fromEntries(clips.map((c) => [c.id, c.words]))).edl, { applied, skipped: done.skipped });
       else applied = [];
     }
     // The editor's own automatic check is the same question asked again: the finished file was looked at, so it isn't run.

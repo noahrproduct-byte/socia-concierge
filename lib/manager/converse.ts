@@ -118,6 +118,7 @@ export function managerFacts(data: ManagerData, state: BrandState, account: stri
     "# The strategy",
     data.strategy.saved ? strategyLines(state.detail.strategy) : "No strategy has been written yet. SOCIA can write one from the account (Strategy page).",
     ...(data.strategy.working.length ? ["What is working (measured on their own posts):", ...data.strategy.working.map((x) => `- ${x}`)] : data.strategy.workingGap ? [`What is working: ${data.strategy.workingGap}`] : []),
+    ...(data.nicheResearch ? ["# What other accounts in the niche are doing (SOCIA's research on public Reels: other accounts' results, never this brand's own, and not a forecast for it)", data.nicheResearch] : []),
     "# The week",
     w.planId
       ? [`Latest plan: week of ${w.monday} (${w.when === "now" ? "this week" : w.when === "next" ? "next week" : w.when === "past" ? "a past week" : "a later week"})${w.building ? `, still being made: ${w.building.approved} of ${w.building.total} days done` : ""}.`,

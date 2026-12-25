@@ -368,5 +368,41 @@ which is a note and is never drawn, edl.ts:684). The screen never says which lin
       are not kept anywhere I can read without a paid call), and whether its "no ending card" change removed a
       script line. `cta` is still a note that is never drawn; with the fill step a script line placed there is
       put on as text.
-- [ ] Review (sentinel, qa).
+- [x] Review round 1 (sentinel, qa), 2026-12-23 at 881b2123: FAILED. It worked on the Salvo's cut, but: added lines
+      could sit on top of other text (a line the person timed, a reworded or merged line, any other layer); a line
+      over 80 characters was added twice; a line used in two beats was matched once; lines could show under a second;
+      the person's typed words were not read.
 - [ ] One more real remake (3 credits, needs Noah's word), and the voiceover's audio on a copy with the voice key.
+
+### The script's last lines, rewrite (2026-12-24, Noah: "resume the missing-lines fix")
+
+Why now: the first live make with the merged build (2026-12-24, sociaos.com, Salvo's) had 8 of 9 lines; "Call today
+to place your holiday order" was missing, with 1.8 s free between the last beat's two lines.
+
+Branch `script-last-lines` with main merged in (text presets, one line at a time). `lib/studioClips/scriptLinesFill.ts`
+is rewritten; the step runs in the make screen's check before the lines are parted and the cut repaired.
+
+- [x] Never on top of anything: a missing line goes only in time no other text (any place on the frame) and no
+      graphic is on, inside its beat and between the beat's lines before and after it. Times in whole hundredths.
+- [x] Room is made the gentle way first: free time for the line's reading time; else the beat's own lines of SOCIA's
+      share the beat with it (each at least three quarters of its reading time); else the widest free second or more;
+      else the line is named. A line the person timed is never moved or reworded.
+- [x] A line stored shortened (too long for the screen) is the same line next time: not added twice. The result says
+      it was shortened.
+- [x] A line the script uses in two beats is looked for once per use; the one layer goes to the beat it is in.
+- [x] No line for under a second (`LINE_MIN_SEC`), none past the ending card, at most 12 text layers.
+- [x] The person's typed words: the request check reads them, and a line it judged done is left alone
+      (`linesCheckDone`), except a line that sits only in the closing-ask note, which is never drawn. With the check
+      off, every missing line is put on, as the script's own guidance asks. The notes and the result screen say
+      "your script" only when the script is the person's own text.
+- [x] A line SOCIA reworded (most of its words shared, during the beat) gets the script's words back in its own
+      time, instead of a second line beside it. Two lines merged into one layer count as on.
+- [x] What is said is read from the final cut (after parting and repair): put on, reworded, shortened, not on screen.
+- [x] Tests: `scriptLinesFill.test.ts`, 24 tests: the real remake's cut (7 to 9), the live make's cut (8 to 9), each
+      finding above, the route's step (`scriptLinesPut`) and its place in the route, and 3,000 generated cuts (no added
+      line shares a moment with text or a graphic, none under a second, nothing of the person's moves, a second run
+      adds nothing).
+- [ ] Review round 2 (sentinel, qa). A second fail means Blocked for Noah.
+- [ ] Named limits, left as they are: a line the request check wrongly judged done stays missing and is not named;
+      a reworded line that shares under 60% of its words gets the script's line beside it, not in its place; the beat
+      times are the script's scaled to the cut's length, so a beat SOCIA cut much shorter gives its line less room.

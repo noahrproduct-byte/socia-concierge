@@ -88,7 +88,7 @@ export type TodayContent = {
   plans: { id: string; weeklyPlan: PlanItem[] }[];
 };
 
-type CalRow = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "created_at" | "scheduled_at" | "media_path" | "media_url"> & {
+type CalRow = Pick<ScheduledPost, "id" | "plan_id" | "plan_day" | "status" | "created_at" | "scheduled_at" | "media_path" | "media_url" | "published_media_id"> & {
   plan_item_id?: string | null;
   review_status?: "waiting" | "approved" | "rejected" | null;
   ready_at?: string | null;
@@ -132,6 +132,7 @@ function toPost(r: CalRow, dests: DestinationLite[], approval: StatusPost["appro
     review: r.review_status ?? null,
     approval,
     readyAt: r.ready_at ?? null,
+    mediaId: r.published_media_id ?? null,
   };
 }
 
@@ -156,7 +157,7 @@ async function safe<T>(q: PromiseLike<{ data: T | null; error: any }>, fallback:
   }
 }
 
-const POST_COLS = "id, plan_id, plan_day, status, created_at, scheduled_at, media_path, media_url";
+const POST_COLS = "id, plan_id, plan_day, status, created_at, scheduled_at, media_path, media_url, published_media_id";
 // Columns added by later migrations (claude-week.sql, team-work.sql): read when they exist, so a database that hasn't
 // run them still gets every post rather than none.
 const POST_COLS_LATER = `${POST_COLS}, plan_item_id, review_status, ready_at`;
@@ -255,7 +256,7 @@ export async function todayContent(ctx: Ctx, now: Date = new Date()): Promise<To
   const items = dated.map(({ date, plan, index, item }, k): ContentItem => {
     const { facts, cal, saved } = read[k];
     const project = projectOf(item);
-    const r = contentStatus(item, facts);
+    const r = contentStatus(item, facts, now);
     const shown = r.post === facts.calendar ? cal : saved;
     return {
       planId: plan.id,

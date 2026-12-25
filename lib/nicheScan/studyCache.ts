@@ -7,6 +7,7 @@
 import { videoKeyOf } from "@/lib/videoObservations/keys";
 import type { WatchedReel } from "./playbook";
 import type { ScanReel } from "./plan";
+import { findingsOf, sourcesFor, type StudyFindings } from "../library/evidence";
 
 /** A study younger than this is reused. */
 export const STUDY_REUSE_MS = 60 * 86_400_000;
@@ -15,8 +16,9 @@ const PREFIX = "reelstudy:v2:";
 const LEGACY_PREFIX = "reelstudy:v1:";
 
 /** The fields a study adds to a ScanReel: what the video shows. */
-export type StudyFields = Pick<WatchedReel, "format" | "onScreenText" | "textSeen" | "hook" | "cta" | "textStyle" | "framing" | "read" | "editing">;
-export type StoredStudy = StudyFields & { at: string };
+export type StudyFields = Pick<WatchedReel, "format" | "onScreenText" | "textSeen" | "hook" | "cta" | "textStyle" | "framing" | "read" | "editing" | "evidence">;
+/** `findings`: where each finding came from and how confident it is, worked out when the study was kept; absent on older rows. */
+export type StoredStudy = StudyFields & { at: string; findings?: StudyFindings };
 
 /** The address as the v1 cache kept it: lower case, no query or trailing slash. */
 const legacyAddress = (url: string | null | undefined) => (url ?? "").trim().toLowerCase().replace(/[?#].*$/, "").replace(/\/+$/, "");
@@ -50,6 +52,8 @@ const storedFor = (r: Pick<ScanReel, "url" | "platform">, stored: Map<string, St
 export const fieldsOf = (w: WatchedReel): StudyFields => ({
   format: w.format, onScreenText: w.onScreenText, textSeen: w.textSeen, hook: w.hook, cta: w.cta,
   textStyle: w.textStyle, framing: w.framing, read: w.read, editing: w.editing ?? null,
+  // A study kept before sources were recorded gets them worked out from what it did keep.
+  evidence: sourcesFor(w),
 });
 
 /** Whether a stored study may stand in for a new one. Pure. */
@@ -66,8 +70,8 @@ export function splitBatch(batch: ScanReel[], stored: Map<string, StoredStudy>, 
   for (const r of batch) {
     const s = storedFor(r, stored);
     if (reusable(s, now)) {
-      const { at: _at, ...fields } = s;
-      reused.push({ ...r, ...fields });
+      const { at: _at, findings: _findings, ...fields } = s;
+      reused.push({ ...r, ...fields, evidence: sourcesFor({ ...r, ...fields }) });
     } else toStudy.push(r);
   }
   return { reused, toStudy };
@@ -92,7 +96,7 @@ export async function readStudies(svc: Svc, batch: ScanReel[]): Promise<Map<stri
 export async function saveStudies(svc: Svc, watched: WatchedReel[], now: Date): Promise<void> {
   const rows = watched.filter((w) => w.read !== "caption").map((w) => {
     const k = studyKey(w);
-    return k ? { niche: k, data: { ...fieldsOf(w), at: now.toISOString() }, updated_at: now.toISOString() } : null;
+    return k ? { niche: k, data: { ...fieldsOf(w), findings: findingsOf(w), at: now.toISOString() }, updated_at: now.toISOString() } : null;
   }).filter(Boolean);
   if (!rows.length) return;
   try {

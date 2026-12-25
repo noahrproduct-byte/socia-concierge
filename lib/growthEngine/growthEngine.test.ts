@@ -6,6 +6,7 @@ import { routeOf } from "../manager/route";
 import { wantsNumbers } from "../manager/converse";
 import { growthLines } from "./lines";
 import { atOneWeek, clearlyHigher, cutShort, followerChange, growthState, postNumbers, type PostNumbers, type ReelReading } from "./state";
+import { lessonsFrom, type LessonRow } from "./lessons";
 import { alreadyTested, standingOf, testsView } from "./tests";
 
 const NOW = new Date("2026-12-18T12:00:00.000Z");
@@ -263,5 +264,63 @@ describe("in the conversation", () => {
       expect(routeOf(q), q).toEqual({ to: "manager" });
       expect(wantsNumbers(q), q).toBe(true);
     }
+  });
+});
+
+describe("what finished tests taught, in the Manager", () => {
+  const row = (id: string, o: Partial<NonNullable<LessonRow["result"]>> = {}, ended = 20): LessonRow => ({ id, experiment_id: id, hypothesis: "Faces first get more saves", status: "done", versions: null, result: { verdict: "supported", measured: 4, ahead: null, posts: null, ...o }, closed_at: ago(ended), updated_at: ago(ended) });
+  const since = (verdict: "supported" | "not_supported", ended = 20) => ({ verdict, measured: 4, endedAt: ago(ended), lastAt: ago(5), at: ago(1) });
+  const lessons = (...rows: LessonRow[]) => lessonsFrom(rows, new Set(), NOW, 50);
+  const live = (xs: number[], status = "done") => [{ id: "eaaa", hypothesis: "Faces first get more saves.", status, result: evaluateExperiment(tests(xs), NOW) }];
+
+  it("keeps one the strategy no longer has, with its question said once and when it ended", () => {
+    const [t] = testsView([], [], [], NOW, [], lessons(row("egone"))).results;
+    expect(t).toMatchObject({ id: "egone", title: "Faces first get more saves", standing: "promising", ended: "Nov 28, 2026", posts: [], next: "Use it in some of your regular posts, and watch whether it keeps working." });
+    expect(t.reading).toBe("Supported by 4 test posts, a small sample. Other things changed in the same weeks, so it's a lead, not proof.");
+  });
+  it("shows one the strategy still lists once, with its posts, and never advises what the posts since answered", () => {
+    const xs = [1.5, 1.4, 1.6, 1.3];
+    expect(testsView(live(xs), [], [], NOW).results[0].next).toContain("Keep using it");
+    const { results } = testsView(live(xs), [], [], NOW, [], lessons(row("eaaa", { since: since("not_supported") })));
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ standing: "recheck", posts: { length: 4 } });
+    expect(results[0].reading).toBe("4 test posts measured on Instagram. The typical one got 1.5× your usual interactions, and 4 of 4 beat it. Since then, 4 regular posts built on it typically fell below your usual.");
+    expect(results[0].next).toMatch(/^Leave it out of the next plan/);
+  });
+  it("keeps the kept answer when the plans behind the live one have rolled off", () => {
+    const [t] = testsView(live([1.5]), [], [], NOW, [], lessons(row("eaaa", { measured: 7 }))).results;
+    expect(t).toMatchObject({ standing: "confirmed", measured: 7, posts: [] });
+    expect(t.reading).toMatch(/^Supported by 7 test posts\./);
+  });
+  it("calls a lead with enough posts of each version confirmed after the strategy dropped it too", () => {
+    const versions = [{ key: "a", label: "Question", does: "" }, { key: "b", label: "Claim", does: "" }] as LessonRow["versions"];
+    const of = (n: number) => testsView([], [], [], NOW, [], lessons({ ...row("egone", { verdict: "ahead", ahead: "a", measured: 2 * n, posts: { a: n, b: n } }), versions })).results[0];
+    expect(of(6)).toMatchObject({ standing: "confirmed" });
+    expect(of(6).reading).toContain("(6 posts of each)");
+    expect(of(4)).toMatchObject({ standing: "promising" });
+  });
+  it("lists the finished ones newest first, wherever they come from", () => {
+    const v = testsView(live([1.5, 1.4, 1.6, 1.3]), [], [], NOW, [], lessons(row("eaaa", {}, 60), row("enew", {}, 5), row("eold", {}, 70)));
+    expect(v.results.map((t) => t.id)).toEqual(["enew", "eaaa", "eold"]);
+  });
+  it("marks an old one, and says why", () => {
+    const [t] = testsView([], [], [], NOW, [], lessons(row("egone", {}, 120))).results;
+    expect(t).toMatchObject({ standing: "recheck" });
+    expect(t.reading).toContain("It ended over 90 days ago, and audiences change.");
+  });
+  it("gives no advice on a finished one while the lessons can't be read, and says so; a running one is as before", () => {
+    const xs = [1.5, 1.4, 1.6, 1.3], v = testsView(live(xs), [], [], NOW, [], null);
+    expect(v).toMatchObject({ unread: true, results: [{ next: "" }] });
+    expect(testsView(live(xs, "running"), [], [], NOW, [], null).results[0].next).toContain("Keep using it");
+    const said = growthLines({ ...state([]), ...v });
+    expect(said).toContain("couldn't be read just now, so some may be missing");
+    expect(said).not.toContain("Next: \n");
+    expect(growthLines({ ...state([]), ...testsView([], [], [], NOW, [], null) })).not.toContain("No experiment has a result yet.");
+  });
+  it("tells the conversation the newest eight and how many more there are", () => {
+    const said = growthLines({ ...state([]), ...testsView([], [], [], NOW, [], lessons(...Array.from({ length: 10 }, (_, i) => row(`eold${i}`, {}, 20 + i)))) });
+    expect(said.match(/Ended /g)).toHaveLength(8);
+    expect(said).toContain("2 older finished ones are in the Experiments view.");
+    expect(said).not.toContain("0 of 0");
   });
 });

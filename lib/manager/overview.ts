@@ -90,6 +90,11 @@ export type ManagerData = {
   since: SinceView;
   /** Whether the account is growing and what is being tested (lib/growthEngine). Null when it couldn't be read. */
   growth: (GrowthState & TestsView) | null;
+  /**
+   * What SOCIA's niche research found in other accounts' public Reels, as the text every writer reads
+   * (lib/nicheScan/run.ts playbookText). This brand's own playbook only. Absent or empty when there is none, or with LIBRARY_READ off.
+   */
+  nicheResearch?: string | null;
 };
 
 /** What SOCIA knows, as the editable fields, each with its saved value or the words for an empty one. */

@@ -4,6 +4,7 @@
 // model reasons over these facts; it is told to cite nothing else.
 
 import { libraryReadOn } from "./library/flags";
+import { studiesBlock, studiesFor } from "./library/read";
 import { brandResultsBlock } from "./library/brandResultsFromPlans";
 import { patternDecisionsBlock } from "./library/brandDecisions";
 import { videoKeyOf } from "@/lib/videoObservations/keys";
@@ -19,10 +20,10 @@ import { activeFindings } from "./intel/insightStore";
 import { FORMATS_PRODUCER, formatsEvidence } from "./nicheFormats";
 import { reasonLabel } from "./planItems";
 import { experimentResults } from "./experimentsLoad";
-import { EXPERIMENTS_PRODUCER, experimentsEvidence } from "./experiments";
+import { EXPERIMENTS_PRODUCER } from "./experiments";
 import { OWN_FINDINGS_MAX, ownFindingsEvidence, pickPlanFindings, type FindingRef } from "./intel/findingUse";
 import { loadLessons } from "./growthEngine/store";
-import { lessonsEvidence } from "./growthEngine/lessons";
+import { experimentsForPlan } from "./growthEngine/lessons";
 import type { GrowthStrategy } from "./strategy";
 import type { Deliverable } from "./schema";
 import { intelFor } from "./intel/profileLoad";
@@ -63,6 +64,8 @@ export type Evidence = {
   experimentsBlock: string;
   /** What finished experiments taught (growth engine stage 6); absent where it wasn't read. */
   lessonsBlock?: string;
+  /** The experiments whose result is in the two blocks above: a post may cite one, and build on it when it is a `lead`. */
+  experimentResults?: { id: string; ended: boolean; lead: boolean }[];
   /** Growth opportunities: what comparable accounts do that works and this one hasn't tried (lib/intel/opportunities.ts). */
   opportunitiesBlock?: string;
   /** Hook structures, topics and opening lines leading in the niche's recent Reels (lib/trendSignals.ts). */
@@ -557,6 +560,11 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
   // A competitor's Reel goes into one plan only: Reels an earlier plan already built a post on are left out.
   const proven = withoutSkipped(unusedReels(niche?.proven ?? [], usedRefs), skip, (r) => [r.accountHandle, r.accountName]).slice(0, 8);
   const trendsBlock_ = trendsEvidence(trends);
+  // With LIBRARY_READ on, the Reels a niche scan already studied say what was found inside them and what that rests
+  // on (lib/library/read.ts): a read of the study cache, never a new study. Off, or none studied: as before.
+  const provenStudies = libraryReadOn() && proven.length
+    ? studiesBlock(proven, await studiesFor(createServiceClient(), proven.map((r) => ({ url: r.url, platform: r.platform, caption: r.title })), opts.now ?? new Date()).catch(() => new Map()))
+    : "";
   const igSnaps = await loadIgSnaps(supabase, userId, [...tracked, ...accounts].filter((x) => x.platform === "instagram" && x.handle).map((x) => x.handle!));
   const competitorsBlock_ = competitorsBlock(accounts, tracked, winning, igSnaps);
   // With LIBRARY_READ on, the outcomes also say what the account's own posts show per pattern
@@ -575,6 +583,11 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     return s && s !== "mixed" ? s : null;
   };
 
+  const [experiments, lessons] = await Promise.all([
+    experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => []),
+    lessonsWs === undefined ? [] : loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date(), undefined, 50),
+  ]);
+
   return {
     postsBlock,
     competitorsBlock: competitorsBlock_,
@@ -586,13 +599,12 @@ export async function loadEvidence(supabase: Supa, userId: string, snap: IgSnaps
     playbookBlock: playbook,
     // With LIBRARY_READ on, the person's calls are also given per pattern (lib/library/brandDecisions.ts). Off: as before.
     decisionsBlock: [decisionsBlock(recentPlans), libraryReadOn() ? patternDecisionsBlock(recentPlans, new Date()) : ""].filter(Boolean).join("\n\n"),
-    experimentsBlock: experimentsEvidence(await experimentResults(supabase, userId, workspaceId ?? null, opts.strategy).catch(() => [])),
-    // For the brand's own workspace (lessons are kept under it), never the competitor scope; a caller that names neither gets none.
-    lessonsBlock: lessonsWs === undefined ? "" : lessonsEvidence((await loadLessons(supabase, userId, lessonsWs, opts.strategy, opts.now ?? new Date())) ?? []),
+    // Lessons are read for the brand's own workspace (they are kept under it), never the competitor scope; a caller that names neither gets none.
+    ...experimentsForPlan(experiments, lessons),
     opportunitiesBlock: opportunitiesEvidence(opportunitiesFrom(intel, media, { location: opts.location ?? undefined, growth: { routine: { post_days: opts.targetPerWeek ?? undefined } } } as BrandDetail, opts.now ?? new Date())),
     trendsBlock: trendsBlock_,
     // Each Reel says whether it's from one of the competitors on Discover or another account in the niche.
-    provenBlock: provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName)), (r) => { const s = styleOfReel(r); return s ? STYLE_LABEL[s] : null; }),
+    provenBlock: [provenEvidence(proven, (r) => trackedKeys.has(handleKey(r.accountHandle ?? r.accountName)), (r) => { const s = styleOfReel(r); return s ? STYLE_LABEL[s] : null; }), provenStudies].filter(Boolean).join("\n\n"),
     provenStyles: Object.fromEntries(proven.map((r) => [r.id, styleOfReel(r)])),
     proven,
     ownPosts: postsBlock ? ownPostRefs(media) : [],

@@ -42,7 +42,7 @@ export const TEXT_PRESET_IDS: TextPresetId[] = ["hook_pair", "step_label", "hook
 
 export type TextAnimation = "fade" | "pop";
 
-/** Colours for text on video: white on black, as CapCut's defaults are. Big Stat's number is the one accent. */
+/** Colours for text on video: white on black, as CapCut's defaults are. No look has an accent colour (Big Stat's number was yellow until 2026-12-23). */
 export const BRAND = { black: "#000000", white: "#ffffff", yellow: "#ffd400" } as const;
 
 export type TextFont = { family: FontId; weight: number; italic?: boolean };
@@ -95,7 +95,7 @@ export type TextPreset = {
    */
   /** the body keeps its own font (Hook Pair's italic serif); the video's font goes to the lead instead */
   fixedBody?: boolean;
-  lead?: { font: TextFont; size: { min: number; max: number }; color: string; gap: number; /** a single line is set as body, not as the lead (Hook Pair) */ needsBody?: boolean };
+  lead?: { font: TextFont; size: { min: number; max: number }; color: string; gap: number; /** a single line is set as body, not as the lead (Hook Pair) */ needsBody?: boolean; /** how many lines the lead may wrap to (one when absent: Big Stat's number) */ maxLines?: number; /** the biggest size a wrapped lead takes, px at the reference */ wrapMax?: number; /** a lead that fits one line only below this size wraps instead */ oneLineMin?: number; lineHeight?: number; /** the most lines the words under the lead take */ bodyMaxLines?: number };
 };
 
 // Noah, 2026-11-06: text must look like a creator typed it in CapCut, not like
@@ -103,7 +103,11 @@ export type TextPreset = {
 // and at most one solid label that hugs its words. No full-width bars, no
 // coloured buttons, no accent stripes.
 const BOLD: TextFont = { family: "montserrat", weight: 800 };
-const OUTLINE = { kind: "outline", padding: { x: 0, y: 8 }, radius: 0, strokeRatio: 0.11, strokeColor: BRAND.black } as const;
+// The outline is 8% of the type size (it was 11%, which read as a sticker edge), half that on a thin face (the
+// italic serif's counters filled in), and never thicker than OUTLINE_MAX_PX on big type (lib/textRender.ts).
+const OUTLINE = { kind: "outline", padding: { x: 0, y: 8 }, radius: 0, strokeRatio: 0.08, strokeColor: BRAND.black } as const;
+/** The thickest an outline is drawn, px at the reference size: a 190 px number keeps a crisp edge, not a slab. */
+export const OUTLINE_MAX_PX = 9;
 // The clean look (2026-11-11 study, docs/studio/edit-references.md): the polished
 // Reels set white type with a soft shadow and no outline; the outline is the
 // lo-fi native look. Presets drawn with OUTLINE switch to this one when the
@@ -122,11 +126,16 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
   hook_pair: {
     // Noah's caption taste (2026-11-12): a bold line, then the key word set big in the italic serif.
     id: "hook_pair", label: "Hook Pair", hint: "A bold line over one or two big words in italic serif. First line is the bold one.", sample: "wait for the\ncheese pull",
-    font: SERIF_ITALIC, size: { min: 92, max: 200 }, lineHeight: 0.95, letterSpacing: -0.01,
-    maxLines: 3, maxChars: 34, color: BRAND.white,
+    // 2026-12-23 (Noah's text brief, after a 78-character hook fell back to the small plain caption): the bold lead
+    // wraps to as many as three lines, so a full-sentence hook keeps this look with its words as written; under a
+    // wrapped lead the key words stay on one line when they can (lib/textRender.ts).
+    // The key's floor is 72 px (it was 92) so a longer key can stay on one line under a wrapped lead; it is only
+    // reached when no bigger size fits.
+    font: SERIF_ITALIC, size: { min: 72, max: 200 }, lineHeight: 0.95, letterSpacing: -0.01,
+    maxLines: 5, maxChars: 34, color: BRAND.white,
     box: SHADOW,
     align: "center", widthPct: 0.94, slot: "top", time: { start: 0, end: 2.6 }, animation: "pop",
-    lead: { font: BOLD, size: { min: 56, max: 88 }, color: BRAND.white, gap: 6, needsBody: true },
+    lead: { font: BOLD, size: { min: 50, max: 88 }, color: BRAND.white, gap: 6, needsBody: true, maxLines: 3, wrapMax: 72, oneLineMin: 60, lineHeight: 1.08, bodyMaxLines: 2 },
     fixedBody: true,
   },
   // How the food Reels that work set their words (2026-11-11 food study,
@@ -143,8 +152,9 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
   },
   hook_title: {
     id: "hook_title", label: "Hook Title", hint: "Big and bold at the top. The first thing they read.", sample: "Wait for it",
+    // Three lines at the smallest size hold about 64 characters; 40 sent every full-sentence hook to the small Caption.
     font: BOLD, size: { min: 56, max: 84 }, lineHeight: 1.12, letterSpacing: -0.01,
-    maxLines: 3, maxChars: 40, color: BRAND.white,
+    maxLines: 3, maxChars: 64, color: BRAND.white,
     box: OUTLINE,
     align: "center", widthPct: 1, slot: "top", time: { start: 0, end: 3 }, animation: "pop",
   },
@@ -157,9 +167,11 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
     align: "center", widthPct: 1, slot: "top", time: { start: 0, end: 3 }, animation: "fade",
   },
   caption_bar: {
-    id: "caption_bar", label: "Caption", hint: "White words with a black outline, low in the frame.", sample: "Open every day from 7am",
-    font: BOLD, size: { min: 38, max: 54 }, lineHeight: 1.18, letterSpacing: 0,
-    maxLines: 2, maxChars: 80, color: BRAND.white,
+    id: "caption_bar", label: "Caption", hint: "White words low in the frame, in the video's text look.", sample: "Open every day from 7am",
+    // Three lines, so its 80 characters always fit the centred column (two lines at the smallest size held about 68,
+    // and a line that does not fit is not drawn at all).
+    font: BOLD, size: { min: 40, max: 56 }, lineHeight: 1.18, letterSpacing: 0,
+    maxLines: 3, maxChars: 80, color: BRAND.white,
     box: OUTLINE,
     align: "center", widthPct: 1, slot: "bottom", time: { start: 0, end: 5 }, animation: "fade",
   },
@@ -172,18 +184,21 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
   },
   lower_third: {
     id: "lower_third", label: "Tag", hint: "A small dark tag low in the frame. Names, places, prices.", sample: "Downtown, since 2019",
-    font: BOLD, size: { min: 28, max: 36 }, lineHeight: 1.2, letterSpacing: 0,
+    // 28 to 36 px was the smallest type in the set by a wide margin and hard to read on a phone.
+    font: BOLD, size: { min: 34, max: 44 }, lineHeight: 1.2, letterSpacing: 0,
     maxLines: 2, maxChars: 50, color: BRAND.white,
-    box: { kind: "fill", fill: BRAND.black, padding: { x: 24, y: 14 }, radius: 10 },
+    box: { kind: "fill", fill: BRAND.black, padding: { x: 26, y: 14 }, radius: 10 },
     align: "left", widthPct: 0.72, slot: "bottom", time: { start: 0, end: 4 }, animation: "fade",
   },
   big_stat: {
     id: "big_stat", label: "Big Stat", hint: "A huge number with a small line under it. First line is the number.", sample: "200+\nburgers every Friday",
-    font: BOLD, size: { min: 32, max: 42 }, lineHeight: 1.2, letterSpacing: 0,
+    // The number is white like every other line (Noah's text brief, 2026-12-23: white text, no accents); its size
+    // sets it apart. The line under it is bigger than it was (32 to 42 px read as fine print under the number).
+    font: BOLD, size: { min: 40, max: 52 }, lineHeight: 1.2, letterSpacing: 0,
     maxLines: 3, maxChars: 52, color: BRAND.white,
     box: OUTLINE,
     align: "center", widthPct: 0.9, slot: "middle", time: { start: 0, end: 3 }, animation: "pop",
-    lead: { font: { family: "anton", weight: 400 }, size: { min: 120, max: 190 }, color: BRAND.yellow, gap: 10 },
+    lead: { font: { family: "anton", weight: 400 }, size: { min: 120, max: 190 }, color: BRAND.white, gap: 10 },
   },
   // The owner's own chapter line (the Osh "We make it" / "You enjoy it" reel, 2026-11-16): a small, thin serif
   // in the middle of the frame, white with a soft shadow, that stays up through an act and changes with it.
@@ -197,9 +212,9 @@ export const TEXT_PRESETS: Record<TextPresetId, TextPreset> = {
     align: "center", widthPct: 0.8, slot: "middle", time: { start: 0, end: 12 }, animation: "fade",
   },
   subtitle: {
-    id: "subtitle", label: "Plain Subtitle", hint: "Smaller white words with a black outline at the bottom. Fits over anything.", sample: "we start the dough at 5am",
+    id: "subtitle", label: "Plain Subtitle", hint: "Smaller white words at the bottom, in the video's text look.", sample: "we start the dough at 5am",
     font: BOLD, size: { min: 34, max: 46 }, lineHeight: 1.22, letterSpacing: 0,
-    maxLines: 2, maxChars: 80, color: BRAND.white,
+    maxLines: 3, maxChars: 80, color: BRAND.white,
     box: OUTLINE,
     align: "center", widthPct: 1, slot: "bottom", time: { start: 0, end: 5 }, animation: "fade",
   },
@@ -278,9 +293,11 @@ export function asHookPair(text: string): string | null {
 
 /** The longest bold lead and italic serif key a designed line carries, in characters (an emoji is one). */
 export const PAIR_LEAD_MAX = 26;
+/** The longest lead of a line too long for a one-line lead: it wraps to as many as three lines (TEXT_PRESETS.hook_pair). */
+export const PAIR_LEAD_LONG_MAX = 58;
 export const PAIR_KEY_MAX = 30;
-/** The most characters a designed line may have: a full lead, a space, a full key. */
-export const DESIGNED_MAX = PAIR_LEAD_MAX + 1 + PAIR_KEY_MAX;
+/** The most characters a designed line may have: a full (wrapping) lead, a space, a full key. */
+export const DESIGNED_MAX = PAIR_LEAD_LONG_MAX + 1 + PAIR_KEY_MAX;
 /** The fewest letters and figures either part of a designed line may have. */
 export const PAIR_PART_MIN = 3;
 
@@ -292,20 +309,27 @@ export const PAIR_PART_MIN = 3;
  * where the line breaks is chosen: at the last sentence end, comma, "+" or "&" that leaves both parts in range,
  * else before the last word or two, with as much of the line in the bold lead as fits.
  * Null when the line is too long to set this way: it keeps the plain look (presetForLine).
+ * A line that has no break with a one-line lead (26 characters) is tried again with a lead that wraps (58), so a
+ * full-sentence hook is still set this way, every word as written (2026-12-23: a 78-character hook had fallen to
+ * the small plain caption). Lines that fit the one-line lead break exactly as they always have.
  */
 export function designedLine(text: string): string | null {
+  return pairOf(text, PAIR_LEAD_MAX) ?? pairOf(text, PAIR_LEAD_LONG_MAX);
+}
+
+function pairOf(text: string, leadMax: number): string | null {
   const raw = text.trim();
   if (!raw) return null;
   if (raw.includes("\n")) {
     const [lead, ...rest] = raw.split("\n").map((l) => l.trim()).filter(Boolean);
     const key = rest.join(" ");
     if (!key) return charCount(lead) <= PAIR_KEY_MAX ? lead : null;
-    return charCount(lead) <= PAIR_LEAD_MAX && charCount(key) <= PAIR_KEY_MAX ? `${lead}\n${key}` : null;
+    return charCount(lead) <= leadMax && charCount(key) <= PAIR_KEY_MAX ? `${lead}\n${key}` : null;
   }
   const words = raw.split(/\s+/);
   const t = words.join(" ");
   if (words.length <= 2) return charCount(t) <= PAIR_KEY_MAX ? t : null;
-  const ok = (lead: string, key: string) => charCount(lead) <= PAIR_LEAD_MAX && charCount(key) <= PAIR_KEY_MAX;
+  const ok = (lead: string, key: string) => charCount(lead) <= leadMax && charCount(key) <= PAIR_KEY_MAX;
   const bare = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "");
   const at = (i: number) => [words.slice(0, i).join(" "), words.slice(i).join(" ")] as const;
   // Neither part may be a scrap: "I" over "tried it", or "We're closed Dec." over "25", reads as a mistake.
@@ -326,7 +350,7 @@ export function designedLine(text: string): string | null {
     if (charCount(key) > PAIR_KEY_MAX) break;
     // A key of one figure and an emoji ("6 🕕") takes the word before it.
     if (!whole(key)) continue;
-    if (charCount(lead) > PAIR_LEAD_MAX) continue;
+    if (charCount(lead) > leadMax) continue;
     // A lead of a letter or two ("I", "So"): the short line is set whole in the serif instead.
     if (!whole(lead)) break;
     return `${lead}\n${key}`;

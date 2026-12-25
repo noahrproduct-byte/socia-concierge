@@ -8,11 +8,12 @@
 // nothing to show.
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Minus, Pause } from "lucide-react";
+import { Check, ChevronDown, Minus, Pause } from "lucide-react";
 import { Card, CardHeader } from "@/components/system";
 import { weekDayCells } from "@/lib/postingStreak";
 
 type Step = { id: string; label: string; href: string; done: boolean };
+export type MomentumData = Data;
 type Data = {
   off?: boolean;
   firstWeek?: { show: boolean; steps: Step[]; done: boolean; left: number; rewarded: boolean };
@@ -57,21 +58,11 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
   }
   return (
     <Card className="dash-lift">
-      <CardHeader title="Posting streak" />
-      <div className="mom-sio">
-        <p>{p.line}</p>
-      </div>
-      <div className="pst">
-        <div className="pst-count">
-          <span className="pst-n">{p.weeks}</span>
-          <span className="pst-of">{p.weeks === 1 ? "week in a row" : "weeks in a row"}</span>
-          {p.longest > p.weeks && <span className="pst-best">Longest {p.longest} {p.longest === 1 ? "week" : "weeks"}</span>}
-        </div>
-        <div className="pst-block">
-          <p className="pst-head">
-            <span>This week</span>
-            <span>{t.is_break ? "Planned break" : `${t.days} of ${t.target} posting ${t.target === 1 ? "day" : "days"}`}</span>
-          </p>
+      <CardHeader title="Posting streak" period={`${p.weeks} ${p.weeks === 1 ? "week" : "weeks"} in a row`} />
+      <p className="pst-lead">{p.line}</p>
+      <div className="pst-rows">
+        <div className="pst-row">
+          <span className="pst-label">This week</span>
           {cells ? (
             <ol className="pst-cells is-days">
               {cells.map((c) => (
@@ -90,9 +81,10 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
               ))}
             </ol>
           )}
+          <span className="pst-side">{t.is_break ? "Planned break" : `${t.days} of ${t.target} posting ${t.target === 1 ? "day" : "days"}`}</span>
         </div>
-        <div className="pst-block">
-          <p className="pst-head"><span>Last {p.strip.length} weeks</span></p>
+        <div className="pst-row">
+          <span className="pst-label">Last {p.strip.length} weeks</span>
           <ol className="pst-cells is-weeks">
             {p.strip.map((x) => (
               <li key={x.week_start} className={`is-${x.state}`} title={`Week of ${shortDate(x.week_start)}: ${STATE_WORD[x.state]}`}>
@@ -101,16 +93,14 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
               </li>
             ))}
           </ol>
-          {p.strip.length > 1 && (
-            <p className="pst-ends" aria-hidden><span>{shortDate(p.strip[0].week_start)}</span><span>This week</span></p>
-          )}
-          <p className="pst-key" aria-hidden>
-            <span><span className="pst-box is-hit"><Check size={10} /></span> Target met</span>
-            <span><span className="pst-box is-miss"><Minus size={10} /></span> Missed</span>
-            {p.strip.some((x) => x.state === "break") && <span><span className="pst-box is-break"><Pause size={9} /></span> Break</span>}
-          </p>
+          <span className="pst-side">{p.longest > 0 ? `Longest ${p.longest} ${p.longest === 1 ? "week" : "weeks"}` : null}</span>
         </div>
       </div>
+      <p className="pst-key" aria-hidden>
+        <span><span className="pst-box is-hit"><Check size={10} /></span> Posted, or target met</span>
+        <span><span className="pst-box is-miss"><Minus size={10} /></span> Target missed</span>
+        {p.strip.some((x) => x.state === "break") && <span><span className="pst-box is-break"><Pause size={9} /></span> Break</span>}
+      </p>
       <p className="mom-note">
         {p.rewarded
           ? `${p.goal} weeks in a row: ${perk.words} were added to your balance.`
@@ -118,7 +108,7 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
       </p>
       {p.next && <p className="mom-note">Your new target of {p.next.days} posting {p.next.days === 1 ? "day" : "days"} a week starts {dayOf(p.next.from)}. This week keeps the target it began with.</p>}
       <details className="mom-rules">
-        <summary>How the streak counts</summary>
+        <summary>How the streak counts <ChevronDown aria-hidden size={14} /></summary>
         <ul>
           <li>A posting day is a day with at least one published post{p.platforms.length ? ` on ${list(p.platforms)}` : " on a connected account"}. Several posts on one day are one posting day.</li>
           <li>A week runs Monday to Sunday in your own time zone, and qualifies when you reach your target of posting days.</li>
@@ -129,25 +119,27 @@ function PostingStreakCard({ p, perk, onChange }: { p: Posting; perk: { words: s
       </details>
       <div className="mom-breaks">
         {p.breaks.thisWeek
-          ? <button type="button" className="ob-linkbtn" disabled={busy} onClick={() => void setBreak("this", false)}>Cancel this week&apos;s break</button>
-          : p.breaks.canPlanThis && <button type="button" className="ob-linkbtn" disabled={busy} onClick={() => void setBreak("this", true)}>Make this week a break</button>}
+          ? <button type="button" className="mom-act" disabled={busy} onClick={() => void setBreak("this", false)}>Cancel this week&apos;s break</button>
+          : p.breaks.canPlanThis && <button type="button" className="mom-act" disabled={busy} onClick={() => void setBreak("this", true)}>Make this week a break</button>}
         {p.breaks.nextWeek
-          ? <button type="button" className="ob-linkbtn" disabled={busy} onClick={() => void setBreak("next", false)}>Cancel next week&apos;s break</button>
-          : p.breaks.canPlanNext && <button type="button" className="ob-linkbtn" disabled={busy} onClick={() => void setBreak("next", true)}>Plan a break next week</button>}
+          ? <button type="button" className="mom-act" disabled={busy} onClick={() => void setBreak("next", false)}>Cancel next week&apos;s break</button>
+          : p.breaks.canPlanNext && <button type="button" className="mom-act" disabled={busy} onClick={() => void setBreak("next", true)}>Plan a break next week</button>}
       </div>
       {err && <p className="mom-note" role="alert">{err}</p>}
     </Card>
   );
 }
 
-export default function Momentum() {
-  const [d, setD] = useState<Data | null>(null);
+/** `initial`: data handed in (the Goals lab's made-up streak, app/dev/goals-lab); otherwise it is read from /api/perks. */
+export default function Momentum({ initial }: { initial?: Data } = {}) {
+  const [d, setD] = useState<Data | null>(initial ?? null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
+    if (initial) return;
     let alive = true;
     fetch("/api/perks").then((r) => (r.ok ? r.json() : null)).then((j: Data | null) => { if (alive) setD(j); }).catch(() => { /* nothing to show */ });
     return () => { alive = false; };
-  }, [tick]);
+  }, [tick, initial]);
   if (!d || d.off || !d.firstWeek || !d.streak || !d.perk) return null;
   const { firstWeek: fw, streak, perk } = d;
   const posting = d.posting ?? null;

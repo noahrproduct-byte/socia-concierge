@@ -116,13 +116,17 @@ describe("Tell SOCIA: graphics and remakes asked for in words", () => {
 
 // Sentinel, 2026-12-23: a line the check or Tell SOCIA adds must look like the lines beside it.
 describe("lines added or edited by Tell SOCIA are designed text when the words allow", () => {
-  it("a new short line is designed, its words as given; a long one keeps the plain look", () => {
+  it("a new line is designed, its words as given, a full sentence too; only one too long to set that way keeps the plain look", () => {
     const a = applyOps(base, [{ op: "text_add", text: "Need catering? There's still time.", atSec: 4, endSec: 6 }], clips);
     const added = a.edl.text.find((t) => t.text === "Need catering? There's still time.");
     expect(added).toMatchObject({ presetId: "hook_pair", designed: true });
-    const long = "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.";
+    const sentence = "If you're in Nashville this Christmas, stop scrolling. We have a gift for you.";
+    const s = applyOps(base, [{ op: "text_add", text: sentence, atSec: 4, endSec: 6 }], clips);
+    expect(s.edl.text.find((t) => t.text === sentence)).toMatchObject({ presetId: "hook_pair", designed: true });
+    const long = "this is a very long line of words that keeps going well past what one bold lead and a key can hold";
     const b = applyOps(base, [{ op: "text_add", text: long, atSec: 4, endSec: 6 }], clips);
-    const plain = b.edl.text.find((t) => t.text.startsWith("If you're in Nashville"));
+    const plain = b.edl.text.find((t) => t.text.startsWith("this is a very long line"));
+    expect(plain).toBeDefined();
     expect(plain?.designed).toBeUndefined();
     expect(plain?.presetId).not.toBe("hook_pair");
   });
@@ -133,7 +137,7 @@ describe("lines added or edited by Tell SOCIA are designed text when the words a
     expect(e.edl.text[i - 1]).toMatchObject({ text: "Every guest gets a special holiday gift 🎁", presetId: "hook_pair", designed: true });
     expect(e.edl.text[i - 1].shortened).toBeUndefined();
     // Words too long to set that way: the line takes a plain look and is no longer marked designed.
-    const f = applyOps(a.edl, [{ op: "text_edit", index: i, text: "Every single guest who walks in gets a special holiday surprise from all of us" }], clips);
+    const f = applyOps(a.edl, [{ op: "text_edit", index: i, text: "Every single guest who walks in this week gets a special holiday surprise from all of us here" }], clips);
     expect(f.edl.text[i - 1].designed).toBeUndefined();
     expect(f.edl.text[i - 1].presetId).not.toBe("hook_pair");
   });

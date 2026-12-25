@@ -4,6 +4,7 @@
 // answers are checked against the Reels before anything is kept
 // (lib/nicheScan/playbook.ts). Server only.
 
+import { sourcesOf } from "../library/evidence";
 import { QUOTED_DATA_RULE } from "../quotedData";
 import { measureEditing } from "./editing";
 import { anthropic, modelFor, effortFor } from "../anthropic";
@@ -120,7 +121,12 @@ export async function studyBatch(ownerId: string, niche: string | null, batch: S
     rows = [];
   }
   const byId = new Map(rows.filter((r) => typeof r.id === "string").map((r) => [r.id as string, r]));
-  return batch.map((r, i) => ({ ...cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]), frameFailure: reads[i].failure }));
+  return batch.map((r, i) => ({
+    ...cleanWatched(r, byId.get(r.id) ?? null, frames[i].length ? "frames" : images[i] ? "cover" : "caption", editing[i]),
+    frameFailure: reads[i].failure,
+    // What this study had in front of it, kept with it (lib/library/evidence.ts).
+    evidence: sourcesOf({ frames: frames[i], cover: Boolean(images[i]), reel: r, measured: editing[i] != null }),
+  }));
 }
 
 export const templateSchema = {

@@ -184,18 +184,25 @@ export default function PlanLab() {
       if (versions && String(url) === "/api/plans" && init?.method === "PATCH") return new Response(JSON.stringify({ plan: { data: { weeklyPlan: (stored = JSON.parse(String(init.body)).weeklyPlan) } } }), { status: 200, headers: { "content-type": "application/json" } });
       // ?film=1: the plan is "saved" (an id, its posts get ids) and the footage, playback and Build My Video answer
       // from made-up data, so Start filming and the filming steps can be checked here. Uploading is not mocked.
-      // ?film=1&team=owner|member: made-up team tasks on the lab posts, as the owner or as a teammate (Umar).
+      // ?film=1&team=owner|member|shots|none: made-up team tasks on the lab posts, as the owner, as Umar (the whole of
+      // one video), as Sam (single shots) or as Lee (nothing given).
       const team = new URLSearchParams(window.location.search).get("team");
-      if (film && (team === "owner" || team === "member") && String(url).startsWith("/api/tasks?")) {
-        const you = team === "owner" ? "owner" : "umar";
+      if (film && (team === "owner" || team === "member" || team === "shots" || team === "none") && String(url).startsWith("/api/tasks?")) {
+        const you = team === "owner" ? "owner" : team === "shots" ? "sam" : team === "none" ? "lee" : "umar";
         const people = [
           { userId: "owner", role: "owner", label: you === "owner" ? "You" : "owner@example.com", isYou: you === "owner" },
           { userId: "umar", role: "member", label: you === "umar" ? "You" : "umar@example.com", isYou: you === "umar" },
           { userId: "sara", role: "admin", label: "sara@example.com", isYou: false },
+          { userId: "sam", role: "member", label: you === "sam" ? "You" : "sam@example.com", isYou: you === "sam" },
+          { userId: "lee", role: "member", label: you === "lee" ? "You" : "lee@example.com", isYou: you === "lee" },
         ];
         const t = (id: string, itemId: string, shot: number, shotLabel: string | null, assigneeId: string, stage: string) => ({ id, workspaceId: "ws", planId: "lab-plan", itemId, day: "Tuesday", title: "Lab post", assigneeId, assignedBy: "owner", dueOn: null, note: null, status: "open", postId: null, doneAt: null, doneBy: null, doneNote: null, createdAt: new Date().toISOString(), shot, shotLabel, stage, stageAt: null, footageAt: null, reviewNote: null, reviewedBy: null, reviewedAt: null });
-        const tasks = [t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), t("t2", "lab-item-0002", 1, "Version one", "sara", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "umar", "assigned")];
+        const tasks = [{ ...t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), dueOn: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) }, t("t2", "lab-item-0002", 1, "Version one", "sam", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "sam", "assigned")];
         return new Response(JSON.stringify({ enabled: true, canAssign: team === "owner", stages: true, people, tasks }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      // A teammate can't change the owner's plan; it has work handed out, so they film only what was given to them.
+      if (film && (team === "member" || team === "shots" || team === "none") && String(url) === "/api/plans" && !init?.method) {
+        return new Response(JSON.stringify({ plans: [], access: { canChange: { "lab-plan": false }, startRefused: null, handedOut: { "lab-plan": true } } }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (film) {
         const u = String(url);

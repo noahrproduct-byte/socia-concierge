@@ -95,4 +95,13 @@ describe("recentLearning", () => {
     const lines = recentLearning({ planOutcome: "2 of 4 posted", planAt: old, active: [insight(), insight({ id: "x", createdAt: old })], ended: [insight({ title: "Posting dropped", status: "superseded" })], now: NOW });
     expect(lines.map((l) => l.kind)).toEqual(["plan", "new", "ended"]);
   });
+  it("doesn't say a finished experiment's result stopped showing when it moved to its lesson", () => {
+    const say = (active: string, ended: string) => recentLearning({ planOutcome: null, planAt: null, now: NOW,
+      active: [insight({ id: "l", fingerprint: active, title: "Learned from a test: Faces first" })],
+      ended: [insight({ id: "e", fingerprint: ended, title: "Experiment supported: Faces first", status: "superseded" })] }).map((l) => l.kind);
+    expect(say("lesson:e1:supported", "experiment:e1:supported")).toEqual(["new"]);
+    expect(say("lesson:e1:supported:stopped", "lesson:e1:supported")).toEqual(["new"]);
+    expect(say("lesson:e1:mixed", "experiment:e1:supported")).toEqual(["new", "ended"]);
+    expect(say("lesson:e2:supported", "experiment:e1:supported")).toEqual(["new", "ended"]);
+  });
 });

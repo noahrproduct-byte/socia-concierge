@@ -7,15 +7,12 @@
 // Nothing publishes from here.
 import { AlertTriangle, Check, CalendarDays } from "lucide-react";
 import { Button } from "@/components/system";
-import { kindsLine, managerLine, type PlanReview } from "@/lib/planReview";
-import type { WeekCounts } from "@/lib/plannerWeek";
+import { managerLine, type PlanReview } from "@/lib/planReview";
 import "./week-list.css";
 import { readableDay } from "@/lib/animated/day";
 
-export default function PlanSummary({ review, counts, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
+export default function PlanSummary({ review, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
   review: PlanReview;
-  /** The week in four numbers (lib/plannerWeek.ts), in Home's status words. */
-  counts?: WeekCounts | null;
   /** Whether the plan's Calendar posts were read: until then no piece is counted as waiting. */
   read: "loading" | "ok" | "failed";
   busy: boolean;
@@ -46,16 +43,6 @@ export default function PlanSummary({ review, counts, read, busy, animatedCredit
   return (
     <section className="cpl-sum" aria-labelledby="cpl-sum-h">
       <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review, canAnimate)}</h2>
-      {counts ? (
-        <dl className="cpl-counts">
-          <div><dt>Planned</dt><dd>{counts.planned}</dd></div>
-          <div><dt>Need footage</dt><dd>{counts.needsFootage}</dd></div>
-          <div><dt>In progress</dt><dd>{counts.inProgress}</dd></div>
-          <div><dt>Scheduled or posted</dt><dd>{counts.done}</dd></div>
-        </dl>
-      ) : (
-        <p className="cpl-sum-meta">{kindsLine(review)}{review.live > 0 && `. ${review.done} of ${review.live} approved.`}</p>
-      )}
       {review.attention.length > 0 && (
         <ul className="cpl-sum-att">
           {review.attention.map((p) => (
