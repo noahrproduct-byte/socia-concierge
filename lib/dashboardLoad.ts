@@ -428,6 +428,8 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     kpis, series,
     summaries: [igSummary, fbSummary, ytSummary, ttSummary],
     insights, top, posts, baseline, medianViews,
+    // When Instagram last answered the posts read: the views above are as of then (null when unknown).
+    mediaReadAt: live ? snap!.media_read_at ?? null : null,
     focus, upcoming, goals, trackers,
     timed,
     homeWeek: week,

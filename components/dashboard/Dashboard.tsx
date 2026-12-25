@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, CalendarClock, Check, CheckCircle2, Clock, Eye, Flame, Hourglass, Minus, PenLine, Target, Upload, Users, Video, X } from "lucide-react";
 import YourTasks from "./YourTasks";
+import LatestReels from "./LatestReels";
 import PlanRows from "./PlanRows";
 import { Details } from "./motion";
 import { LearningLines } from "./IntelSections";
@@ -64,6 +65,8 @@ export type DashboardData = {
   insights: Insight[];
   top: PostCard[];
   posts: PostCard[];
+  /** When Instagram last answered the posts read, so the posts' views are as of then; null when unknown. */
+  mediaReadAt?: string | null;
   baseline: number | null;
   medianViews: number | null;
   focus: Focus | null;
@@ -535,6 +538,9 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
 
       {/* ---- plan posts someone handed to you: today's to-do as much as Today's video ---- */}
       {(d.tasks?.length ?? 0) > 0 && <YourTasks tasks={d.tasks!} staged={Boolean(d.tasksStaged)} />}
+
+      {/* ---- the newest Reels with their views so far and how each is doing ---- */}
+      <LatestReels posts={d.posts} readAt={d.mediaReadAt ?? null} clock={clock} />
 
       {/* ---- this week ---- */}
       {!nothingConnected && (showGrid || d.focus || d.upcoming.length > 0 || quiet) && (

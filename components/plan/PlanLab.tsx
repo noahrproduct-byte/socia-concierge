@@ -204,6 +204,8 @@ export default function PlanLab() {
       if (film && (team === "member" || team === "shots" || team === "none") && String(url) === "/api/plans" && !init?.method) {
         return new Response(JSON.stringify({ plans: [], access: { canChange: { "lab-plan": false }, startRefused: null, handedOut: { "lab-plan": true } } }), { status: 200, headers: { "content-type": "application/json" } });
       }
+      // The team lab reads an empty Calendar, so each row shows its status.
+      if (film && team && String(url) === "/api/plans/lab-plan/outcomes") return new Response(JSON.stringify({ outcome: null, status: [], timeZone: null }), { status: 200, headers: { "content-type": "application/json" } });
       if (film) {
         const u = String(url);
         const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });

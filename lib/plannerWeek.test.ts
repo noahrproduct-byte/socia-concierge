@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgent, postOf, stepsAside, weekRows, whoHas } from "./plannerWeek";
+import { mostUrgent, postOf, stepsAside, waitingFor, weekRows, whoHas } from "./plannerWeek";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -117,6 +117,11 @@ describe("who has a video", () => {
     expect(whoHas([t(-1, "u")], people, item, now)?.due).toBeNull();
     expect(whoHas([t(-1, "u", { dueOn: "2026-12-24" })], people, item, now)?.due?.text).toBe("Due tomorrow");
   });
+  it("names who films the whole video and keeps it open when a shot is the viewer's", () => {
+    const r = whoHas([t(-1, "u"), t(1, "o")], people, item);
+    expect(r).toMatchObject({ holder: null, handed: true, mine: true, aside: false });
+    expect(whoHas([t(-1, "u")], people, item)).toMatchObject({ holder: "umar", aside: true });
+  });
   it("names someone no longer in the workspace", () => {
     expect(whoHas([t(-1, "x")], people, item)).toMatchObject({ text: "Someone who left", mine: false, handed: false });
   });
@@ -132,4 +137,13 @@ describe("stepsAside", () => {
   it("not when it is theirs", () => expect(stepsAside(w({ mine: true }), member)).toBe(false));
   it("not when the whole video is held by someone who left", () => expect(stepsAside(w({ handed: false, left: true }), member)).toBe(false));
   it("not with nobody on it", () => expect(stepsAside(null, member)).toBe(false));
+});
+
+describe("waitingFor", () => {
+  it("names the person, or the role when there is no email", () => {
+    expect(waitingFor("umar")).toBe("Waiting for umar's footage");
+    expect(waitingFor("The owner")).toBe("Waiting for footage from the owner");
+    expect(waitingFor("An admin")).toBe("Waiting for footage from an admin");
+    expect(waitingFor(null)).toBe("Waiting for footage");
+  });
 });
