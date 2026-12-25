@@ -51,6 +51,31 @@ describe("research status (R0.6)", () => {
   });
 });
 
+describe("whether the scheduled job is doing its work (E2)", () => {
+  const job = (status: string, created_at: string, trigger = "onboarding") => ({ workspace_id: null, user_id: created_at, status, error: null, created_at, finished_at: null, trigger });
+
+  it("counts scans left open longer than the job allows, and finds its last run and last started scan", () => {
+    const s = summariseResearch(facts({
+      scans: [job("running", "2026-11-20T04:04:00Z"), job("running", "2026-12-21T11:00:00Z"), job("done", "2026-12-20T16:30:00Z", "cron"), job("done", "2026-12-19T16:30:00Z", "cron")],
+      refreshRuns: [{ created_at: "2026-12-21T10:00:00Z" }],
+    }));
+    expect(s.job).toEqual({ lastRefreshAt: "2026-12-21T10:00:00Z", lastStartedScanAt: "2026-12-20T16:30:00Z", overdueOpen: 1 });
+  });
+
+  it("says nothing was recorded rather than inventing a time, and nothing at all when the scans are unreadable", () => {
+    expect(summariseResearch(facts({ refreshRuns: [] })).job).toEqual({ lastRefreshAt: null, lastStartedScanAt: null, overdueOpen: 0 });
+    expect(summariseResearch(facts({ refreshRuns: null })).job?.lastRefreshAt).toBeNull();
+    expect(summariseResearch(facts({ scans: null })).job).toBeNull();
+  });
+
+  it("gives the share of the shared record with no video file, and no share for an empty or unreadable record", () => {
+    expect(summariseResearch(facts({ library: { total: 3250, noFile: 1492, linkExpired: 2, gone: 1 } })).library).toMatchObject({ noFile: 1492, noFileShare: 1492 / 3250 });
+    expect(summariseResearch(facts({ library: { total: 0, noFile: 0, linkExpired: 0, gone: 0 } })).library?.noFileShare).toBeNull();
+    expect(summariseResearch(facts({ library: null })).library).toBeNull();
+    expect(summariseResearch(facts()).library).toBeNull();
+  });
+});
+
 describe("the research status page is for admins only", () => {
   it("404s for a signed-in non-admin and sends a signed-out visitor to log in, before reading anything", async () => {
     vi.resetModules();

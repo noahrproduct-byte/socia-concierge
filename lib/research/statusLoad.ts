@@ -6,7 +6,7 @@ import { editingKnowledgeMasterOn } from "@/lib/editingKnowledge/flag";
 import { relevanceCheckOn } from "@/lib/research/relevance";
 import { libraryWriteOn } from "@/lib/library/publicReels";
 import { libraryReadOn } from "@/lib/nicheScan/playbookHistory";
-import type { JobRow, PlaybookRow, ResearchFacts, StudyRow, WatchRow } from "./status";
+import type { JobRow, LibraryCounts, PlaybookRow, ResearchFacts, StudyRow, WatchRow } from "./status";
 
 type Svc = { from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -20,6 +20,26 @@ async function rows<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promi
   } catch {
     return null;
   }
+}
+
+/** How many rows a filter matches; null when it couldn't be counted. */
+async function count(q: PromiseLike<{ count: number | null; error: unknown }>): Promise<number | null> {
+  try {
+    const { count: n, error } = await q;
+    return error || n == null ? null : n;
+  } catch {
+    return null;
+  }
+}
+
+/** The shared Reel record by availability; null when any count failed (the table missing, say), never a zero. */
+async function libraryCounts(svc: Svc): Promise<LibraryCounts | null> {
+  const of = (a?: string) => {
+    const q = svc.from("public_reels").select("video_key", { count: "exact", head: true });
+    return count(a ? q.eq("availability", a) : q);
+  };
+  const [total, noFile, linkExpired, gone] = await Promise.all([of(), of("no_file"), of("link_expired"), of("gone")]);
+  return total == null || noFile == null || linkExpired == null || gone == null ? null : { total, noFile, linkExpired, gone };
 }
 
 export async function loadResearchFacts(svc: Svc | null, now = new Date()): Promise<ResearchFacts> {
@@ -36,7 +56,7 @@ export async function loadResearchFacts(svc: Svc | null, now = new Date()): Prom
   };
   if (!svc) return { switches, playbooks: null, scans: null, watches: null, studies: null, autoWatchBrands: null, now };
 
-  const [playbooks, scanRows, watches, studies, auto] = await Promise.all([
+  const [playbooks, scanRows, watches, studies, auto, refreshRuns, library] = await Promise.all([
     rows<PlaybookRow>(svc.from("niche_trends").select("niche, updated_at").like("niche", "%:playbook:v1").order("updated_at", { ascending: false }).limit(LIMITS.playbooks)),
     rows<JobRow & { result?: { counts?: { frameFailures?: unknown } } | null }>(
       svc.from("intelligence_jobs").select("workspace_id, user_id, status, error, created_at, finished_at, trigger, result->counts").eq("kind", "niche_scan").order("created_at", { ascending: false }).limit(LIMITS.scans),
@@ -51,7 +71,9 @@ export async function loadResearchFacts(svc: Svc | null, now = new Date()): Prom
         return null;
       }
     })(),
+    rows<{ created_at: string }>(svc.from("product_events").select("created_at").eq("name", "background_ai_run").eq("props->>job", "niche_scan").order("created_at", { ascending: false }).limit(1)),
+    libraryCounts(svc),
   ]);
   const scans = scanRows?.map((j) => ({ ...j, frameFailures: (j as { counts?: { frameFailures?: unknown } }).counts?.frameFailures ?? null })) ?? null;
-  return { switches, playbooks, scans, watches, studies, autoWatchBrands: auto, now };
+  return { switches, playbooks, scans, watches, studies, autoWatchBrands: auto, refreshRuns, library, now };
 }
