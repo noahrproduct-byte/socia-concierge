@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mostUrgent, postOf, stepsAside, weekRows, whoHas } from "./plannerWeek";
+import { mostUrgent, postOf, stepsAside, waitingFor, weekRows, whoHas } from "./plannerWeek";
 import type { PlanItem } from "./planItems";
 import type { ItemOutcome } from "./planOutcomes";
 
@@ -137,4 +137,13 @@ describe("stepsAside", () => {
   it("not when it is theirs", () => expect(stepsAside(w({ mine: true }), member)).toBe(false));
   it("not when the whole video is held by someone who left", () => expect(stepsAside(w({ handed: false, left: true }), member)).toBe(false));
   it("not with nobody on it", () => expect(stepsAside(null, member)).toBe(false));
+});
+
+describe("waitingFor", () => {
+  it("names the person, or the role when there is no email", () => {
+    expect(waitingFor("umar")).toBe("Waiting for umar's footage");
+    expect(waitingFor("The owner")).toBe("Waiting for footage from the owner");
+    expect(waitingFor("An admin")).toBe("Waiting for footage from an admin");
+    expect(waitingFor(null)).toBe("Waiting for footage");
+  });
 });

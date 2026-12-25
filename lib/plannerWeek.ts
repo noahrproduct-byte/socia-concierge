@@ -108,3 +108,11 @@ export function stepsAside(w: WhoHas | null, viewer: { canAssign: boolean; locke
 
 /** Who has a video and by when, for its row. */
 export type WhoHas = { text: string; mine: boolean; handed: boolean; due: { text: string; late: boolean } | null; wholeMine: boolean; myShots: number; /** The whole video is held by someone no longer in the workspace. */ left?: boolean; /** Who films the whole video, when it is someone else. */ holder?: string | null; /** Steps back on the row: handed out, or (set by the Planner for a teammate) nothing on it is theirs. */ aside?: boolean };
+
+/** A person's handle reads as a name ("umar"); a role stands in when SOCIA has no email ("The owner"). */
+const roleLabel = (name: string) => /^(The|An|A) /.test(name);
+/** "Waiting for umar's footage", or "Waiting for footage from the owner" for a role. */
+export function waitingFor(holder: string | null | undefined): string {
+  if (!holder) return "Waiting for footage";
+  return roleLabel(holder) ? `Waiting for footage from ${holder.charAt(0).toLowerCase()}${holder.slice(1)}` : `Waiting for ${holder}'s footage`;
+}
