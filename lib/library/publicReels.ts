@@ -40,7 +40,11 @@ export type PublicReelRow = {
   flags: string[];
 };
 
-/** A creator's usual needs at least this many measured posts; under it there is no multiplier (lib/trendSignals.ts keeps the same floor). */
+/**
+ * A creator's usual needs at least this many measured videos; under it there is no multiplier. This is stricter than
+ * lib/trendSignals.ts rankTrendingReels, which takes three posts of any kind, so the same Reel can carry a different
+ * "times its usual" here than on Discover or in a plan. Not yet made one rule (research evaluation plan, E3 notes).
+ */
 export const MIN_BASELINE = 5;
 
 const median = (xs: number[]): number | null => {

@@ -1,6 +1,8 @@
 // Everything SOCIA Manager's briefing shows, read in one go with the readers Home, Analytics and the Planner already
 // use: no model call and nothing stored. A reader that fails leaves its part out; it never becomes a zero. Server only.
-import type { Ctx } from "../context";
+import { nicheScopeId, type Ctx } from "../context";
+import { libraryReadOn } from "../library/flags";
+import { playbookText } from "../nicheScan/run";
 import { canUseFeature, checkFeature, type Entitlements } from "../entitlements";
 import { readNow } from "../briefingLoad";
 import { currentFor } from "../briefing";
@@ -102,12 +104,15 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
   const wanted = opts.tz ?? state.detail.timezone ?? read.src.profile?.brand_detail?.timezone ?? null;
   const tz = wanted && isTimeZone(wanted) ? wanted : "UTC";
   const plan = plans[0] ?? null;
-  const [outcome, labels, destinations, growth] = await Promise.all([
+  const [outcome, labels, destinations, growth, nicheResearch] = await Promise.all([
     plan?.data?.weeklyPlan?.length ? loadPlanOutcome(client, owner, wsId, plan as Parameters<typeof loadPlanOutcome>[3], now).catch(() => null) : Promise.resolve(null),
     captionlessLabels(client, owner, sched).catch(() => new Map<string, string>()),
     recsOn ? destinationOutcomes(client, owner, sched.filter((p) => p.status === "failed").map((p) => p.id)) : Promise.resolve(undefined),
     loadGrowth(ctx, ent, read.src, { goal: state.detail.growth?.main_goal ?? null, strategy: state.detail.strategy?.v === 1 ? state.detail.strategy : null })
       .catch((e) => { console.error("[manager] growth", (e as Error)?.message ?? e); return null; }),
+    // With LIBRARY_READ on, the Manager reads the same niche research the Planner and the editor do: this brand's own
+    // playbook, never another brand's (no fallback to the owner's default brand). Off: nothing is read.
+    libraryReadOn() ? playbookText(createServiceClient() ?? client, nicheScopeId(ctx)).catch(() => "") : Promise.resolve(""),
   ]);
   const upcoming = sched.filter((p) => Date.parse(p.scheduled_at) > now.getTime() && ["scheduled", "publishing"].includes(p.status)).slice(0, 4)
     .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels.get(p.id) ?? "Untitled post" : displayTitle(p.caption) }));
@@ -141,6 +146,7 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     counts: countsFrom({ drafts, approvals: Boolean(role), scheduled: sched.filter((p) => Date.parse(p.scheduled_at) > now.getTime() && p.status === "scheduled").length, week, progress }),
     since: sinceFrom(lastSeen, posts, performance, now),
     growth,
+    ...(nicheResearch ? { nicheResearch } : {}),
   };
 }
 

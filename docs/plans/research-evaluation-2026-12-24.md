@@ -63,6 +63,31 @@ branch from origin/main; the old worktree `.claude/worktrees/research-p0` is on 
     (`competitorScopeId`). `playbookTextFor` (run.ts:868) falls back to the owner's default-brand playbook when a
     workspace has none (the editor's read does not): check whether that crosses brands. Neither store has a niche field.
 
+- E3: PARTLY DONE on branch `research-read`. Everything below is behind `LIBRARY_READ` (on in production); off, each prompt is unchanged.
+  - `lib/library/read.ts`: `studiesFor()` reads the study cache for any list of Reels and hands each study on with
+    its sources, level and per-finding basis; `studyLine()` / `studiesBlock()` put it in a prompt with cover-only
+    judgements marked as guesses. It never starts a study, a frame read or a model call (test: only `niche_trends` is read).
+  - Planner: the proven Reels in a plan's evidence say what a scan found inside them (`provenBlock`).
+  - Ask: the examples it cites say the same, and a linked Instagram Reel it cannot open is answered from an earlier
+    study when one exists (before: always "SOCIA hasn't seen this one").
+  - Manager: reads the brand's own playbook text for the first time (`ManagerData.nicheResearch`), with no fallback to
+    another brand's playbook.
+  - Discover: "Adapt this Reel" gets the Reel's existing study with the cover, at no extra cost.
+  - Editor: already reads the playbook text, which since E1 carries the basis split. No change.
+  - NOT done, and why:
+    - Nothing reads `public_reels` yet. It has no caption, cover, account name or file link, so it cannot replace
+      the per-user snapshots without a join; that is a larger change than this phase.
+    - Discover's trend watch (`reel_watches`) and the scan's study cache stay two caches. Their schemas differ (a
+      watch has the opening, the people and the cut in words; a study has format, ask and text style), so neither
+      can stand in for the other without inventing fields. One schema means changing a paid prompt: needs Noah.
+    - The editor's reference breakdown is not fed a study (it works from the uploaded file's timed shots).
+    - Discover and Planner cards show no "what this rests on" line (screen work, not started).
+    - `managerFacts` has no unit test for the new block; Manager's wiring is covered by type check only.
+    - Two rules for "times its usual" (see publicReels.ts MIN_BASELINE) are not yet one.
+  - For Noah: `playbookTextFor` (lib/nicheScan/run.ts) gives a brand with no playbook of its own the owner's
+    default-brand playbook. That predates this work and is used by the Planner. If the two brands are in different
+    niches the plan gets the wrong niche's research. Not changed here.
+
 ## Rules from the brief
 
 - Small phases, existing infrastructure only. Tests, type check and lint for each phase.

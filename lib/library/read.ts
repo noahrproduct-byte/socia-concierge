@@ -78,9 +78,11 @@ const quoted = (s: string) => JSON.stringify(s);
 
 /**
  * One study as a line for a prompt: what was found, then what it rests on. A finding a model only inferred, or a
- * format judged from the cover or caption alone, is marked as a guess. The Reel's words are quoted data. Pure.
+ * format judged from the cover or caption alone, is marked as a guess. The Reel's words are quoted data. "" for a
+ * Reel with no study. Pure.
  */
-export function studyLine(s: ReelStudy): string {
+export function studyLine(s: ReelStudy | null | undefined): string {
+  if (!s) return "";
   const f = s.findings;
   const guess = (k: keyof StudyFindings) => (f[k].confidence === "low" ? " (a guess)" : "");
   const parts = [
