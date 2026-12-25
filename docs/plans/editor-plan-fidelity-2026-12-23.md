@@ -472,6 +472,17 @@ Fourth version, on Noah's word after round 3 failed. The step that put lines on 
       wherever the layer is; a repeated line is named once.
 - [x] Tests: 16 in `scriptLinesNamed.test.ts` (the real remake's and the live make's cuts, each rule above, 3,000
       generated cuts, the route's order). Type check and lint clean; whole suite 838 files, 9,005 tests.
-- [ ] Review round 4 (sentinel, qa).
+- [x] Review round 4, 2026-12-25 at 2b4eb1e3: sentinel FAILED (qa's report came after this was written, see the
+      board). Blocked for Noah again. The naming itself held (nothing changes the cut, lines named correctly).
+      Blocker 1: the lines are named at the check, but SOCIA's own review of the video runs after it in
+      `QuickEdit.tsx` (`renderReviewed`) and can remove a text line or a shot; the names are not read again from the
+      cut that is rendered, so a line can leave the video unnamed. The fix is to name from the final cut in
+      `QuickEdit.tsx`, where the result's notes are built, not in the check route.
+      Blocker 2: "You can retype it in the editor" and "You can add it" are untrue for a line over 80 characters
+      (89 for a designed line): the editor's box stops there.
+      Should-fix: when the check does not answer (429, 500, dropped connection) nothing is named; "$1.50 slices"
+      and "$150 slices" count as the same words; the names sit inside the closed "What SOCIA did" section.
+      Nits: accents stored two ways; a short line inside an opposite sentence counts as on; `scripted` carries
+      "own"/"socia" but the label only tests that it is set.
 - [ ] Left for later, if Noah wants nine of nine lines without a tap: make the request check's own "add this line"
       step take a shape the editor accepts. The check has read the person's words; this step has not.
