@@ -58,11 +58,18 @@ describe("a script's lines that are not on the cut are named", () => {
     expect(JSON.stringify(edl)).toBe(before);
   });
 
-  it("says what the person does next truthfully when the video already holds 12 lines of text", () => {
-    const filler = Array.from({ length: 5 }, (_, i) => line(`x${i}`, 26.4 + i * 0.5, 26.8 + i * 0.5, `Extra ${i}`));
-    expect(scriptLinesNamed(remake([...seven, ...filler]), mine)).toEqual([
-      `Not on screen from your script: ${q(CALL)}, ${q(MERRY)}. The video already has 12 lines of text, the most it holds, so remove one in the editor, under Words, to add them.`,
-    ]);
+  it("says what the person can do truthfully when the video has no room, or room for fewer lines than are missing", () => {
+    const filler = (n: number) => Array.from({ length: n }, (_, i) => line(`x${i}`, 26.4 + i * 0.5, 26.8 + i * 0.5, `Extra ${i}`));
+    const lead = `Not on screen from your script: ${q(CALL)}, ${q(MERRY)}. `;
+    expect(scriptLinesNamed(remake([...seven, ...filler(5)]), mine)).toEqual([`${lead}The video already has 12 lines of text, the most it holds, so one has to come off for each line you add in the editor, under Words.`]);
+    expect(scriptLinesNamed(remake([...seven, ...filler(4)]), mine)).toEqual([`${lead}The video holds 12 lines of text and has 11, so there is room for only 1 more in the editor, under Words.`]);
+    expect(scriptLinesNamed(remake([...seven, ...filler(3)]), mine)).toEqual([`${lead}You can add them in the editor, under Words.`]);
+  });
+
+  it("does not say a line can be added when it is longer than any line of text can be", () => {
+    const long = "Order today for the holidays and get a free tray of garlic knots with every large pizza you pick up";
+    expect(long.length).toBeGreaterThan(80);
+    expect(scriptLinesNamed(cutOf([0, 5, 10], [line("t2", 6, 9, "Bye now")]), { prompt: two(long, "Bye now"), guide })).toEqual([`Not on screen from your script, and longer than a line of text can be (80 characters): ${q(long)}.`]);
   });
 });
 
@@ -87,7 +94,9 @@ describe("which lines count as on the cut", () => {
     const s = two(long, "Every guest gets a special holiday surprise");
     const edl = cutOf([0, 5, 10], [line("t1", 1, 4, long.slice(0, 74)), line("t2", 6, 9, "Every guest", { shortened: true })]);
     expect(states(edl, s)).toEqual(["short", "short"]);
-    expect(scriptLinesNamed(edl, { prompt: s, guide })).toEqual([`Cut short on screen: ${q(long)}, ${q("Every guest gets a special holiday surprise")}. You can retype them in the editor, under Words.`]);
+    expect(scriptLinesNamed(edl, { prompt: s, guide })).toEqual([`Cut short on screen: ${q(long)}, ${q("Every guest gets a special holiday surprise")}.`]);
+    // Shown whole inside another layer as well: it is on, not cut short.
+    expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "Every guest", { shortened: true }), line("t2", 6, 9, "Tonight every guest gets a special holiday surprise")]), s)).toEqual(["off", "on"]);
     // A short beginning that is not marked shortened is another line.
     expect(states(cutOf([0, 5, 10], [line("t2", 6, 9, "Every guest")]), s)).toEqual(["off", "off"]);
   });
@@ -115,6 +124,19 @@ describe("which lines count as on the cut", () => {
     // One longer layer that holds the words covers one use, not both.
     const m = two("Merry Christmas", "Merry Christmas");
     expect(states(cutOf([0, 5, 10], [line("t1", 4, 6, "Merry Christmas from all of us")]), m)).toEqual(["on", "off"]);
+  });
+
+  it("reads numbers, money and percent signs exactly, and an accent the same however it is stored", () => {
+    expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "$150 slices"), line("t2", 6, 9, "$50 off")]), two("$1.50 slices", "50% off"))).toEqual(["off", "off"]);
+    expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "Large pasta $1250"), line("t2", 6, 9, "1,000 pies sold")]), two("Large pasta $12.50", "1,000 pies sold!"))).toEqual(["close", "on"]);
+    expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "$1.50 slices."), line("t2", 6, 9, "50% OFF")]), two("$1.50 slices", "50% off"))).toEqual(["on", "on"]);
+    expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "Cafe\u0301 open"), line("t2", 6, 9, "Bye now")]), two("Caf\u00e9 open", "Bye now"))).toEqual(["on", "on"]);
+  });
+
+  it("says it of several lines in the plural when lines close to them are on", () => {
+    const s = two("Large pasta is $12 today", "Fresh garlic knots every day");
+    const edl = cutOf([0, 5, 10], [line("t1", 1, 4, "Large salad is $9 today"), line("t2", 6, 9, "Fresh garlic bread every day")]);
+    expect(scriptLinesNamed(edl, { prompt: s, guide })).toEqual([`Not word for word on screen from your script, but lines close to them are: ${q("Large pasta is $12 today")}, ${q("Fresh garlic knots every day")}.`]);
   });
 
   it("looks for and names a line that is only emoji", () => {
@@ -158,12 +180,14 @@ describe("over many cuts", () => {
 });
 
 describe("the make screen", () => {
-  it("names the lines from the final cut, after the parting and the repair, and has no step that puts a line on", () => {
-    const src = readFileSync(join(__dirname, "../../app/api/studio/builds/[id]/check/route.ts"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  it("names the lines from the video as rendered, after SOCIA's own review of it, and shows them outside the closed section; the request check names nothing", () => {
+    const strip = (f: string) => readFileSync(join(__dirname, f), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    const src = strip("../../components/studio/QuickEdit.tsx");
     const at = (s: string) => { const i = src.indexOf(s); expect(i, s).toBeGreaterThan(-1); return i; };
-    expect(at("linesOneAtATime(checked.edl")).toBeLessThan(at("finishedRepair(parted"));
-    expect(at("checkedAnswer(checked, parted, repaired)")).toBeLessThan(at("scriptLinesNamed(out.edl, data.build.edl?.brief)"));
-    expect(src).not.toContain("scriptLinesFill");
-    expect(src).not.toContain("fillScriptLines");
+    // `kept` is the cut the review hands back and the one that is rendered.
+    expect(at("await renderReviewed(")).toBeLessThan(at("kept = r.edl;"));
+    expect(at("kept = r.edl;")).toBeLessThan(at("missing: scriptLinesNamed(kept, kept.brief)"));
+    expect(at("result.missing.map(")).toBeLessThan(at("<summary>What SOCIA did</summary>"));
+    expect(strip("../../app/api/studio/builds/[id]/check/route.ts")).not.toContain("scriptLinesNamed");
   });
 });

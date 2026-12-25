@@ -486,3 +486,25 @@ Fourth version, on Noah's word after round 3 failed. The step that put lines on 
       "own"/"socia" but the label only tests that it is set.
 - [ ] Left for later, if Noah wants nine of nine lines without a tap: make the request check's own "add this line"
       step take a shape the editor accepts. The check has read the person's words; this step has not.
+
+### The script's last lines, named on the make screen (2026-12-25, Noah: "yes, move it to the make screen")
+
+Fifth version, on Noah's word after round 4 failed with both reviewers on the same point.
+
+- [x] The lines are named in `components/studio/QuickEdit.tsx` from `kept`, the cut that is rendered, after SOCIA's
+      own review of the video (`renderReviewed`). The check route is main's again, untouched. A failed check no
+      longer leaves the lines unnamed.
+- [x] The names show as their own lines on the result screen, above the closed "What SOCIA did" section.
+- [x] Wording made true: "Cut short on screen: ..." with no advice; a line longer than any style holds (80
+      characters) is "longer than a line of text can be", with no "you can add it"; with no room, "one has to come
+      off for each line you add"; with room for fewer than are missing, "there is room for only N more"; the close
+      note is plural for several lines.
+- [x] Numbers, money and percent signs are read exactly ("$1.50" is not "$150", "50% off" is not "$50 off"); an
+      accent matches however it is stored; a line shown whole inside another layer is not called cut short.
+- [x] Tests: 19 in `scriptLinesNamed.test.ts`. Type check and lint clean. Whole suite: 836 of 838 files in one
+      pass (two unrelated files timed out at about 9 s under load, `lib/editingKnowledge/conflicts.test.ts` and
+      `lib/studioFixes.test.ts`); both pass alone (22 tests).
+- [ ] Review round 5 (sentinel, qa).
+- [ ] Left as they are: a short line counts as on when its words sit whole inside any layer, even an opposite
+      sentence ("Open Christmas Day" inside "Not open Christmas Day"); an inch mark in a script line ends the quoted
+      line early (the existing script reader); not seen in a browser, since the result screen needs a paid make.

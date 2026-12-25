@@ -79,13 +79,14 @@ import {
 } from "@/lib/studioClips/creative";
 import { leftOutNotes, renderBlocker, renderBuild } from "./renderBuild";
 import { renderReviewed } from "./makeReviewClient";
+import { scriptLinesNamed } from "@/lib/studioClips/scriptLinesNamed";
 import { correctionsSaid, designMade, designNotes, designWarnings, uncheckedIn, type DesignOutcome } from "./designMade";
 import { designsSeen } from "@/lib/motionSpec/carry";
 import MakeVerdictNote from "./MakeVerdictNote";
 import type { MakeVerdict } from "@/lib/studioClips/makeReview";
 
 type Stage = "setup" | "upload" | "words" | "picture" | "cut" | "render" | "check" | "done" | "error";
-type Result = { creative: Creative; ref: string | null; /** the cut follows a script, so the words on screen are the script's: "own" when the script is the person's own text, "socia" when it is SOCIA's fuller version of what they typed */ scripted: "own" | "socia" | null; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; /** what to know about its animations before posting (designMade.ts) */ designs: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
+type Result = { creative: Creative; ref: string | null; /** the cut follows a script, so SOCIA did not write the words on screen from the clips */ scripted: boolean; /** the script's on-screen lines that are cut short, only close to a line on screen or not on screen, read from the video as rendered (lib/studioClips/scriptLinesNamed.ts) */ missing: string[]; /** the video really has a voiced voiceover */ voice: boolean; /** a voiceover was asked for and couldn't be made: why */ voiceNote: string | null; buildId: string; title: string; blob: Blob; url: string; rawUrl: string | null; stats: QuickStats; clips: number; clipsUsed: number; picture: boolean; prompt: string; fx: SceneFxId[]; notes: string[]; /** what to know about its animations before posting (designMade.ts) */ designs: string[]; lines: string[]; report: RenderReport | null; /** what SOCIA found when it watched the finished video; null where that check is off */ verdict: MakeVerdict | null; edl: Edl; look: string; music: string | null; width: number; height: number };
 /** Create post for a saved draft; "now" opens it set to Publish now (still confirmed there). */
 const createHref = (postId: string, next: "schedule" | "now") => `/create?post=${encodeURIComponent(postId)}${next === "now" ? "&intent=now" : ""}`;
 
@@ -821,7 +822,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
       setResult({
         creative: choice.creative, ref: choice.ref?.name ?? null, voice: Boolean(kept.voiceover?.on && kept.voiceover.lines.some((l) => l.path)), voiceNote,
         buildId: id, title, blob: out.blob, url, rawUrl: data.sources.length === 1 ? data.sources[0].url : null, stats: st, clips: data.sources.length, clipsUsed: used, picture: viaPicture.current, prompt: choice.prompt.trim(), fx: choice.fx,
-        notes: [...brollNotes(cut.notes, kept), ...aiNotes, ...musicNotes, ...leftOutNotes(out)], scripted: followsScript(kept.brief) ? (scriptBeats(kept.brief?.prompt).length ? "own" : "socia") : null, designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
+        notes: [...brollNotes(cut.notes, kept), ...aiNotes, ...musicNotes, ...leftOutNotes(out)], scripted: followsScript(kept.brief), missing: scriptLinesNamed(kept, kept.brief), designs: designed ? designWarnings(designed, animated) : [], lines: kept.text.map((t) => t.text.trim()).filter(Boolean), report: out.report, verdict, edl: kept, look: chosen.id, music: musicName, width: out.width, height: out.height,
       });
       setStage("done");
       onRunning?.(false);
@@ -1320,6 +1321,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             {result.picture && result.lines.length > 0 && (
               <p className="qe-fine">{result.scripted ? "The words on screen" : "SOCIA wrote the words on screen from what it saw in the clips"}: {result.lines.map((l) => `"${l.replace(/\n/g, " ")}"`).join(", ")}. Read them before you post; retype or remove them in the editor, under Words.</p>
             )}
+            {result.missing.map((m, i) => <p key={i} className="qe-fine">{m}</p>)}
             {heard?.note && <p className="qe-fine">{heard.note}</p>}
             {result.notes.length > 0 && (
               <details className="qe-notes">
