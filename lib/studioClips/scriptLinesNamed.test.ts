@@ -23,7 +23,7 @@ const seven = [
 ];
 const CALL = "Call today to place your holiday order 📞", MERRY = "Merry Christmas from our family to yours 🎄";
 const q = (l: string) => `\u201c${l}\u201d`;
-const NOT = (l: string, whose = "your") => `Not on screen from ${whose} script: ${l}. You can add ${l.includes("\u201d, ") ? "them" : "it"} in the editor, under Words.`;
+const NOT = (l: string, whose = "your") => `Not on screen from ${whose} script: ${l}.`;
 const mine = { prompt: script, guide };
 const two = (a: string, b: string) => `1. 0 to 5s\nFilm: A pizza.\nOn screen: "${a}"\n\n2. 5 to 10s\nFilm: A box.\nOn screen: "${b}"\n`;
 const states = (edl: Edl, s: string) => scriptLineStates(edl, s).map((x) => x.state);
@@ -60,16 +60,22 @@ describe("a script's lines that are not on the cut are named", () => {
 
   it("says what the person can do truthfully when the video has no room, or room for fewer lines than are missing", () => {
     const filler = (n: number) => Array.from({ length: n }, (_, i) => line(`x${i}`, 26.4 + i * 0.5, 26.8 + i * 0.5, `Extra ${i}`));
-    const lead = `Not on screen from your script: ${q(CALL)}, ${q(MERRY)}. `;
-    expect(scriptLinesNamed(remake([...seven, ...filler(5)]), mine)).toEqual([`${lead}The video already has 12 lines of text, the most it holds, so one has to come off for each line you add in the editor, under Words.`]);
-    expect(scriptLinesNamed(remake([...seven, ...filler(4)]), mine)).toEqual([`${lead}The video holds 12 lines of text and has 11, so there is room for only 1 more in the editor, under Words.`]);
-    expect(scriptLinesNamed(remake([...seven, ...filler(3)]), mine)).toEqual([`${lead}You can add them in the editor, under Words.`]);
+    const lead = `Not on screen from your script: ${q(CALL)}, ${q(MERRY)}.`;
+    expect(scriptLinesNamed(remake([...seven, ...filler(5)]), mine)).toEqual([`${lead} The video already has 12 lines of text, the most it holds, so one has to come off for each line you add in the editor, under Words.`]);
+    expect(scriptLinesNamed(remake([...seven, ...filler(4)]), mine)).toEqual([`${lead} The video holds 12 lines of text and has 11, so there is room for only 1 more in the editor, under Words.`]);
+    expect(scriptLinesNamed(remake([...seven, ...filler(3)]), mine)).toEqual([lead]);
   });
 
-  it("does not say a line can be added when it is longer than any line of text can be", () => {
-    const long = "Order today for the holidays and get a free tray of garlic knots with every large pizza you pick up";
-    expect(long.length).toBeGreaterThan(80);
-    expect(scriptLinesNamed(cutOf([0, 5, 10], [line("t2", 6, 9, "Bye now")]), { prompt: two(long, "Bye now"), guide })).toEqual([`Not on screen from your script, and longer than a line of text can be (80 characters): ${q(long)}.`]);
+  it("only names a missing line, whatever its length or emoji: nothing is said about typing it in", () => {
+    for (const l of ["Order today for the holidays and get a free tray of garlic knots with every large pizza you pick up", "Bring the whole family in this Christmas Eve for dinner, and dessert is on us all night", "Merry Christmas from all of us at the pizza shop in Hermitage, see you soon 🎄🎁🍕", "Open late"]) {
+      expect(scriptLinesNamed(cutOf([0, 5, 10], [line("t2", 6, 9, "Bye now")]), { prompt: two(l, "Bye now"), guide })).toEqual([NOT(q(l))]);
+    }
+  });
+
+  it("reads SOCIA's fuller version when the person's own text has timed beats but no on-screen lines", () => {
+    const bare = "1. 0 to 5s\nFilm: A pizza.\n\n2. 5 to 10s\nFilm: A box.\n";
+    expect(scriptLinesNamed(cutOf([0, 5, 10], []), { prompt: bare, expanded: two("Open late", "Bye now"), guide })).toEqual([NOT(`${q("Open late")}, ${q("Bye now")}`, "the")]);
+    expect(scriptLinesNamed(cutOf([0, 5, 10], []), { prompt: bare, expanded: null, guide })).toEqual([]);
   });
 });
 
@@ -131,6 +137,13 @@ describe("which lines count as on the cut", () => {
     expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "Large pasta $1250"), line("t2", 6, 9, "1,000 pies sold")]), two("Large pasta $12.50", "1,000 pies sold!"))).toEqual(["close", "on"]);
     expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "$1.50 slices."), line("t2", 6, 9, "50% OFF")]), two("$1.50 slices", "50% off"))).toEqual(["on", "on"]);
     expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, "Cafe\u0301 open"), line("t2", 6, 9, "Bye now")]), two("Caf\u00e9 open", "Bye now"))).toEqual(["on", "on"]);
+  });
+
+  it("tells numbers joined by a sign apart, and takes spacing and listing commas as the same", () => {
+    const off = (a: string, b: string) => expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, b), line("t2", 6, 9, "Bye now")]), two(a, "Bye now"))[0], `${a} / ${b}`).not.toBe("on");
+    const on = (a: string, b: string) => expect(states(cutOf([0, 5, 10], [line("t1", 1, 4, b), line("t2", 6, 9, "Bye now")]), two(a, "Bye now"))[0], `${a} / ${b}`).toBe("on");
+    for (const [a, b] of [["1/2 price pizza", "12 price pizza"], ["Slices $5-10", "Slices $510"], ["Open till 5:30", "Open till 530"], ["Save .50 today", "Save 50 today"], ["5+ years", "5 years"], ["Open 24/7", "Open 247"], ["Open 9-5", "Open 95"], ["Slices $.50", "Slices $50"], ["Buy 2+1", "Buy 21"], ["1,000 sold", "1000 sold"], ["Now here", "Nowhere"]]) off(a, b);
+    for (const [a, b] of [["Pick 7,8,9", "Pick 7, 8, 9"], ["5% off", "5 % off"], ["Open till 5:30pm", "Open till 5:30 PM."], ["Open 9-5", "Open 9\u20135!"], ["Slices $ 5", "slices $5"], ["Since 1985.", "Since 1985"], ["Salvo\u2019s to-go", "Salvo's to go"], ["24/7", "24/7 🎄"]]) on(a, b);
   });
 
   it("says it of several lines in the plural when lines close to them are on", () => {

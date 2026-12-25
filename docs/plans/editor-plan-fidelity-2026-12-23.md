@@ -518,3 +518,24 @@ Fifth version, on Noah's word after round 4 failed with both reviewers on the sa
 - [ ] Left as they are: a short line counts as on when its words sit whole inside any layer, even an opposite
       sentence ("Open Christmas Day" inside "Not open Christmas Day"); an inch mark in a script line ends the quoted
       line early (the existing script reader); not seen in a browser, since the result screen needs a paid make.
+
+### The script's last lines, the length sentence dropped (2026-12-25, Noah: "yes, drop the length sentence and review again")
+
+Sixth version, on Noah's word after round 5 failed with both reviewers on one sentence.
+
+- [x] A missing line is only named: "Not on screen from your script: ...". Nothing is said about whether it can be
+      typed in, because how long a line may be depends on its style (80, or 89 for a designed line). The one
+      sentence about adding is the room for it (12 lines of text), which holds for a line of any length.
+- [x] Numbers are read with their signs: "1/2" is not "12", "5:30" not "530", "24/7" not "247", "$5-10" not
+      "$510", ".50" not "50", "5+" not "5", "1,000" not "1000". Words are no longer run together ("Now here" is
+      not "Nowhere"). Spacing and listing commas do not count ("5 %" is "5%", "7,8,9" is "7, 8, 9", "5:30pm" is
+      "5:30 PM").
+- [x] The script read is the one the checks read: SOCIA's fuller version when the person's own text has timed
+      beats but no on-screen lines.
+- [x] Tests: 21 in `scriptLinesNamed.test.ts`. Type check and lint clean; whole suite 838 files, 9,010 tests, in
+      one pass.
+- [ ] Review round 6 (sentinel, qa).
+- [ ] Left as they are: a script used with a reference Reel or a plan names nothing, because SOCIA does not treat
+      that video as following the script (the existing checks do the same); a short line counts as on when its
+      words sit whole inside any layer, even an opposite sentence; an inch mark ends a quoted script line early
+      (the existing script reader); not seen in a browser, since the result screen needs a paid make.

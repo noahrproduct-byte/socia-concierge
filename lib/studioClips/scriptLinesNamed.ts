@@ -12,22 +12,32 @@
 // check: SOCIA's own review of the video runs after the check and can take a line or a shot off, and a check that
 // fails must not leave the lines unnamed (review round 4).
 import { followsScript, scriptBeats, scriptSeconds } from "@/lib/assistant/editorBrief";
-import { MAX_TEXT_LAYERS, TEXT_PRESETS } from "@/lib/textPresets";
+import { MAX_TEXT_LAYERS } from "@/lib/textPresets";
 import { edlDurationSec } from "./edl";
 import type { Edl, EdlText } from "./types";
 
+/** A sign that is part of a number, kept inside its word. */
+const sign = (m: string) => `\uE000${m.codePointAt(0)}\uE001`;
 /**
- * The words of a line in order: letters and digits, with a money or percent sign and the point or comma inside a
- * number kept, so "$1.50" is not "$150" and "50% off" is not "$50 off". Punctuation, line breaks, case and emoji
- * do not count, and an accent is the same however it is stored.
+ * The words of a line in order. Punctuation, line breaks, case and emoji do not count, and an accent is the same
+ * however it is stored. Numbers are read exactly: a sign between two digits ("1.50", "1/2", "5:30", "9-5", the
+ * comma in "1,000"), a point that starts a number (".50"), a plus after one ("5+") and a money or percent sign
+ * stay in the word, so "$1.50" is not "$150" and "24/7" is not "247". A comma that only lists numbers ("7,8,9")
+ * and a space before a percent sign, after a money sign or between a number and its unit ("5 pm") do not count.
  */
-const words = (s: string) => s.normalize("NFC").toLowerCase().replace(/(?<=\d)\.(?=\d)/g, "\u0001").replace(/(?<=\d),(?=\d)/g, "\u0002").split(/[^\p{L}\p{N}\p{Sc}%\u0001\u0002]+/u).filter(Boolean);
-/** A line's words run together: a line is on the cut when its words are. A line with no words is itself. */
-const key = (s: string) => words(s).join("") || s.trim().toLowerCase();
+const words = (s: string) => s.normalize("NFC").toLowerCase()
+  .replace(/[\u2010-\u2015\u2212]/g, "-")
+  .replace(/(?<=\d)\s+%/g, "%").replace(/(\p{Sc})\s+(?=[\d.])/gu, "$1")
+  .replace(/(?<=\d),(?=\d{3}(?!\d))/g, sign)
+  .replace(/(?<=\d)[^\p{L}\p{N}\s,\uE000\uE001](?=\d)/gu, sign)
+  .replace(/(?<![\p{L}\p{N}\uE001])\.(?=\d)/gu, sign)
+  .replace(/(?<=\d)\+/g, sign)
+  .replace(/(?<=\d)(?=\p{L})/gu, " ")
+  .split(/[^\p{L}\p{N}\p{Sc}%\uE000\uE001]+/u).filter(Boolean);
+/** A line's words with one space between them: a line is on the cut when its words are. A line with no words is itself. */
+const key = (s: string) => words(s).join(" ") || s.trim().toLowerCase();
 /** Whether one run of words sits whole inside another. */
 const inside = (hay: string[], run: string[]) => run.length > 0 && hay.some((_, i) => run.every((w, n) => hay[i + n] === w));
-/** The most characters a line of text holds in any style the editor offers (lib/textPresets.ts). */
-const LONGEST = Math.max(...Object.values(TEXT_PRESETS).map((p) => p.maxChars));
 const cs = (n: number) => Math.round(n * 100);
 /** A line on the cut is close to a script line when they share this share of their words, and two at least. */
 const CLOSE = 0.6;
@@ -97,31 +107,32 @@ const nth = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "r
  * What the result screen is told about a script's on-screen lines, read from the cut as it finally is: each line
  * that is cut short, each that is only close to a line on screen, and each that is not on screen. Nothing for a
  * cut that does not follow a script (editorBrief.ts followsScript) or that has every line. The script is the one
- * the checks read: the person's own text when that is a timed script ("your script"), else SOCIA's fuller version
- * of what they typed ("the script"). The cut is never changed, and this never throws.
+ * the checks read (editorBrief.ts scriptChecksFor): the person's own text when it has on-screen lines ("your
+ * script"), else SOCIA's fuller version of what they typed ("the script"). A line is only named, with no word on
+ * whether it can be typed in: how long a line may be depends on its style. The cut is never changed, and this
+ * never throws.
  */
 export function scriptLinesNamed(final: Edl, brief: { prompt?: string | null; expanded?: string | null; guide?: string | null } | null | undefined): string[] {
   try {
-    const own = scriptBeats(brief?.prompt).length > 0;
-    const script = followsScript(brief) ? (own ? brief?.prompt : brief?.expanded) : null;
+    const lined = (t: string | null | undefined) => scriptBeats(t).some((b) => b.lines.length > 0);
+    const own = lined(brief?.prompt);
+    const script = followsScript(brief) ? (own ? brief?.prompt : lined(brief?.expanded) ? brief?.expanded : null) : null;
     if (!script) return [];
     const states = scriptLineStates(final, script);
     const name = (x: LineState) => `\u201c${x.line}\u201d${x.of > 1 ? ` (the ${nth(x.nth)} of ${x.of} times)` : ""}`;
     const list = (pick: (x: LineState) => boolean) => [...new Set(states.filter(pick).map(name))];
     const short = list((x) => x.state === "short"), close = list((x) => x.state === "close");
-    // A line longer than any style holds cannot be typed whole in the editor: nothing is said about adding it.
-    const off = list((x) => x.state === "off" && x.line.length <= LONGEST), long = list((x) => x.state === "off" && x.line.length > LONGEST);
+    const off = list((x) => x.state === "off");
     const whose = own ? "your script" : "the script";
-    const it = (n: number) => (n === 1 ? "it" : "them");
     const room = MAX_TEXT_LAYERS - final.text.length;
-    const how = room >= off.length ? `You can add ${it(off.length)} in the editor, under Words.`
-      : room <= 0 ? `The video already has ${MAX_TEXT_LAYERS} lines of text, the most it holds, so one has to come off for each line you add in the editor, under Words.`
-      : `The video holds ${MAX_TEXT_LAYERS} lines of text and has ${final.text.length}, so there is room for only ${room} more in the editor, under Words.`;
+    // The one thing said about adding a line is the room for it, which holds for a line of any length.
+    const how = room >= off.length ? ""
+      : room <= 0 ? ` The video already has ${MAX_TEXT_LAYERS} lines of text, the most it holds, so one has to come off for each line you add in the editor, under Words.`
+      : ` The video holds ${MAX_TEXT_LAYERS} lines of text and has ${final.text.length}, so there is room for only ${room} more in the editor, under Words.`;
     return [
       ...(short.length ? [`Cut short on screen: ${short.join(", ")}.`] : []),
       ...(close.length ? [`Not word for word on screen from ${whose}, but ${close.length === 1 ? "a line close to it is" : "lines close to them are"}: ${close.join(", ")}.`] : []),
-      ...(off.length ? [`Not on screen from ${whose}: ${off.join(", ")}. ${how}`] : []),
-      ...(long.length ? [`Not on screen from ${whose}, and longer than a line of text can be (${LONGEST} characters): ${long.join(", ")}.`] : []),
+      ...(off.length ? [`Not on screen from ${whose}: ${off.join(", ")}.${how}`] : []),
     ];
   } catch {
     return [];
