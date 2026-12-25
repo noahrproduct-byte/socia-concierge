@@ -402,7 +402,15 @@ is rewritten; the step runs in the make screen's check before the lines are part
       finding above, the route's step (`scriptLinesPut`) and its place in the route, and 3,000 generated cuts (no added
       line shares a moment with text or a graphic, none under a second, nothing of the person's moves, a second run
       adds nothing).
-- [ ] Review round 2 (sentinel, qa). A second fail means Blocked for Noah.
+- [x] Review round 2, 2026-12-24 at 5122892c: sentinel FAILED. Blocked for Noah (failed twice).
+      Blockers: (1) rewording a SOCIA line back to the script's words does not check what else is on screen, so it
+      can land on a line the person timed; (2) a missing line the request check called done is neither put on nor
+      named; (3) the check's verdict is read only when an item quotes the whole line, so typed words such as
+      "say Call now instead of Call today" or "leave out the Merry Christmas line" are undone.
+      Should-fix: "found no free moment" is said when the reason is the 12-layer limit or a later repair; a short
+      line counts as on when its letters sit inside another word; a different line can be overwritten as reworded;
+      a reworded line can stay under a second; the result label lists text that is not the script's.
+      Held: added and moved lines never overlap text, run under a second or pass the end (6,000 cuts of sentinel's own).
 - [ ] Named limits, left as they are: a line the request check wrongly judged done stays missing and is not named;
       a reworded line that shares under 60% of its words gets the script's line beside it, not in its place; the beat
       times are the script's scaled to the cut's length, so a beat SOCIA cut much shorter gives its line less room.
