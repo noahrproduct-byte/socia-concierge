@@ -440,6 +440,12 @@ Third attempt, on Noah's word after the board row was Blocked. The step now only
       Should-fix: a line used twice can be silent for one use when one close layer covers both; a cut-off long line
       (not marked shortened) counts as on; a line whose words sit inside a longer line elsewhere in the video is
       added again; a second run is not the same object in 15 of 12,000 cuts (the route runs it once).
+      Sentinel FAILED it too, same root (`linesCheckWants`), plus: an earlier correction that quotes a line
+      ("never put <line> on screen", from a lesson) lets the line on; a paraphrased ask ("leave out the last line",
+      "no Christmas greeting at the end") is not seen when the check still lists the plan line. Should-fix: "You can
+      add it in the editor" is untrue at 12 lines; the script's own Say text, read as a request, can hold a line
+      back; an ask is cut to 160 characters, so a line over about 110 can only be named. Round 2's findings 1, 2, 5
+      to 8 are fixed; the close rule hid nothing.
       Held (12,000 cuts, 20,997 lines added): no existing text changed, no overlap with text or graphics, none under
       a second or past the end, nothing of the person's moved, at most 12 layers.
 - [ ] Named limits, left as they are: adding depends on the request check listing the line with its words in the
