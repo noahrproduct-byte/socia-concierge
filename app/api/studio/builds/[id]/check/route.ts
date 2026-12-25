@@ -58,7 +58,7 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
       catch (e) { console.error("[studio] script lines:", e instanceof Error ? e.message : e); return { checked, filled: null, notes: () => [] }; }
     })();
     const lined = lines.checked;
-    if (lined !== checked) cutAfter("Script lines put on", lined.edl, { added: lines.filled?.added, reworded: lines.filled?.reworded });
+    if (lined !== checked) cutAfter("Script lines put on", lined.edl, { added: lines.filled?.added });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
     // One line at a time in each place before the repair (oneAtATime.ts linesOneAtATime): the request check can put

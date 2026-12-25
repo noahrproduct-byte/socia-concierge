@@ -1318,7 +1318,7 @@ export default function QuickEdit({ viewerId, locals, uploading, projectId, unde
             <p className="qe-fine" hidden={held}>Schedule and Publish now open the video in Create post with its caption, where you pick the platforms, the time or the recommended time, and each platform&apos;s settings before anything goes out. After saving, you can also ask SOCIA, for example: schedule my newest draft for Friday at 6pm.</p>
             {draft.phase === "error" && <p className="qe-err" role="alert"><AlertTriangle size={14} aria-hidden /> {draft.message}</p>}
             {result.picture && result.lines.length > 0 && (
-              <p className="qe-fine">{result.scripted === "own" ? "The words on screen are your script's own lines" : result.scripted === "socia" ? "The words on screen are the lines of the script SOCIA wrote from your words" : "SOCIA wrote the words on screen from what it saw in the clips"}: {result.lines.map((l) => `"${l.replace(/\n/g, " ")}"`).join(", ")}. Read them before you post; retype or remove them in the editor, under Words.</p>
+              <p className="qe-fine">{result.scripted ? "The words on screen" : "SOCIA wrote the words on screen from what it saw in the clips"}: {result.lines.map((l) => `"${l.replace(/\n/g, " ")}"`).join(", ")}. Read them before you post; retype or remove them in the editor, under Words.</p>
             )}
             {heard?.note && <p className="qe-fine">{heard.note}</p>}
             {result.notes.length > 0 && (

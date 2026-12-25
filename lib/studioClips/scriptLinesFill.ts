@@ -2,16 +2,19 @@
 // remake of the Salvo's script came back with 7 of its 9 lines; the check's own "add this line" steps were not in a
 // shape the editor takes, so nothing put them on. The live make of 2026-12-24 had 8 of 9). No model call: the lines
 // and their beats are read from the script's fixed headings (lib/assistant/editorBrief.ts), the same reading the
-// checks use. The request check reads what the person typed with the script, so a line it judged done is left alone
-// (linesCheckDone): a line they asked to leave out, or one it accepted in other words, is never added here.
+// checks use.
+//
+// Narrowed 2026-12-25 on Noah's word after the second review failed: this step only ever adds a line. It never
+// rewords one. A line is added only when its words are nowhere on the cut, no line close to it is on during its
+// beat, and the request check, which reads what the person typed, still lists it as a line of the script and has
+// no ask of the person's own about it (linesCheckWants). Every other line that is not on screen is named.
 //
 // Rewritten 2026-12-24 after the first version failed review (881b2123). What changed, by finding:
 //   - an added line never shares a moment with any other text or graphic: it goes in time nothing else is on;
 //   - a line too long for the screen, stored shortened, is the same line the next time (not added twice);
 //   - a line the script uses in two beats is looked for once per use;
 //   - no line is put on for under a second (captionClear.ts LINE_MIN_SEC);
-//   - the person's typed words are read by the request check, and a line it judged done is not put on; the notes
-//     say "your script" only when the script is the person's own text, not SOCIA's fuller version of it.
+//   - the notes say "your script" only when the script is the person's own text, not SOCIA's fuller version of it.
 // Times are worked in whole hundredths of a second, as oneAtATime.ts does.
 import { followsScript, scriptBeats, scriptSeconds } from "@/lib/assistant/editorBrief";
 import { MAX_TEXT_LAYERS, designedLine, fitLine, presetForLine } from "@/lib/textPresets";
@@ -23,8 +26,11 @@ import type { CheckItem } from "./requestCheck";
 import type { Edl, EdlText } from "./types";
 
 /** Letters and digits only: a line is on the cut when its words are, whatever its punctuation, line break or emoji. */
-const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-/** The words of a line, for telling a reworded line from a different one. */
+const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") || s.trim().toLowerCase();
+/** The words of a line in order, and whether one run of words sits whole inside another. */
+const words = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const inside = (hay: string[], run: string[]) => run.length > 0 && hay.some((_, i) => run.every((w, n) => hay[i + n] === w));
+/** The words of a line, for telling a line close to another from a different one. */
 const tokens = (s: string) => new Set(s.toLowerCase().split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]+/gu, "")).filter(Boolean));
 const cs = (n: number) => Math.round(n * 100);
 /** The pause left between a line and whatever is on before or after it, and the least time a line is given. */
@@ -32,12 +38,12 @@ const GAP = 15, LEAST = cs(LINE_MIN_SEC);
 /** What a line needs to be read (pacing.ts), and the most it is left up when there is time to spare. */
 const need = (line: string) => Math.max(LEAST, cs(minReadSec(line)));
 const most = (line: string) => Math.max(250, need(line) * 2);
-/** A line SOCIA reworded is taken for the script's line when they share this share of their words, and two at least. */
-const REWORDED = 0.6;
+/** A line on the cut is close to a script line when they share this share of their words, and two at least. */
+const CLOSE = 0.6;
 
 type Span = { at: number; end: number };
 /** One use of a line by the script: its beat, its place in the beat, and the layer that holds it on the cut. */
-type Use = { beat: number; i: number; line: string; key: string; held: string | null; /** the layer holds only this line, word for word */ own: boolean };
+type Use = { beat: number; i: number; line: string; key: string; held: string | null; /** the layer holds only this line, word for word */ own: boolean; /** a layer on during the beat that is close to the line without being it */ close: string | null };
 type Beat = { from: number; to: number };
 
 /** The cut's time each beat of the script covers, in hundredths: the script's own times scaled to the cut's length. */
@@ -61,10 +67,11 @@ const away = (t: EdlText, b: Beat) => Math.max(0, cs(t.at) - b.to, b.from - cs(t
  * Each use of a line by the script, with the layer that holds it. A layer holds a use when its words are the line's
  * (or the line's beginning, on a layer stored shortened); each layer holds one use, the nearest to its beat, so a
  * line the script uses twice needs two layers. A use still without one is held by a layer on during its beat that
- * has the line's words inside its own (two lines merged into one).
+ * is no script line itself and has the line's words, whole and in order, inside its own (two lines merged into
+ * one). A use still without one is marked close when a layer on during its beat shares most of its words.
  */
 function uses(texts: EdlText[], beats: ReturnType<typeof scriptBeats>, spans: Beat[]): Use[] {
-  const all: Use[] = beats.flatMap((b, bi) => b.lines.map((line, i) => ({ beat: bi, i, line, key: key(line), held: null, own: false })).filter((u) => u.key));
+  const all: Use[] = beats.flatMap((b, bi) => b.lines.map((line, i) => ({ beat: bi, i, line, key: key(line), held: null, own: false, close: null })).filter((u) => u.key));
   const keys = new Map(texts.map((t) => [t.id, key(t.text)]));
   const same = (t: EdlText, u: Use) => { const k = keys.get(t.id) ?? ""; return k === u.key || (k.length >= 8 && u.key.startsWith(k) && (t.shortened === true || k.length >= 60)); };
   // Nearest first over every use and layer, so the one layer of a line the script uses twice goes to the beat it is in.
@@ -74,35 +81,51 @@ function uses(texts: EdlText[], beats: ReturnType<typeof scriptBeats>, spans: Be
     if (p.u.held || taken.has(p.t.id)) continue;
     p.u.held = p.t.id; p.u.own = true; taken.add(p.t.id);
   }
+  const wordsOf = new Map(texts.map((t) => [t.id, words(t.text)]));
   for (const u of all) {
     if (u.held || u.key.length < 4) continue;
+    const mine = words(u.line);
     const wide = { from: spans[u.beat].from - 100, to: spans[u.beat].to + 100 };
-    const merged = texts.find((t) => { const k = keys.get(t.id) ?? ""; return k.length > u.key.length && k.includes(u.key) && away(t, wide) === 0; });
+    const merged = texts.find((t) => { const w = wordsOf.get(t.id) ?? []; return !taken.has(t.id) && w.length > mine.length && inside(w, mine) && away(t, wide) === 0; });
     if (merged) u.held = merged.id;
+  }
+  const holds = new Set(all.map((u) => u.held).filter(Boolean)), near = new Set<string>();
+  for (const u of all) {
+    if (u.held) continue;
+    const mine = tokens(u.line);
+    const best = texts.filter((t) => !holds.has(t.id) && !near.has(t.id) && away(t, spans[u.beat]) === 0)
+      .map((t) => { const theirs = tokens(t.text); const shared = [...mine].filter((w) => theirs.has(w)).length; return { t, shared, part: shared / Math.max(mine.size, theirs.size, 1) }; })
+      .filter((c) => c.shared >= 2 && c.part >= CLOSE).sort((a, b) => b.part - a.part)[0];
+    if (best) { u.close = best.t.id; near.add(best.t.id); }
   }
   return all;
 }
 
-/** The script's on-screen lines that are not on the cut, once per use, in the script's order. Empty for a text that is not a timed script. */
+/** The script's on-screen lines that are not on the cut and have no line close to them on it, once per use, in the script's order. Empty for a text that is not a timed script. */
 export function scriptLinesMissing(edl: Edl, script: string | null | undefined): string[] {
   const at = beatSpans(edl, script);
-  return at ? uses(edl.text, at.beats, at.spans).filter((u) => !u.held).map((u) => u.line) : [];
+  return at ? uses(edl.text, at.beats, at.spans).filter((u) => !u.held && !u.close).map((u) => u.line) : [];
 }
 
 /**
- * The script's lines the request check judged done: lines named in something it found met (requestCheck.ts CheckItem
- * ask) and in nothing it found not done. The check reads what the person typed with the script, so such a line is
- * left alone even when its exact words are not on the cut: they asked to leave it out, or the check took a line in
- * other words for it. Empty when the check did not run.
+ * The script's lines this step may put on, going by the request check's answer (requestCheck.ts CheckItem). The
+ * check reads what the person typed with the script and lists each line of the script it still holds the cut to
+ * ("unless what they wrote says otherwise"). A line may be put on when some item quotes it whole, and no ask of the
+ * person's own is about it: an item from their request that names the line, or two words running of it, holds the
+ * line back, unless it quotes the whole line and is not yet done. Nothing when the check did not run. A line held
+ * back is still named when it is not on screen (scriptLineNotes).
  */
-export function linesCheckDone(items: CheckItem[], script: string | null | undefined): string[] {
-  // Longest first, each taken out of the item's words once found: a short line ("Christmas Eve") is not read into an
-  // item that is about a longer line holding the same words ("Christmas Eve + Christmas Day").
-  const lines = [...new Set(scriptBeats(script).flatMap((b) => b.lines))].map((l) => ({ l, k: key(l) })).filter((x) => x.k.length >= 4).sort((a, b) => b.k.length - a.k.length);
-  const named = (text: string) => { let rest = key(text); return new Set(lines.filter((x) => { if (!rest.includes(x.k)) return false; rest = rest.split(x.k).join(" "); return true; }).map((x) => x.k)); };
-  const done = new Set(items.filter((i) => i.met).flatMap((i) => [...named(i.ask)]));
-  const open = new Set(items.filter((i) => !i.met).flatMap((i) => [...named(`${i.ask} ${i.fix}`)]));
-  return scriptBeats(script).flatMap((b) => b.lines).filter((l, i, all) => all.indexOf(l) === i && done.has(key(l)) && !open.has(key(l)));
+export function linesCheckWants(items: CheckItem[], script: string | null | undefined): string[] {
+  const big = (w: string[]) => w.filter((x) => x.length >= 3);
+  const asks = items.map((i) => ({ i, all: words(i.ask), big: big(words(i.ask)) }));
+  return [...new Set(scriptBeats(script).flatMap((b) => b.lines))].filter((l) => {
+    const mine = words(l), run = big(mine);
+    if (key(l).length < 4 || !mine.length) return false;
+    const whole = (a: (typeof asks)[number]) => inside(a.all, mine);
+    const about = (a: (typeof asks)[number]) => whole(a) || run.slice(1).some((w, n) => inside(a.big, [run[n], w]));
+    const held = asks.some((a) => a.i.from === "request" && about(a) && !(whole(a) && !a.i.met));
+    return !held && asks.some(whole);
+  });
 }
 
 /** The stretches of `lo` to `hi` that nothing in `taken` is on, a pause clear of each. */
@@ -146,18 +169,18 @@ function layer(id: string, line: string, span: Span): EdlText {
 
 export type Filled = {
   edl: Edl;
-  /** lines put on as new text */
+  /** lines put on, once per use */
   added: string[];
-  /** lines whose own words were put back on a line SOCIA had reworded */
-  reworded: string[];
-  /** lines there was no free moment for (or the cut already holds MAX_TEXT_LAYERS) */
+  /** lines this step tried to put on and found no room for */
   left: string[];
+  /** every line still not on the cut when the step was done, once per use: for telling later what a later step took off */
+  rest: string[];
 };
 
 /**
- * The cut with the script's missing on-screen lines on it. `done`: lines the request check judged done, which are
- * left alone (linesCheckDone); a line that sits only in the cut's closing-ask note is put on all the same, because
- * that note is never drawn (edl.ts `cta`). `busy`: when a graphic is on (lineClear.ts graphicTimes).
+ * The cut with the script's missing on-screen lines on it. `wanted`: the only lines that may be put on
+ * (linesCheckWants); without it, every missing line. `busy`: when a graphic is on (lineClear.ts graphicTimes).
+ * No line already on the cut has its words changed.
  *
  * In the script's order, beat by beat:
  *   1. A line of SOCIA's on during the beat that says the missing line in other words (most of its words shared) gets
@@ -172,18 +195,19 @@ export type Filled = {
  * A line the person timed is never moved or reworded, a beat with all its lines is untouched, and no line is put on
  * for under a second or past the ending card. The same object comes back when nothing changed. Pure.
  */
-export function fillScriptLines(edl: Edl, script: string | null | undefined, opts: { done?: string[]; busy?: Busy[] } = {}): Filled {
-  const none: Filled = { edl, added: [], reworded: [], left: [] };
+export function fillScriptLines(edl: Edl, script: string | null | undefined, opts: { wanted?: string[]; busy?: Busy[] } = {}): Filled {
+  const none: Filled = { edl, added: [], left: [], rest: [] };
   const at = beatSpans(edl, script);
   if (!at) return none;
   const { beats, spans } = at;
-  const done = new Set((opts.done ?? []).map(key)), note = key(edl.cta ?? "");
+  const wanted = opts.wanted ? new Set(opts.wanted.map(key)) : null;
   const busy: Span[] = (opts.busy ?? []).map((b) => ({ at: cs(b.at), end: cs(b.end) }));
   let texts: EdlText[] = edl.text.map((t) => ({ ...t }));
   const all = uses(texts, beats, spans);
-  const missing = (u: Use) => !u.held && (!done.has(u.key) || note.includes(u.key));
-  if (!all.some(missing)) return none;
-  const added: string[] = [], reworded: string[] = [], left: string[] = [];
+  const missing = (u: Use) => !u.held && !u.close && (!wanted || wanted.has(u.key));
+  const off = () => all.filter((u) => !u.held).map((u) => u.line);
+  if (!all.some(missing)) return { ...none, rest: off() };
+  const added: string[] = [], left: string[] = [];
   const span = (t: EdlText): Span => ({ at: cs(t.at), end: cs(t.end) });
   const byId = (id: string | null) => texts.find((t) => t.id === id) ?? null;
   const put = (u: Use, s: Span) => {
@@ -193,20 +217,6 @@ export function fillScriptLines(edl: Edl, script: string | null | undefined, opt
     u.held = `ts${n}`; u.own = true;
     added.push(u.line);
   };
-
-  // 1. The script's words back on a line SOCIA reworded.
-  for (const u of all.filter(missing)) {
-    const mine = tokens(u.line);
-    const holds = new Set(all.map((x) => x.held).filter(Boolean));
-    const near = texts.filter((t) => !t.byPerson && !holds.has(t.id) && away(t, spans[u.beat]) === 0)
-      .map((t) => { const theirs = tokens(t.text); const shared = [...mine].filter((w) => theirs.has(w)).length; return { t, shared, part: shared / Math.max(mine.size, theirs.size, 1) }; })
-      .filter((c) => c.shared >= 2 && c.part >= REWORDED).sort((a, b) => b.part - a.part)[0];
-    if (!near) continue;
-    const set = layer(near.t.id, u.line, span(near.t));
-    texts = texts.map((t) => (t.id === near.t.id ? { ...set, at: t.at, end: t.end, role: t.role, ...(t.onWords ? { onWords: true as const } : {}) } : t));
-    u.held = near.t.id; u.own = true;
-    reworded.push(u.line);
-  }
 
   const widestFirst = (a: Span, b: Span) => b.end - b.at - (a.end - a.at) || a.at - b.at;
   beats.forEach((_, bi) => {
@@ -275,30 +285,35 @@ export function fillScriptLines(edl: Edl, script: string | null | undefined, opt
     left.push(...mineAll.filter(missing).map((u) => u.line));
   });
 
-  if (!added.length && !reworded.length) return { ...none, left };
-  return { edl: { ...edl, text: [...texts].sort((a, b) => a.at - b.at) }, added, reworded, left };
+  if (!added.length) return { ...none, left, rest: off() };
+  return { edl: { ...edl, text: [...texts].sort((a, b) => a.at - b.at) }, added, left, rest: off() };
 }
 
 const quoted = (lines: string[]) => lines.map((l) => `\u201c${l}\u201d`).join(", ");
 
 /**
  * What the result screen is told about the script's lines, read from the cut as it finally is (after the lines were
- * parted and the finished-video repair ran): what was put on and is still there, and every line this step tried to
- * put on that is not on screen. `own`: the script is the person's own text ("your script"), not SOCIA's fuller
- * version of what they typed ("the script"). Pure.
+ * parted and the finished-video repair ran): what was put on and is still there, each line left alone because a
+ * line close to it is on, and every other line that is not on screen, whatever the reason. `own`: the script is
+ * the person's own text ("your script"), not SOCIA's fuller version of what they typed ("the script"). Pure.
  */
-export function scriptLineNotes(final: Edl, script: string | null | undefined, filled: Pick<Filled, "added" | "reworded" | "left">, opts: { own: boolean }): string[] {
-  const gone = scriptLinesMissing(final, script).map(key);
-  const on = (lines: string[]) => [...new Set(lines.filter((l) => !gone.includes(key(l))))];
-  const put = on(filled.added), back = on(filled.reworded);
-  const still = [...new Set([...filled.left, ...filled.added, ...filled.reworded].filter((l) => gone.includes(key(l))))];
-  const short = final.text.filter((t) => t.shortened === true && [...put, ...back].some((l) => key(l).startsWith(key(t.text)) && key(l) !== key(t.text))).map((t) => t.text);
-  const whose = opts.own ? "your script" : "the script", its = opts.own ? "your script's" : "the script's";
+export function scriptLineNotes(final: Edl, script: string | null | undefined, filled: Pick<Filled, "added" | "rest">, opts: { own: boolean }): string[] {
+  const at = beatSpans(final, script);
+  const now = at ? uses(final.text, at.beats, at.spans).filter((u) => !u.held) : [];
+  // A line put on that a later step took off again: more of its uses are off the final cut than this step left off.
+  const lost = new Map<string, number>();
+  now.forEach((u) => lost.set(u.key, (lost.get(u.key) ?? 0) + 1));
+  filled.rest.forEach((l) => lost.set(key(l), (lost.get(key(l)) ?? 0) - 1));
+  const put = filled.added.filter((l) => { const n = lost.get(key(l)) ?? 0; if (n > 0) lost.set(key(l), n - 1); return n <= 0; });
+  const close = now.filter((u) => u.close).map((u) => u.line), not = now.filter((u) => !u.close).map((u) => u.line);
+  const short = final.text.filter((t) => t.shortened === true && put.some((l) => key(l).startsWith(key(t.text)) && key(l) !== key(t.text))).map((t) => t.text);
+  const whose = opts.own ? "your script" : "the script";
+  const it = (n: number) => (n === 1 ? "it" : "them");
   return [
     ...(put.length ? [`Put on ${put.length === 1 ? "a line" : `${put.length} lines`} of ${whose} that the cut was missing: ${quoted(put)}.`] : []),
-    ...(back.length ? [`Put ${its} own words back on ${back.length === 1 ? "a line" : `${back.length} lines`} SOCIA had reworded: ${quoted(back)}.`] : []),
-    ...(short.length ? [`Too long for the screen, so shortened: ${quoted(short)}. Retype ${short.length === 1 ? "it" : "them"} in the editor, under Words.`] : []),
-    ...(still.length ? [`Not on screen from ${whose}: ${quoted(still)}. SOCIA found no free moment for ${still.length === 1 ? "it" : "them"}. Add ${still.length === 1 ? "it" : "them"} in the editor, under Words.`] : []),
+    ...(short.length ? [`Too long for the screen, so shortened: ${quoted(short)}. Retype ${it(short.length)} in the editor, under Words.`] : []),
+    ...(close.length ? [`Left alone, because ${close.length === 1 ? "a line close to it is" : "lines close to them are"} already on screen: ${quoted(close)}.`] : []),
+    ...(not.length ? [`Not on screen from ${whose}: ${quoted(not)}. You can add ${it(not.length)} in the editor, under Words.`] : []),
   ];
 }
 
@@ -307,8 +322,8 @@ export function scriptLineNotes(final: Edl, script: string | null | undefined, f
  * lines put on, and what to say about them once the cut is final. The script is the one the checks read
  * (editorBrief.ts scriptChecksFor): the person's own text when that is a timed script, else SOCIA's fuller version
  * of it; nothing happens on a cut that does not follow a script. `checked` comes back as the same object when no
- * line was put on. With the check off or failed there is no verdict to hold a line back, and every missing line is
- * put on, as the script's own guidance asks. Pure.
+ * line was put on. Only lines the check still lists are put on (linesCheckWants), so with the check off or failed
+ * nothing is; the lines not on screen are named either way. Pure, and what it says never throws.
  */
 export function scriptLinesPut<T extends { edl: Edl; changed: boolean; items: CheckItem[] }>(
   checked: T,
@@ -317,10 +332,10 @@ export function scriptLinesPut<T extends { edl: Edl; changed: boolean; items: Ch
 ): { checked: T; filled: Filled | null; notes: (final: Edl) => string[] } {
   const own = scriptBeats(brief?.prompt).length > 0;
   const script = followsScript(brief) ? (own ? brief?.prompt : brief?.expanded) : null;
-  const filled = script ? fillScriptLines(checked.edl, script, { done: linesCheckDone(checked.items, script), busy }) : null;
+  const filled = script ? fillScriptLines(checked.edl, script, { wanted: linesCheckWants(checked.items, script), busy }) : null;
   return {
     checked: filled && filled.edl !== checked.edl ? { ...checked, edl: filled.edl, changed: true } : checked,
     filled,
-    notes: (final) => (filled ? scriptLineNotes(final, script, filled, { own }) : []),
+    notes: (final) => { try { return filled ? scriptLineNotes(final, script, filled, { own }) : []; } catch { return []; } },
   };
 }

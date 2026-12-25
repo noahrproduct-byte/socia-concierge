@@ -414,3 +414,27 @@ is rewritten; the step runs in the make screen's check before the lines are part
 - [ ] Named limits, left as they are: a line the request check wrongly judged done stays missing and is not named;
       a reworded line that shares under 60% of its words gets the script's line beside it, not in its place; the beat
       times are the script's scaled to the cut's length, so a beat SOCIA cut much shorter gives its line less room.
+
+### The script's last lines, narrowed (2026-12-25, Noah: "yes, narrow it and drop the rewording")
+
+Third attempt, on Noah's word after the board row was Blocked. The step now only ever adds a line.
+
+- [x] No rewording. No line already on the cut has its words changed, whoever wrote it.
+- [x] A line is added only when its words are nowhere on the cut (whole words, in order), no line close to it is on
+      during its beat (at least two shared words and 60% of them), and the request check still lists the line and
+      has no ask of the person's own about it (`linesCheckWants`). With the check off, nothing is added.
+- [x] Every line that is not on screen is named, whatever the reason, read from the final cut: put on, shortened,
+      "Left alone, because a line close to it is already on screen", "Not on screen from your script ... You can add
+      it in the editor, under Words." The untrue "SOCIA found no free moment" is gone.
+- [x] A short line is no longer counted as on because its letters sit inside another word, or inside a longer line
+      that is itself a script line. A line the script uses twice gets both notes when one use went on and one did not.
+      A line that is only emoji is looked for and named. The notes can not throw.
+- [x] The result screen's label for a scripted cut is now "The words on screen", with no claim about whose they are.
+- [x] Tests: 30 in `scriptLinesFill.test.ts`, including the second review's three blockers as cases. Type check and
+      lint clean; whole suite 838 files, 9,019 tests.
+- [ ] Review round 3 (sentinel, qa).
+- [ ] Named limits, left as they are: adding depends on the request check listing the line with its words in the
+      item, so a check that rewrites its items adds nothing and the line is only named; a line of one template word
+      ("Read", "Screen") can be read into another line's item; the finished-video repair, which runs after this step,
+      can stretch an old too-short line 0.15 s onto an added one in another place on the frame (1 in 8,000 generated
+      cuts in the second review); beat times are the script's scaled to the cut's length.

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fillScriptLines, linesCheckDone, scriptLineNotes, scriptLinesMissing, scriptLinesPut } from "./scriptLinesFill";
+import { fillScriptLines, linesCheckWants, scriptLineNotes, scriptLinesMissing, scriptLinesPut } from "./scriptLinesFill";
 import { edlDurationSec } from "./edl";
 import { cardTime } from "./lineClear";
 import { minReadSec } from "./pacing";
@@ -40,6 +40,13 @@ const liveCut = (text: EdlText[]) => cutOf([0, 4.1, 5.2, 12.5, 14.9, 17.2, 21.2,
 /** Pairs of lines that share a moment, whatever their place on the frame. */
 const together = (text: EdlText[]) => text.flatMap((a, i) => text.slice(i + 1).filter((b) => Math.round(a.at * 100) < Math.round(b.end * 100) && Math.round(b.at * 100) < Math.round(a.end * 100)).map((b) => `${a.id}/${b.id}`));
 const len = (t: EdlText) => r(t.end - t.at);
+const item = (ask: string, met: boolean, from: CheckItem["from"] = "plan"): CheckItem => ({ ask, met, fix: "", why: "", from });
+/** The request check's item for a line of the script, as the route words it (editorBrief.ts scriptChecksFor). */
+const planned = (l: string, met = false) => item(`Beat 5 (31 to 38 s of the script): the text "${l}" is on screen, word for word, long enough to read`, met);
+const NOT = (l: string, own = true) => `Not on screen from ${own ? "your" : "the"} script: ${l}. You can add ${l.includes(", ") ? "them" : "it"} in the editor, under Words.`;
+const PUT = (l: string, n = 1) => `Put on ${n === 1 ? "a line" : `${n} lines`} of your script that the cut was missing: ${l}.`;
+const CLOSE = (l: string) => `Left alone, because a line close to it is already on screen: ${l}.`;
+const q = (l: string) => `\u201c${l}\u201d`;
 const find = (edl: Edl, words: string) => edl.text.find((t) => t.text.startsWith(words))!;
 
 describe("a script's missing lines are put on the cut", () => {
@@ -50,7 +57,6 @@ describe("a script's missing lines are put on the cut", () => {
     const out = fillScriptLines(edl, script);
     expect(out.added).toEqual([CALL, MERRY]);
     expect(out.left).toEqual([]);
-    expect(out.reworded).toEqual([]);
     expect(out.edl.text.map((t) => t.text).slice(-3)).toEqual(["Salvo's Pizza & Pasta, Hermitage", CALL, MERRY]);
     const [, call, merry] = out.edl.text.slice(-3);
     expect(call.at).toBeGreaterThanOrEqual(26.33);
@@ -84,7 +90,7 @@ describe("a script's missing lines are put on the cut", () => {
     const edl = remake(all);
     const out = fillScriptLines(edl, script);
     expect(out.edl).toBe(edl);
-    expect(out).toMatchObject({ added: [], left: [], reworded: [] });
+    expect(out).toMatchObject({ added: [], left: [], rest: [] });
   });
 
   it("puts a missing middle line after the line before it in its beat", () => {
@@ -172,13 +178,13 @@ describe("which lines count as on the cut", () => {
   });
 
   it("looks for a line the script uses twice once per use, and gives the one layer to the beat it is in", () => {
-    const end = fillScriptLines(cut([line("t3", 20.5, 24, "Open late"), line("t2", 6, 19, long.slice(0, 40), { byPerson: true })]), two, { done: [long] });
+    const end = fillScriptLines(cut([line("t3", 20.5, 24, "Open late"), line("t2", 6, 19, long.slice(0, 40), { byPerson: true })]), two, { wanted: ["Open late"] });
     expect(end.added).toEqual(["Open late"]);
     const put = end.edl.text.find((t) => t.id.startsWith("ts"))!;
     expect(put.at).toBeGreaterThanOrEqual(0);
     expect(put.end).toBeLessThanOrEqual(5);
     expect(end.edl.text.find((t) => t.id === "t3")).toMatchObject({ at: 20.5, end: 24 });
-    const start = fillScriptLines(cut([line("t1", 0, 4, "Open late")]), two, { done: [long] });
+    const start = fillScriptLines(cut([line("t1", 0, 4, "Open late")]), two, { wanted: ["Open late"] });
     expect(start.added).toEqual(["Open late"]);
     expect(start.edl.text.find((t) => t.id.startsWith("ts"))!.at).toBeGreaterThanOrEqual(20);
   });
@@ -190,51 +196,82 @@ describe("which lines count as on the cut", () => {
     expect(fillScriptLines(edl, script).edl).toBe(edl);
   });
 
-  it("puts the script's words back on a line of SOCIA's that says it in other words, in the same time", () => {
-    const text = [...seven.slice(0, 5), line("t6", 17.28, 23.19, "Need catering? Still time!"), seven[6], line("t8", 30, 33, CALL), line("t9", 33.2, 37, MERRY)];
-    const out = fillScriptLines(remake(text), script);
-    expect(out.reworded).toEqual(["Need catering? There's still time."]);
-    expect(out.added).toEqual([]);
-    expect(out.edl.text).toHaveLength(9);
-    expect(out.edl.text.find((t) => t.id === "t6")).toMatchObject({ at: 17.28, end: 23.19, text: "Need catering? There's still time." });
+  const NEED = "Need catering? There's still time.";
+  it("changes no words: a line close to the script's is left alone, whoever wrote it, and the result says so", () => {
+    for (const more of [{}, { byPerson: true as const }]) {
+      const edl = remake([...seven.slice(0, 5), line("t6", 17.28, 23.19, "Need catering? Still time!", more), seven[6], line("t8", 30, 33, CALL), line("t9", 33.2, 37, MERRY)]);
+      const out = fillScriptLines(edl, script);
+      expect(out.edl).toBe(edl);
+      expect(out).toMatchObject({ added: [], left: [], rest: [NEED] });
+      expect(scriptLinesMissing(edl, script)).toEqual([]);
+      expect(scriptLineNotes(edl, script, out, { own: true })).toEqual([CLOSE(q(NEED))]);
+    }
   });
 
-  it("never rewords the person's own line", () => {
-    const mine = line("t6", 17.28, 23.19, "Need catering? Still time!", { byPerson: true });
-    const out = fillScriptLines(remake([...seven.slice(0, 5), mine, seven[6], line("t8", 30, 33, CALL), line("t9", 33.2, 37, MERRY)]), script);
-    expect(out.reworded).toEqual([]);
-    expect(out.edl.text.find((t) => t.id === "t6") ?? mine).toEqual(mine);
+  it("never changes the words of any line already on the cut, over a line close to the script's or not", () => {
+    const text = [...seven.slice(0, 5), line("t6", 17.28, 23.19, "Need catering? Still time!"), line("t7", 25, 25.5, "Salvo's Pizza and Pasta"), line("p1", 27, 29, "Large salad is $9 today", { byPerson: true })];
+    const out = fillScriptLines(remake(text), script);
+    for (const t of text) expect(out.edl.text.find((x) => x.id === t.id)?.text).toBe(t.text);
     expect(together(out.edl.text)).toEqual([]);
+  });
+
+  it("matches whole words: a short line is not on the cut because its letters sit inside another word or a longer line", () => {
+    const sale = `1. 0 to 5s\nFilm: A box.\nOn screen: "Sale"\n\n2. 5 to 10s\nFilm: A pizza.\nOn screen: "Fresh pizza daily"\n`;
+    expect(scriptLinesMissing(cutOf([0, 5, 10], [line("t1", 1, 4, "Wholesale pizza boxes"), line("t2", 6, 9, "Fresh pizza daily")]), sale)).toEqual(["Sale"]);
+    const eve = `1. 0 to 5s\nFilm: A tree.\nOn screen: "Christmas Eve"\n\n2. 5 to 10s\nFilm: A box.\nOn screen: "Christmas Eve + Christmas Day"\n`;
+    const edl = cutOf([0, 5, 10], [line("t2", 6, 9, "Christmas Eve + Christmas Day")]);
+    expect(scriptLinesMissing(edl, eve)).toEqual(["Christmas Eve"]);
+    const out = fillScriptLines(edl, eve);
+    expect(out.added).toEqual(["Christmas Eve"]);
+    expect(out.edl.text.find((t) => t.id.startsWith("ts"))!.end).toBeLessThanOrEqual(5);
+  });
+
+  it("names a short line that found no room beside the longer line that holds its words, and does the same on a second run", () => {
+    const eve = `1. 0 to 5s\nFilm: A tree.\nOn screen: "Christmas Eve + Christmas Day"\nOn screen: "Christmas Eve"\n\n2. 5 to 10s\nFilm: A box.\nOn screen: "Bye now"\n`;
+    const out = fillScriptLines(cutOf([0, 5, 10], [line("p", 2.4, 5, "our own words", { byPerson: true }), line("t2", 6, 9, "Bye now")]), eve);
+    expect(out.added).toEqual(["Christmas Eve + Christmas Day"]);
+    expect(out.left).toEqual(["Christmas Eve"]);
+    expect(scriptLineNotes(out.edl, eve, out, { own: true })).toEqual([PUT(q("Christmas Eve + Christmas Day")), NOT(q("Christmas Eve"))]);
+    const again = fillScriptLines(out.edl, eve);
+    expect(again.edl).toBe(out.edl);
+    expect(again.left).toEqual(["Christmas Eve"]);
+  });
+
+  it("says both things about a line the script uses twice when one use went on and one did not", () => {
+    const twice = `1. 0 to 5s\nFilm: A pizza.\nOn screen: "Open late"\n\n2. 5 to 10s\nFilm: The door.\nOn screen: "Open late"\n`;
+    const out = fillScriptLines(cutOf([0, 5, 10], [line("p", 5, 10, "Our own closing words", { byPerson: true })]), twice);
+    expect(out).toMatchObject({ added: ["Open late"], left: ["Open late"] });
+    expect(scriptLineNotes(out.edl, twice, out, { own: true })).toEqual([PUT(q("Open late")), NOT(q("Open late"))]);
+  });
+
+  it("looks for and names a line that is only emoji", () => {
+    const trees = `1. 0 to 5s\nFilm: A tree.\nOn screen: "🎄🎄🎄"\n\n2. 5 to 10s\nFilm: A box.\nOn screen: "Bye now"\n`;
+    expect(scriptLinesMissing(cutOf([0, 5, 10], [line("t2", 6, 9, "Bye now")]), trees)).toEqual(["🎄🎄🎄"]);
+    expect(scriptLinesMissing(cutOf([0, 5, 10], [line("t1", 1, 4, "🎄🎄🎄"), line("t2", 6, 9, "Bye now")]), trees)).toEqual([]);
   });
 });
 
 describe("the request check's verdict", () => {
-  const item = (ask: string, met: boolean, fix = ""): CheckItem => ({ ask, met, fix, why: "", from: "plan" });
-  const done = item(`Beat 5 (31 to 38 s of the script): the text "${CALL}" is on screen, word for word, long enough to read`, true);
-  const open = item("The closing lines are on screen in beat 5", false, `add the line "Merry Christmas from our family to yours" over the last shot`);
-
-  it("names the lines it judged done, and not one it also found not done", () => {
-    expect(linesCheckDone([done, open], script)).toEqual([CALL]);
-    expect(linesCheckDone([done, item(`"${CALL}" comes after the name`, false)], script)).toEqual([]);
-    expect(linesCheckDone([], script)).toEqual([]);
-    expect(linesCheckDone([open], script)).toEqual([]);
+  it("lets a line go on when the check still lists it, done or not, and nothing when the check did not run", () => {
+    expect(linesCheckWants([planned(CALL, true), planned(MERRY)], script)).toEqual([CALL, MERRY]);
+    expect(linesCheckWants([planned(MERRY)], script)).toEqual([MERRY]);
+    expect(linesCheckWants([], script)).toEqual([]);
+    expect(linesCheckWants([item("The video is about 38 seconds", true, "request")], script)).toEqual([]);
   });
 
-  it("does not read a short line into a verdict about a longer line that holds its words", () => {
-    const pair = `1. 0 to 5s\nFilm: A pizza.\nOn screen: "Christmas Eve"\n\n2. 5 to 10s\nFilm: A box.\nOn screen: "Christmas Eve + Christmas Day"\n`;
-    expect(linesCheckDone([item('the text "Christmas Eve + Christmas Day" is on screen', true)], pair)).toEqual(["Christmas Eve + Christmas Day"]);
-    expect(linesCheckDone([item('the text "Christmas Eve" is on screen', true), item('the text "Christmas Eve + Christmas Day" is on screen', false)], pair)).toEqual(["Christmas Eve"]);
+  it("holds a line back when an ask of the person's own is about it, in whole or in two words of it", () => {
+    const typed = [item('say "Call now" instead of "Call today"', true, "request"), item("leave out the Merry Christmas line", true, "request")];
+    expect(linesCheckWants([...typed, planned(CALL, true), planned(MERRY, true)], script)).toEqual([]);
+    expect(linesCheckWants([item(`leave out "${MERRY}"`, true, "request"), planned(MERRY), planned(CALL)], script)).toEqual([CALL]);
+    expect(linesCheckWants([item('say "Call now" instead of "Call today"', false, "request"), planned(CALL)], script)).toEqual([]);
+    // Their own ask for the whole line, not yet done, wants it on.
+    expect(linesCheckWants([item(`end on the words "${MERRY}"`, false, "request")], script)).toEqual([MERRY]);
   });
 
-  it("leaves alone a line the check judged done, and puts on the rest", () => {
-    const out = fillScriptLines(remake(seven), script, { done: linesCheckDone([done, open], script) });
-    expect(out.added).toEqual([MERRY]);
-    expect(out.left).toEqual([]);
-  });
-
-  it("puts a line on all the same when it sits only in the closing-ask note, which is never drawn", () => {
-    const out = fillScriptLines(remake(seven, { cta: "Call today to place your holiday order" }), script, { done: [CALL] });
-    expect(out.added).toEqual([CALL, MERRY]);
+  it("puts on only what may go on, and names the rest", () => {
+    const out = fillScriptLines(remake(seven), script, { wanted: [MERRY] });
+    expect(out).toMatchObject({ added: [MERRY], left: [], rest: [CALL] });
+    expect(scriptLineNotes(out.edl, script, out, { own: true })).toEqual([PUT(q(MERRY)), NOT(q(CALL))]);
   });
 });
 
@@ -243,36 +280,50 @@ describe("the make screen's step", () => {
   const checked = (edl: Edl, items: CheckItem[] = []) => ({ edl, changed: false, items, notes: ["checked"] });
 
   it("puts the lines on and says so, calling the script the person's own when they wrote it", () => {
-    const c = checked(remake(seven));
+    const c = checked(remake(seven), [planned(CALL), planned(MERRY, true)]);
     const put = scriptLinesPut(c, { prompt: script, expanded: null, guide });
     expect(put.checked).not.toBe(c);
     expect(put.checked).toMatchObject({ changed: true, notes: ["checked"] });
     expect(put.checked.edl.text).toHaveLength(9);
-    expect(put.notes(put.checked.edl)).toEqual([`Put on 2 lines of your script that the cut was missing: \u201c${CALL}\u201d, \u201c${MERRY}\u201d.`]);
+    expect(put.notes(put.checked.edl)).toEqual([PUT(`${q(CALL)}, ${q(MERRY)}`, 2)]);
   });
 
   it("says \u201cthe script\u201d when the script is SOCIA's fuller version of what the person typed", () => {
-    const put = scriptLinesPut(checked(remake(seven)), { prompt: "Make our holiday video.", expanded: script, guide });
+    const put = scriptLinesPut(checked(remake(seven), [planned(CALL), planned(MERRY)]), { prompt: "Make our holiday video.", expanded: script, guide });
     expect(put.notes(put.checked.edl)[0]).toMatch(/^Put on 2 lines of the script that the cut was missing/);
   });
 
-  it("names a line that was put on and is gone from the final cut, and one there was no room for", () => {
-    const put = scriptLinesPut(checked(remake(seven)), { prompt: script, guide });
+  it("names a line that was put on and is gone from the final cut", () => {
+    const put = scriptLinesPut(checked(remake(seven), [planned(CALL), planned(MERRY)]), { prompt: script, guide });
     const final = { ...put.checked.edl, text: put.checked.edl.text.filter((t) => !t.text.startsWith("Merry")) };
-    expect(put.notes(final)).toEqual([
-      `Put on a line of your script that the cut was missing: \u201c${CALL}\u201d.`,
-      `Not on screen from your script: \u201c${MERRY}\u201d. SOCIA found no free moment for it. Add it in the editor, under Words.`,
-    ]);
+    expect(put.notes(final)).toEqual([PUT(q(CALL)), NOT(q(MERRY))]);
+  });
+
+  it("keeps what the person typed: a line they reworded stays reworded, and a line they left out stays out", () => {
+    const text = [...seven, line("t8", 30, 33, "Call now to place your holiday order")];
+    const typed = [item('say "Call now" instead of "Call today"', true, "request"), item("leave out the Merry Christmas line", true, "request")];
+    for (const items of [typed, [...typed, planned(CALL, true), planned(MERRY, true)]]) {
+      const c = checked(remake(text), items);
+      const put = scriptLinesPut(c, { prompt: script, guide });
+      expect(put.checked).toBe(c);
+      expect(put.notes(c.edl)).toEqual([CLOSE(q(CALL)), NOT(q(MERRY))]);
+    }
+  });
+
+  it("puts nothing on when the check did not run, and still names what is not on screen", () => {
+    const c = checked(remake(seven));
+    const put = scriptLinesPut(c, { prompt: script, guide });
+    expect(put.checked).toBe(c);
+    expect(put.notes(c.edl)).toEqual([NOT(`${q(CALL)}, ${q(MERRY)}`)]);
   });
 
   it("does nothing on a cut that does not follow a script, or that has every line: the same object, nothing said", () => {
-    const c = checked(remake(seven));
+    const c = checked(remake(seven), [planned(CALL), planned(MERRY)]);
     const off = scriptLinesPut(c, { prompt: script, guide: "Make it warm." });
     expect(off.checked).toBe(c);
     expect(off.notes(c.edl)).toEqual([]);
-    const none = scriptLinesPut(c, null);
-    expect(none.checked).toBe(c);
-    const full = checked(remake([...seven, line("t8", 30, 33, CALL), line("t9", 33.2, 37, MERRY)]));
+    expect(scriptLinesPut(c, null).checked).toBe(c);
+    const full = checked(remake([...seven, line("t8", 30, 33, CALL), line("t9", 33.2, 37, MERRY)]), [planned(CALL), planned(MERRY)]);
     const same = scriptLinesPut(full, { prompt: script, guide });
     expect(same.checked).toBe(full);
     expect(same.notes(full.edl)).toEqual([]);
@@ -314,7 +365,7 @@ describe("over many cuts", () => {
       const news = out.edl.text.filter((t) => t.id.startsWith("ts"));
       addedAll += out.added.length; leftAll += out.left.length;
       // Every missing line is answered for once: put on, reworded, or named.
-      expect([...out.added, ...out.reworded, ...out.left].sort(), `run ${run}`).toEqual([...before].sort());
+      expect([...out.added, ...out.left].sort(), `run ${run}`).toEqual([...before].sort());
       expect(news).toHaveLength(out.added.length);
       expect(out.edl.text.length).toBeLessThanOrEqual(Math.max(12, edl.text.length));
       const c = (n: number) => Math.round(n * 100);
@@ -344,11 +395,12 @@ describe("over many cuts", () => {
       // Run again on its own answer: nothing more is added.
       const again = fillScriptLines(out.edl, script, { busy });
       expect(again.added, `run ${run} again`).toEqual([]);
-      expect(again.reworded).toEqual([]);
+      expect(again.edl, `run ${run} again`).toBe(out.edl);
+      for (const o of edl.text) expect(out.edl.text.find((t) => t.id === o.id)?.text).toBe(o.text);
     }
     // The generator really exercises all three outcomes.
     expect(addedAll).toBeGreaterThan(1000);
     expect(leftAll).toBeGreaterThan(50);
     expect(moved).toBeGreaterThan(50);
-  });
+  }, 60_000);
 });
