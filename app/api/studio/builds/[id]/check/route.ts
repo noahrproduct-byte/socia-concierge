@@ -9,6 +9,7 @@ import { requestChecked } from "@/lib/studioClips/requestCheckRun";
 import { cleanPlan } from "@/lib/studioClips/creativePlan";
 import { scriptChecksFor } from "@/lib/assistant/editorBrief";
 import type { Edl } from "@/lib/studioClips/types";
+import { checkedAnswer, linesOneAtATime } from "@/lib/studioClips/oneAtATime";
 import { cutAfter, cutReceived, recordFor, withSteps } from "@/lib/studioTrace/record";
 
 export const runtime = "nodejs";
@@ -48,9 +49,13 @@ export const POST = withSteps("check", async (req: Request, { params }: { params
     cutAfter("Request check", checked.edl, { items: checked.items, notes: checked.notes });
     // The finished-video review's one repair pass on the checked cut (finishedReview.ts): no model call.
     // Without the clips (a failed read) nothing can be measured, so nothing is repaired or said.
-    const repaired = rows.length ? finishedRepair(checked.edl, rows, { moments: true }) : null;
+    // One line at a time in each place before the repair (oneAtATime.ts linesOneAtATime): the request check can put
+    // lines back (a script's missing lines), and the repair parts two lines in one place by moving one elsewhere on the
+    // frame, which leaves both up at once. This route is the make screen's, on the cut SOCIA has just made.
+    const parted = linesOneAtATime(checked.edl, Object.fromEntries(clips.map((c) => [c.id, c.words])));
+    const repaired = rows.length ? finishedRepair(parted, rows, { moments: true }) : null;
     if (repaired) cutAfter("Finished-video repairs", repaired.edl, { notes: repaired.notes });
-    return NextResponse.json(repaired ? { ...checked, edl: repaired.edl, changed: checked.changed || repaired.edl !== checked.edl, notes: [...checked.notes, ...repaired.notes] } : checked);
+    return NextResponse.json(checkedAnswer(checked, parted, repaired));
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const kind = aiFailure("studio/builds/check", e);
