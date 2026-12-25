@@ -1215,7 +1215,7 @@
 .s-hm-reel-row .s-hm-reel-tag.is-down {
   color: var(--warning-ink);
 }
-.s-hm-reel-src {
+.s-hm .s-hm-reel-src {
   margin: var(--sp-4) 0 0;
   font-size: var(--fs-meta);
   line-height: var(--lh-meta);

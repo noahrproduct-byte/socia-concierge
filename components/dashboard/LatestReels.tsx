@@ -13,9 +13,12 @@ import { ownReels, reelVerdict } from "@/lib/reelPace";
 const SHOW = 4;
 
 function ago(iso: string, clock: Date): string {
-  const days = Math.floor((new Date(clock.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86_400_000);
+  // Rounded, not floored: across a clock change two local midnights are 23 or 25 hours apart.
+  const days = Math.round((new Date(clock.toDateString()).getTime() - new Date(new Date(iso).toDateString()).getTime()) / 86_400_000);
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
 }
+// A video with no cover falls back to the video file itself (lib/overview.ts), which an image can't show.
+const cover = (thumb: string | null) => (thumb && !/\.(mp4|mov|m4v)(\?|$)/i.test(thumb) ? thumb : null);
 const readDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 export default function LatestReels({ posts, readAt, clock }: { posts: PostCard[]; readAt: string | null; clock: Date | null }) {
@@ -36,7 +39,7 @@ export default function LatestReels({ posts, readAt, clock }: { posts: PostCard[
             <>
               <span className="s-hm-reel-pic">
                 {/* eslint-disable-next-line @next/next/no-img-element -- Instagram's own cover URL, shown as it is */}
-                {p.thumb ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <Play aria-hidden />}
+                {cover(p.thumb) ? <img src={cover(p.thumb)!} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <Play aria-hidden />}
               </span>
               <span className="s-hm-reel-text">
                 <span className="s-sr">{/[.!?]$/.test(p.title.trim()) ? p.title.trim() : `${p.title.trim()}.`} </span>
