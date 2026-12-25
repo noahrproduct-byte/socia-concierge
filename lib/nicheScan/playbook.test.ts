@@ -125,3 +125,42 @@ describe("a read that reached nothing", () => {
     expect(standsFor(null, NOW, "Business & Finance")).toBe(false);
   });
 });
+
+describe("what the playbook says its studies rest on", () => {
+  const frames = (id: string, handle: string, m: number): WatchedReel => cleanWatched(scan(id, handle, m), SEND, "frames");
+  const cover = (id: string, handle: string, m: number): WatchedReel => cleanWatched(scan(id, handle, m), SEND, "cover");
+  const build = (ws: WatchedReel[]) => buildPlaybook({ niche: "Food", now: NOW, watched: ws, read: ws, accountsRead: 3, texts: [], hooks: [] });
+
+  it("counts frames and cover-only studies apart, per playbook and per format", () => {
+    const p = build([frames("a1", "a", 3), cover("b1", "b", 2), cover("c1", "c", 2)]);
+    expect(p.scanned.basis).toEqual({ frames: 1, cover: 2, caption: 0 });
+    expect(p.formats[0].fromFrames).toBe(1);
+  });
+
+  it("reads exactly as before without the evidence option, and on a playbook that kept no counts", () => {
+    const p = build([frames("a1", "a", 3), cover("b1", "b", 2)]);
+    const { basis: _basis, ...scanned } = p.scanned;
+    const old = { ...p, scanned, formats: p.formats.map(({ fromFrames: _f, ...f }) => f) };
+    expect(playbookPrompt(p)).toBe(playbookPrompt(old));
+    expect(playbookPrompt(old, { evidence: true })).toBe(playbookPrompt(old));
+    expect(playbookPrompt(p)).not.toContain("cover");
+  });
+
+  it("with the option, says how many were seen in the video and never passes covers off as watched", () => {
+    const mixed = playbookPrompt(build([frames("a1", "a", 3), cover("b1", "b", 2), cover("c1", "c", 2)]), { evidence: true });
+    expect(mixed).toContain("1 from frames inside the video, 2 from the cover and caption only");
+    expect(mixed).toContain("seen in the video in 1 of 3");
+    const covers = playbookPrompt(build([cover("a1", "a", 3), cover("b1", "b", 2)]), { evidence: true });
+    expect(covers).toContain("judged from covers and captions only, not seen in a video");
+    const all = playbookPrompt(build([frames("a1", "a", 3), frames("b1", "b", 2)]), { evidence: true });
+    expect(all).not.toContain("seen in the video in");
+    expect(all).not.toContain("judged from covers");
+  });
+
+  it("the finding a person sees names the Reels judged from the cover", () => {
+    const d = playbookInsights(build([frames("a1", "a", 3), cover("b1", "b", 2), cover("c1", "c", 2)]))[0];
+    expect(d.limitations).toContain("2 of the 3 were judged from the cover and caption only, not from the video.");
+    const seen = playbookInsights(build([frames("a1", "a", 3), frames("b1", "b", 2)]))[0];
+    expect(seen.limitations).toHaveLength(1);
+  });
+});

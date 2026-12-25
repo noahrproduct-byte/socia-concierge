@@ -105,6 +105,10 @@ const watchedReel = z.object({
   read: z.enum(["frames", "cover", "caption"]),
   editing: editing.nullable().optional(),
   frameFailure: z.enum(FRAME_FAILURES).nullable().optional(),
+  evidence: z.object({
+    v: z.literal(1), frames: z.boolean(), frameCount: z.number().int().min(0).max(100).nullable(), framesToSec: z.number().min(0).max(36_000).nullable(),
+    cover: z.boolean(), caption: z.boolean(), numbers: z.boolean(), measured: z.boolean(), audio: z.boolean(), transcript: z.boolean(),
+  }).strict().nullable().optional(),
 }).strict();
 
 const counts = z.object({
