@@ -5,17 +5,14 @@
 // right under it; the rest stay one line each. Replaces the horizontal day strip. Pure presentation: the Content Plan
 // report owns the data and the actions.
 import type { ReactNode } from "react";
-import { ChevronDown, UserRound } from "lucide-react";
-import type { WeekRow, WhoHas } from "@/lib/plannerWeek";
+import { ChevronDown, UserCheck, UserRound } from "lucide-react";
+import { waitingFor, type WeekRow, type WhoHas } from "@/lib/plannerWeek";
 import "./week-list.css";
 
-/**
- * "Given to you" on the viewer's own work, "Handed to umar" on a video someone else films (the viewer moves on), else
- * who has which shots (Noah, 2026-12-23).
- */
+/** "Given to you" on the viewer's own work, else who has which shots (Noah, 2026-12-23). */
 function whoText(w: WhoHas): string {
   if (w.mine) return w.wholeMine ? (w.text === "You" ? "Given to you" : `Given to you, ${w.text.replace(/^You, /, "")}`) : `Given to you: ${w.myShots} shot${w.myShots === 1 ? "" : "s"}`;
-  return w.handed ? `Handed to ${w.text}` : w.text;
+  return w.text;
 }
 
 export default function WeekList({ rows, statusKnown, open, changedDay, when, who, onToggle, renderOpen }: {
@@ -44,8 +41,17 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
             <button type="button" id={`wl-row-${r.index}`} className="wl-row" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => onToggle(r.index)}>
               <span className="wl-main">
                 <span className="wl-title">{r.title}</span>
-                {w && (
-                  <span className={`wl-who${w.mine ? " is-mine" : w.aside ? " is-handed" : ""}`}>
+                {w?.aside && !w.mine ? (
+                  // Handed off (Noah, 2026-12-25): one badge and who is handling it, so nobody opens the video to find out.
+                  <span className="wl-handoff">
+                    <span className="wl-handoff-badge"><UserCheck size={13} aria-hidden />{w.handed ? "Handed off" : "Shots handed out"}</span>
+                    <span className="wl-handoff-text">
+                      {w.holder ? `${w.holder} is handling this` : w.text}
+                      {w.due && <span className={w.due.late ? "is-late" : undefined}> · {w.due.text}</span>}
+                    </span>
+                  </span>
+                ) : w && (
+                  <span className={`wl-who${w.mine ? " is-mine" : ""}`}>
                     <UserRound size={13} aria-hidden />
                     <span>{whoText(w)}</span>
                     {w.due && <span className={`wl-due${w.due.late ? " is-late" : ""}`}>{w.due.text}</span>}
@@ -55,8 +61,9 @@ export default function WeekList({ rows, statusKnown, open, changedDay, when, wh
               </span>
               {statusKnown && (
                 <span className="wl-side">
-                  {w?.holder && r.status === "needs_footage"
-                    ? <span className="wl-status is-waiting">Waiting on footage from {w.holder}</span>
+                  {/* What the status means for this viewer; the video's own status is unchanged (Home and the person filming still read "Needs footage"). */}
+                  {w?.aside && !w.mine && r.status === "needs_footage"
+                    ? <span className="wl-status is-waiting">{waitingFor(w.holder)}</span>
                     : <span className={`wl-status is-${r.status}`}>{r.label}</span>}
                   {r.shots && <span className="wl-shots">{r.shots}</span>}
                 </span>
