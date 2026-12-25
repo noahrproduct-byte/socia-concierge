@@ -534,7 +534,15 @@ Sixth version, on Noah's word after round 5 failed with both reviewers on one se
       beats but no on-screen lines.
 - [x] Tests: 21 in `scriptLinesNamed.test.ts`. Type check and lint clean; whole suite 838 files, 9,010 tests, in
       one pass.
-- [ ] Review round 6 (sentinel, qa).
+- [x] Review round 6, 2026-12-25 at 26a1e132: sentinel PASSED and qa PASSED, no blockers. qa: whole suite 838
+      files and 9,010 tests in one pass, 20,000 generated cuts with no unnamed line and no changed cut, the real
+      remake and the live make name the right lines.
+- [ ] Open from round 6, should-fix (both reviewers): a line on screen is named as missing when only the spacing
+      or punctuation around a number's sign differs ("Open 9-5" against "Open 9 - 5", "24/7" against "24 / 7",
+      a phone number written with dots or brackets). It over-names a line, it never hides one.
+- [ ] Open from round 6, smaller: a sign in front of a number is ignored ("-20 degrees" reads as "20 degrees",
+      "#1 pizza" as "1 pizza", "$5-$10" as "$5 $10"), so a near-twin line can count as on screen.
+- [ ] Owed: look at the result screen on the first real scripted make (not seen in a browser yet).
 - [ ] Left as they are: a script used with a reference Reel or a plan names nothing, because SOCIA does not treat
       that video as following the script (the existing checks do the same); a short line counts as on when its
       words sit whole inside any layer, even an opposite sentence; an inch mark ends a quoted script line early
