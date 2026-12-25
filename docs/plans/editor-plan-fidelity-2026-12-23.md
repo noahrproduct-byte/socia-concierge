@@ -353,14 +353,197 @@ parts missing. Its two "add this line" steps were not in a shape the editor acce
 build 8d5d8915 had "Merry Christmas from our family to yours" as a text layer and "Call today..." in `cta`,
 which is a note and is never drawn, edl.ts:684). The screen never says which lines are missing.
 
-### Next (board row EP3, not started): the script's last lines
+### The script's last lines (board row EP3, branch `script-last-lines` on top of `script-voiceover`)
 
-- [ ] Find why the two add-text steps "did not fit the editor" (lib/studioClips/requestCheck*.ts apply step) and
-      let a missing script line be put on, inside its beat, without a model call where the line and beat are known.
-- [ ] "No ending card" must never remove a text that is one of the script's own lines.
-- [ ] A script line the model put in `cta` is drawn as the closing text, or the model is told `cta` is not drawn.
-- [ ] When a script line is still missing after the check, the result screen names it.
-- [ ] The result screen says the words are from the person's script, not "SOCIA wrote the words on screen from
-      what it saw in the clips", when the lines are the script's own.
-- [ ] Review (sentinel, qa), then one more real remake, and the voiceover's audio on a copy that has the voice key.
+- [x] A script line the finished cut lacks is put on inside its own beat, with no model call:
+      `lib/studioClips/scriptLinesFill.ts` `fillScriptLines`, run at the end of the check route
+      (`app/api/studio/builds/[id]/check/route.ts`) on a cut that follows a script. The beat's lines share the
+      beat's part of the video in the script's order; a beat with all its lines is untouched; a line the person
+      timed is never moved. Test uses the cut the real remake produced (7 lines in, 9 out, none up together).
+- [x] The result names what it did ("Put on 2 lines of your script that the cut was missing: ...") and names any
+      line there was no room for (the cut holds 12 text layers).
+- [x] The result screen says "The words on screen are your script's own lines" on a cut that follows a script,
+      not "SOCIA wrote the words on screen from what it saw in the clips" (QuickEdit `result.scripted`).
+- [ ] Not done, and not needed for the outcome: why the check's own add-line steps were rejected (the raw steps
+      are not kept anywhere I can read without a paid call), and whether its "no ending card" change removed a
+      script line. `cta` is still a note that is never drawn; with the fill step a script line placed there is
+      put on as text.
+- [x] Review round 1 (sentinel, qa), 2026-12-23 at 881b2123: FAILED. It worked on the Salvo's cut, but: added lines
+      could sit on top of other text (a line the person timed, a reworded or merged line, any other layer); a line
+      over 80 characters was added twice; a line used in two beats was matched once; lines could show under a second;
+      the person's typed words were not read.
+- [ ] One more real remake (3 credits, needs Noah's word), and the voiceover's audio on a copy with the voice key.
 
+### The script's last lines, rewrite (2026-12-24, Noah: "resume the missing-lines fix")
+
+Why now: the first live make with the merged build (2026-12-24, sociaos.com, Salvo's) had 8 of 9 lines; "Call today
+to place your holiday order" was missing, with 1.8 s free between the last beat's two lines.
+
+Branch `script-last-lines` with main merged in (text presets, one line at a time). `lib/studioClips/scriptLinesFill.ts`
+is rewritten; the step runs in the make screen's check before the lines are parted and the cut repaired.
+
+- [x] Never on top of anything: a missing line goes only in time no other text (any place on the frame) and no
+      graphic is on, inside its beat and between the beat's lines before and after it. Times in whole hundredths.
+- [x] Room is made the gentle way first: free time for the line's reading time; else the beat's own lines of SOCIA's
+      share the beat with it (each at least three quarters of its reading time); else the widest free second or more;
+      else the line is named. A line the person timed is never moved or reworded.
+- [x] A line stored shortened (too long for the screen) is the same line next time: not added twice. The result says
+      it was shortened.
+- [x] A line the script uses in two beats is looked for once per use; the one layer goes to the beat it is in.
+- [x] No line for under a second (`LINE_MIN_SEC`), none past the ending card, at most 12 text layers.
+- [x] The person's typed words: the request check reads them, and a line it judged done is left alone
+      (`linesCheckDone`), except a line that sits only in the closing-ask note, which is never drawn. With the check
+      off, every missing line is put on, as the script's own guidance asks. The notes and the result screen say
+      "your script" only when the script is the person's own text.
+- [x] A line SOCIA reworded (most of its words shared, during the beat) gets the script's words back in its own
+      time, instead of a second line beside it. Two lines merged into one layer count as on.
+- [x] What is said is read from the final cut (after parting and repair): put on, reworded, shortened, not on screen.
+- [x] Tests: `scriptLinesFill.test.ts`, 24 tests: the real remake's cut (7 to 9), the live make's cut (8 to 9), each
+      finding above, the route's step (`scriptLinesPut`) and its place in the route, and 3,000 generated cuts (no added
+      line shares a moment with text or a graphic, none under a second, nothing of the person's moves, a second run
+      adds nothing).
+- [x] Review round 2, 2026-12-24 at 5122892c: sentinel FAILED. Blocked for Noah (failed twice).
+      Blockers: (1) rewording a SOCIA line back to the script's words does not check what else is on screen, so it
+      can land on a line the person timed; (2) a missing line the request check called done is neither put on nor
+      named; (3) the check's verdict is read only when an item quotes the whole line, so typed words such as
+      "say Call now instead of Call today" or "leave out the Merry Christmas line" are undone.
+      Should-fix: "found no free moment" is said when the reason is the 12-layer limit or a later repair; a short
+      line counts as on when its letters sit inside another word; a different line can be overwritten as reworded;
+      a reworded line can stay under a second; the result label lists text that is not the script's.
+      Held: added and moved lines never overlap text, run under a second or pass the end (6,000 cuts of sentinel's own).
+- [ ] Named limits, left as they are: a line the request check wrongly judged done stays missing and is not named;
+      a reworded line that shares under 60% of its words gets the script's line beside it, not in its place; the beat
+      times are the script's scaled to the cut's length, so a beat SOCIA cut much shorter gives its line less room.
+
+### The script's last lines, narrowed (2026-12-25, Noah: "yes, narrow it and drop the rewording")
+
+Third attempt, on Noah's word after the board row was Blocked. The step now only ever adds a line.
+
+- [x] No rewording. No line already on the cut has its words changed, whoever wrote it.
+- [x] A line is added only when its words are nowhere on the cut (whole words, in order), no line close to it is on
+      during its beat (at least two shared words and 60% of them), and the request check still lists the line and
+      has no ask of the person's own about it (`linesCheckWants`). With the check off, nothing is added.
+- [x] Every line that is not on screen is named, whatever the reason, read from the final cut: put on, shortened,
+      "Left alone, because a line close to it is already on screen", "Not on screen from your script ... You can add
+      it in the editor, under Words." The untrue "SOCIA found no free moment" is gone.
+- [x] A short line is no longer counted as on because its letters sit inside another word, or inside a longer line
+      that is itself a script line. A line the script uses twice gets both notes when one use went on and one did not.
+      A line that is only emoji is looked for and named. The notes can not throw.
+- [x] The result screen's label for a scripted cut is now "The words on screen", with no claim about whose they are.
+- [x] Tests: 30 in `scriptLinesFill.test.ts`, including the second review's three blockers as cases. Type check and
+      lint clean; whole suite 838 files, 9,019 tests.
+- [x] Review round 3, 2026-12-25 at fb16a46e: qa FAILED (sentinel's report came after this was written, see the
+      board). Blocked for Noah again.
+      Blocker: a typed removal is undone. `linesCheckWants` lets a line on when a request item quotes it whole and is
+      not met; "leave out the line <whole line>" is exactly that, because `met` describes the cut before the check's
+      own fix took the line off. The same for "say X instead of <whole line>".
+      Should-fix: a line used twice can be silent for one use when one close layer covers both; a cut-off long line
+      (not marked shortened) counts as on; a line whose words sit inside a longer line elsewhere in the video is
+      added again; a second run is not the same object in 15 of 12,000 cuts (the route runs it once).
+      Sentinel FAILED it too, same root (`linesCheckWants`), plus: an earlier correction that quotes a line
+      ("never put <line> on screen", from a lesson) lets the line on; a paraphrased ask ("leave out the last line",
+      "no Christmas greeting at the end") is not seen when the check still lists the plan line. Should-fix: "You can
+      add it in the editor" is untrue at 12 lines; the script's own Say text, read as a request, can hold a line
+      back; an ask is cut to 160 characters, so a line over about 110 can only be named. Round 2's findings 1, 2, 5
+      to 8 are fixed; the close rule hid nothing.
+      Held (12,000 cuts, 20,997 lines added): no existing text changed, no overlap with text or graphics, none under
+      a second or past the end, nothing of the person's moved, at most 12 layers.
+- [ ] Named limits, left as they are: adding depends on the request check listing the line with its words in the
+      item, so a check that rewrites its items adds nothing and the line is only named; a line of one template word
+      ("Read", "Screen") can be read into another line's item; the finished-video repair, which runs after this step,
+      can stretch an old too-short line 0.15 s onto an added one in another place on the frame (1 in 8,000 generated
+      cuts in the second review); beat times are the script's scaled to the cut's length.
+
+### The script's last lines, naming only (2026-12-25, Noah: "yes, cut it down to naming only")
+
+Fourth version, on Noah's word after round 3 failed. The step that put lines on is deleted
+(`scriptLinesFill.ts`). `lib/studioClips/scriptLinesNamed.ts` only reads the final cut and names lines.
+
+- [x] The cut is never changed: nothing is added, moved or reworded, so nothing the person typed can be undone.
+- [x] Each line of the script gets one standing, read from the final cut (after parting and repair): on, cut short,
+      close (a line on during its beat shares at least two words and 60% of them), or not on screen.
+- [x] Notes: "Cut short on screen: ... You can retype it in the editor, under Words."; "Not word for word on screen
+      from your script, but a line close to it is: ..."; "Not on screen from your script: ... You can add it in the
+      editor, under Words.", or at 12 lines of text, "... so remove one in the editor, under Words, to add it."
+      "the script" when the script is SOCIA's fuller version of what the person typed.
+- [x] Round 3's findings that still apply: a line used twice is looked for once per use and the note says which
+      time; one longer layer covers one use; a line cut off at 60 letters or marked shortened is named as cut short;
+      a line's own layer is not taken as the beginning of a longer line; words inside a longer layer count as on
+      wherever the layer is; a repeated line is named once.
+- [x] Tests: 16 in `scriptLinesNamed.test.ts` (the real remake's and the live make's cuts, each rule above, 3,000
+      generated cuts, the route's order). Type check and lint clean; whole suite 838 files, 9,005 tests.
+- [x] Review round 4, 2026-12-25 at 2b4eb1e3: sentinel FAILED (qa's report came after this was written, see the
+      board). Blocked for Noah again. The naming itself held (nothing changes the cut, lines named correctly).
+      Blocker 1: the lines are named at the check, but SOCIA's own review of the video runs after it in
+      `QuickEdit.tsx` (`renderReviewed`) and can remove a text line or a shot; the names are not read again from the
+      cut that is rendered, so a line can leave the video unnamed. The fix is to name from the final cut in
+      `QuickEdit.tsx`, where the result's notes are built, not in the check route.
+      Blocker 2: "You can retype it in the editor" and "You can add it" are untrue for a line over 80 characters
+      (89 for a designed line): the editor's box stops there.
+      Should-fix: when the check does not answer (429, 500, dropped connection) nothing is named; "$1.50 slices"
+      and "$150 slices" count as the same words; the names sit inside the closed "What SOCIA did" section.
+      Nits: accents stored two ways; a short line inside an opposite sentence counts as on; `scripted` carries
+      "own"/"socia" but the label only tests that it is set.
+- [ ] Left for later, if Noah wants nine of nine lines without a tap: make the request check's own "add this line"
+      step take a shape the editor accepts. The check has read the person's words; this step has not.
+
+### The script's last lines, named on the make screen (2026-12-25, Noah: "yes, move it to the make screen")
+
+Fifth version, on Noah's word after round 4 failed with both reviewers on the same point.
+
+- [x] The lines are named in `components/studio/QuickEdit.tsx` from `kept`, the cut that is rendered, after SOCIA's
+      own review of the video (`renderReviewed`). The check route is main's again, untouched. A failed check no
+      longer leaves the lines unnamed.
+- [x] The names show as their own lines on the result screen, above the closed "What SOCIA did" section.
+- [x] Wording made true: "Cut short on screen: ..." with no advice; a line longer than any style holds (80
+      characters) is "longer than a line of text can be", with no "you can add it"; with no room, "one has to come
+      off for each line you add"; with room for fewer than are missing, "there is room for only N more"; the close
+      note is plural for several lines.
+- [x] Numbers, money and percent signs are read exactly ("$1.50" is not "$150", "50% off" is not "$50 off"); an
+      accent matches however it is stored; a line shown whole inside another layer is not called cut short.
+- [x] Tests: 19 in `scriptLinesNamed.test.ts`. Type check and lint clean. Whole suite: 836 of 838 files in one
+      pass (two unrelated files timed out at about 9 s under load, `lib/editingKnowledge/conflicts.test.ts` and
+      `lib/studioFixes.test.ts`); both pass alone (22 tests).
+- [x] Review round 5, 2026-12-25 at ea4cf43e: sentinel FAILED on wording only (qa's report came after this was
+      written, see the board). Blocked for Noah. Round 4's blocker 1 is fixed: `kept` is the cut that is rendered
+      on every path, and a failed check no longer matters.
+      Blocker: "longer than a line of text can be (80 characters)" is untrue for a designed line, which holds 89
+      (`DESIGNED_MAX`), and the length is counted in code units, so a 79-character line with three emoji is told
+      it is over 80.
+      Should-fix: nothing is named when the person's text has timed beats but no "On screen" lines and SOCIA's
+      fuller version has them (`own` should follow `scriptChecksFor`); numbers joined by other signs still read as
+      the same ("1/2 price" and "12 price", "5:30" and "530", "$5-10" and "$510"); a script made with a reference
+      Reel or a plan names nothing, because the script guide is not set there.
+      Nits: "Pick 7,8,9" against "Pick 7, 8, 9" reads as different; "Now here" and "Nowhere" read as the same.
+- [ ] Left as they are: a short line counts as on when its words sit whole inside any layer, even an opposite
+      sentence ("Open Christmas Day" inside "Not open Christmas Day"); an inch mark in a script line ends the quoted
+      line early (the existing script reader); not seen in a browser, since the result screen needs a paid make.
+
+### The script's last lines, the length sentence dropped (2026-12-25, Noah: "yes, drop the length sentence and review again")
+
+Sixth version, on Noah's word after round 5 failed with both reviewers on one sentence.
+
+- [x] A missing line is only named: "Not on screen from your script: ...". Nothing is said about whether it can be
+      typed in, because how long a line may be depends on its style (80, or 89 for a designed line). The one
+      sentence about adding is the room for it (12 lines of text), which holds for a line of any length.
+- [x] Numbers are read with their signs: "1/2" is not "12", "5:30" not "530", "24/7" not "247", "$5-10" not
+      "$510", ".50" not "50", "5+" not "5", "1,000" not "1000". Words are no longer run together ("Now here" is
+      not "Nowhere"). Spacing and listing commas do not count ("5 %" is "5%", "7,8,9" is "7, 8, 9", "5:30pm" is
+      "5:30 PM").
+- [x] The script read is the one the checks read: SOCIA's fuller version when the person's own text has timed
+      beats but no on-screen lines.
+- [x] Tests: 21 in `scriptLinesNamed.test.ts`. Type check and lint clean; whole suite 838 files, 9,010 tests, in
+      one pass.
+- [x] Review round 6, 2026-12-25 at 26a1e132: sentinel PASSED and qa PASSED, no blockers. qa: whole suite 838
+      files and 9,010 tests in one pass, 20,000 generated cuts with no unnamed line and no changed cut, the real
+      remake and the live make name the right lines.
+- [ ] Open from round 6, should-fix (both reviewers): a line on screen is named as missing when only the spacing
+      or punctuation around a number's sign differs ("Open 9-5" against "Open 9 - 5", "24/7" against "24 / 7",
+      a phone number written with dots or brackets). It over-names a line, it never hides one.
+- [ ] Open from round 6, smaller: a sign in front of a number is ignored ("-20 degrees" reads as "20 degrees",
+      "#1 pizza" as "1 pizza", "$5-$10" as "$5 $10"), so a near-twin line can count as on screen.
+- [ ] Owed: look at the result screen on the first real scripted make (not seen in a browser yet).
+- [ ] Left as they are: a script used with a reference Reel or a plan names nothing, because SOCIA does not treat
+      that video as following the script (the existing checks do the same); a short line counts as on when its
+      words sit whole inside any layer, even an opposite sentence; an inch mark ends a quoted script line early
+      (the existing script reader); not seen in a browser, since the result screen needs a paid make.
