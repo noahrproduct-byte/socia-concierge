@@ -22,6 +22,7 @@
 // one record per thing, are the store's and the table's (./feedbackStore.ts,
 // supabase/editing-dna-feedback.sql).
 
+import { edlDurationSec } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const FEEDBACK_KINDS = [
@@ -78,8 +79,10 @@ export const FEEDBACK_THINGS: Record<FeedbackKind, Thing> = {
   },
   // Which clip the cut opens on and where in it, to a tenth of a second.
   opening_shot: { what: "the opening shot", path: null, read: (e) => (e.segments[0] ? { clip: e.segments[0].clipId, from: round1(e.segments[0].in) } : null) },
-  // The cut's length in seconds, to a tenth: the sum of its shots.
-  length: { what: "the length", path: "pacing.durationSec", read: (e) => (e.segments.length ? round1(e.segments.reduce((t, s) => t + Math.max(0, s.out - s.in), 0)) : null) },
+  // The cut's length in seconds, to a tenth: how long the video plays, as the editor and the render count it
+  // (lib/studioClips/edl.ts edlDurationSec). A shot that is sped up or slowed counts at its played length and a soft
+  // join's overlap is taken off, so this is the length the person sees, not the footage the shots were cut from.
+  length: { what: "the length", path: "pacing.durationSec", read: (e) => (e.segments.length ? round1(edlDurationSec(e)) : null) },
   shots: { what: "the number of shots", path: null, read: (e) => e.segments.length },
 };
 

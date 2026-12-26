@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edl } from "@/lib/studioClips/types";
 import { DEFAULT_STYLE, type EdlStyle } from "@/lib/studioClips/style";
-import { FEEDBACK_KINDS } from "@/lib/editingDna/feedback";
+import { FEEDBACK_KINDS, FEEDBACK_THINGS } from "@/lib/editingDna/feedback";
 import { savedLevelWords } from "@/lib/editingDna/supportLevel";
 import LAB from "@/components/studio/labRememberOffers.json";
 import { rememberOffers } from "./rememberOffer";
@@ -40,10 +40,19 @@ describe("which hand changes are offered", () => {
     const after = { ...cut({ font: "anton", textBox: "dark", accent: "#FF0000" }, { preset: "karaoke", position: "top", animation: "pop", font: "bebas" }), segments: [seg("a"), seg("b", "fade")] } as unknown as Edl;
     const before = { ...BEFORE, segments: [seg("a"), seg("b")] } as Edl;
     const kinds = rememberOffers({ before, after }, [...FEEDBACK_KINDS]).map((o) => o.kind).sort();
-    // The length did not change (the same shots), so it is not offered here; it is below.
-    expect(kinds).toEqual(["brand_colour", "caption_animation", "caption_font", "caption_position", "caption_style", "font", "text_background", "transitions"]);
+    // The fade overlaps the two shots, so the video plays a little shorter: with every thing named as changed by
+    // hand, the length is offered too, at the length the video plays.
+    expect(kinds).toEqual(["brand_colour", "caption_animation", "caption_font", "caption_position", "caption_style", "font", "length", "text_background", "transitions"]);
+    // The editor's transition control names the transitions only, so there the length is not offered.
+    expect(rememberOffers({ before, after }, ["transitions"]).map((o) => o.kind)).toEqual(["transitions"]);
     const longer = { ...BEFORE, segments: [{ ...seg("s1"), out: 4.5 }] } as Edl;
     expect(rememberOffers({ before: BEFORE, after: longer }, ["length"]).map((o) => o.name)).toEqual(["Length: 4.5 seconds"]);
+    // A sped-up shot is offered at the length it plays, not the footage it was cut from (the 2026-12-25 fault:
+    // "Length: 45.4 seconds" on a video that played for 35.6).
+    const fast = { ...BEFORE, segments: [{ ...seg("s1"), out: 4.5, motion: { speed: { rate: 2, rampSec: 0 } } }] } as Edl;
+    const [o] = rememberOffers({ before: BEFORE, after: fast }, ["length"]);
+    expect(o.name).toBe(`Length: ${FEEDBACK_THINGS.length.read(fast)} seconds`);
+    expect(FEEDBACK_THINGS.length.read(fast)).toBeLessThan(FEEDBACK_THINGS.length.read(longer) as number);
   });
 });
 
