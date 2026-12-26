@@ -253,23 +253,31 @@ export function sizeFromContentRange(header: string | null | undefined): number 
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+/** TikTok's own ceiling for an uploaded video (Content Posting API): 4 GB. */
+export const TIKTOK_MAX_VIDEO_BYTES = 4 * 1024 * 1024 * 1024;
+
+type Measured = { size: number } | { failure: PublishOutcome };
+
 /**
  * Measure a stored video whose size was never recorded, by asking storage for
- * its first byte. Nothing is guessed: an answer without a total gives null and
- * the caller refuses the post as before.
+ * its first byte. Nothing is guessed: an answer without a total is a refusal,
+ * with the reason. Exported for the unit tests, which pass their own fetch.
  */
-async function measureStored(media: MediaItem): Promise<{ size: number | null } | { failure: PublishOutcome }> {
-  const src = storageFetchUrl(media, storageOrigin());
-  if (!src) return { size: null };
+export async function measureStored(media: { path: string | null; url: string | null }, origin: string | null = storageOrigin(), fetchImpl: typeof fetch = fetch): Promise<Measured> {
+  const src = storageFetchUrl(media, origin);
+  if (!src) return { failure: fail("The video is not in SOCIA's storage, so it could not be sent to TikTok.", "media_source", false) };
+  let res: Response;
   try {
-    const res = await fetch(src, { headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(15000), cache: "no-store" });
-    const total = res.status === 206 ? sizeFromContentRange(res.headers.get("content-range")) : null;
-    await res.body?.cancel().catch(() => {});
-    if (!res.ok) return { failure: fail("The video could not be read from storage.", "media_fetch", true) };
-    return { size: total };
+    res = await fetchImpl(src, { headers: { range: "bytes=0-0" }, signal: AbortSignal.timeout(15000), cache: "no-store" });
   } catch {
     return { failure: fail("The video could not be read from storage.", "media_fetch", true) };
   }
+  const total = res.status === 206 ? sizeFromContentRange(res.headers.get("content-range")) : null;
+  // A server that ignores Range sends the whole file; do not download it.
+  await res.body?.cancel().catch(() => {});
+  if (!res.ok) return { failure: fail("The video could not be read from storage.", "media_fetch", true) };
+  if (total == null) return { failure: fail("The video's size was not recorded. Re-upload it and try again.", "media_size", false) };
+  return { size: total };
 }
 
 async function uploadChunks(media: MediaItem, plan: ChunkPlan, uploadUrl: string): Promise<PublishOutcome | null> {
@@ -322,6 +330,10 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if ("failure" in res) return res.failure;
   const { auth, username, direct } = res.r;
   const media = ctx.item.media[0];
+  // A video saved from the editor and an older Calendar post carry no recorded size.
+  // TikTok needs the exact byte count, so the stored file is measured (once) instead.
+  const recorded = media && typeof media.size === "number" && Number.isFinite(media.size) && media.size > 0 ? Math.floor(media.size) : null;
+  let measured: Measured | null = null;
   // An earlier attempt may have opened a session (its publish_id is kept on the
   // row). Ask TikTok about it first: a session that holds the video is polled
   // and never posted twice; a dead one (FAILED, or an upload SOCIA never
@@ -330,7 +342,15 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if (held) {
     const st = await tiktok<PublishStatus>("/post/publish/status/fetch/", auth.token, { publish_id: held });
     if (st.ok) {
-      const size = media && typeof media.size === "number" && Number.isFinite(media.size) && media.size > 0 ? Math.floor(media.size) : null;
+      let size = recorded;
+      // TikTok is still waiting for bytes: only the file's real size tells a finished
+      // upload from one SOCIA stopped sending. A video with no recorded size is
+      // measured here; if it cannot be, SOCIA stops rather than upload a second copy.
+      if (size == null && media && st.data.status === "PROCESSING_UPLOAD") {
+        measured = await measureStored(media);
+        if ("failure" in measured) return measured.failure;
+        size = measured.size;
+      }
       if (!sessionIsDead(st.data, size)) return statusFromFetch(st.data, held, direct, username);
     } else {
       const auth_ = authFailure(st.error, st.status);
@@ -343,13 +363,14 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if (!media) return fail("Add a video before publishing to TikTok.", "media_missing");
   if (media.kind !== "video") return fail("TikTok needs a video file.", "media_kind");
   if (ctx.item.media.length > 1) return fail("TikTok takes one video per post.", "media_count");
-  // A video saved from the editor and an older Calendar post carry no recorded size.
-  // TikTok needs the exact byte count, so measure the stored file instead of refusing.
-  const recorded = typeof media.size === "number" && Number.isFinite(media.size) && media.size > 0 ? Math.floor(media.size) : null;
-  const measured = recorded == null ? await measureStored(media) : null;
-  if (measured && "failure" in measured) return measured.failure;
-  const videoSize = recorded ?? measured?.size ?? null;
-  if (!videoSize) return fail("The video's size was not recorded. Re-upload it and try again.", "media_size", false);
+  let videoSize = recorded;
+  if (videoSize == null) {
+    measured = measured ?? (await measureStored(media));
+    if ("failure" in measured) return measured.failure;
+    videoSize = measured.size;
+    // The Calendar could not check a size it did not have; check it now.
+    if (videoSize > TIKTOK_MAX_VIDEO_BYTES) return fail("TikTok allows videos up to 4 GB; this file is larger.", "media_size", false);
+  }
   const plan = planChunks(videoSize);
   const source_info = { source: "FILE_UPLOAD", video_size: plan.videoSize, chunk_size: plan.chunkSize, total_chunk_count: plan.totalChunks };
   const settings = ctx.destination.settings as TikTokSettings;
