@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { runDailyInsights } from "@/lib/intel/dailyRun";
+import { trackJob } from "@/lib/jobHealth";
 import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
 
@@ -19,10 +20,10 @@ async function run(req: Request) {
 
   const now = new Date();
   if (new URL(req.url).searchParams.get("sync") === "1") {
-    return NextResponse.json(await budgetedJob("daily insights", () => runDailyInsights(svc, now, 240_000), now));
+    return NextResponse.json(await trackJob(svc, "intel-refresh", () => budgetedJob("daily insights", () => runDailyInsights(svc, now, 240_000), now)));
   }
   after(async () => {
-    const result = await budgetedJob("daily insights", () => runDailyInsights(svc, now, 240_000), now).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    const result = await trackJob(svc, "intel-refresh", () => budgetedJob("daily insights", () => runDailyInsights(svc, now, 240_000), now)).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
     console.log("[intel-refresh]", JSON.stringify(result));
   });
   return NextResponse.json({ started: true }, { status: 202 });

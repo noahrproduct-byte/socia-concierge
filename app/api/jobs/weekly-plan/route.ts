@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { runWeeklyPlans } from "@/lib/weeklyPlanJob";
+import { trackJob } from "@/lib/jobHealth";
 import { isCronRequest } from "@/lib/cronAuth";
 import { runAsJob } from "@/lib/jobBudget";
 
@@ -26,11 +27,11 @@ async function run(req: Request) {
   if (force && !process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: "ANTHROPIC_API_KEY is not set." }, { status: 503 });
   const now = new Date();
   if (url.searchParams.get("sync") === "1") {
-    const result = await runAsJob("weekly plans", () => runWeeklyPlans(svc, now, 280_000, force));
+    const result = await trackJob(svc, "weekly-plan", () => runAsJob("weekly plans", () => runWeeklyPlans(svc, now, 280_000, force)));
     return NextResponse.json(result);
   }
   after(async () => {
-    const result = await runAsJob("weekly plans", () => runWeeklyPlans(svc, now, 280_000, force)).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+    const result = await trackJob(svc, "weekly-plan", () => runAsJob("weekly plans", () => runWeeklyPlans(svc, now, 280_000, force))).catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
     console.log("[weekly-plan]", JSON.stringify(result));
   });
   return NextResponse.json({ started: true, force }, { status: 202 });

@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { trackJob, errorLine } from "@/lib/jobHealth";
 import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
 import { closeStale, refreshDue, runSlice, waitingJobs } from "@/lib/nicheScan/run";
@@ -19,7 +20,7 @@ async function run(req: Request) {
   const svc = createServiceClient();
   if (!svc) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
   const one = new URL(req.url).searchParams.get("job");
-  after(async () => {
+  const work = async () => {
     const started = Date.now();
     const now = new Date();
     try {
@@ -34,10 +35,14 @@ async function run(req: Request) {
         if (left < 60_000) break;
         await runSlice(svc, id, left);
       }
+      return { done: true };
     } catch (e) {
       console.error("[niche-scan cron]", (e as Error)?.message ?? e);
+      return { error: errorLine(e) };
     }
-  });
+  };
+  // Only the timer's own run is recorded. A scan a person starts (?job=) is not proof the timer is alive.
+  after(() => (one ? work() : trackJob(svc, "niche-scan", work)));
   return NextResponse.json({ started: true }, { status: 202 });
 }
 
