@@ -22,6 +22,7 @@
 // one record per thing, are the store's and the table's (./feedbackStore.ts,
 // supabase/editing-dna-feedback.sql).
 
+import { edlDurationSec } from "@/lib/studioClips/edl";
 import type { Edl } from "@/lib/studioClips/types";
 
 export const FEEDBACK_KINDS = [
@@ -78,10 +79,23 @@ export const FEEDBACK_THINGS: Record<FeedbackKind, Thing> = {
   },
   // Which clip the cut opens on and where in it, to a tenth of a second.
   opening_shot: { what: "the opening shot", path: null, read: (e) => (e.segments[0] ? { clip: e.segments[0].clipId, from: round1(e.segments[0].in) } : null) },
-  // The cut's length in seconds, to a tenth: the sum of its shots.
-  length: { what: "the length", path: "pacing.durationSec", read: (e) => (e.segments.length ? round1(e.segments.reduce((t, s) => t + Math.max(0, s.out - s.in), 0)) : null) },
+  // The cut's length in seconds, to a tenth: how long the video plays, as the editor and the render count it
+  // (lib/studioClips/edl.ts edlDurationSec). A shot that is sped up or slowed counts at its played length and a soft
+  // join's overlap is taken off, so this is the length the person sees, not the footage the shots were cut from.
+  length: { what: "the length", path: "pacing.durationSec", read: (e) => (e.segments.length ? round1(edlDurationSec(e)) : null) },
   shots: { what: "the number of shots", path: null, read: (e) => e.segments.length },
 };
+
+/**
+ * How much footage the cut holds, in seconds to a tenth: the sum of what each shot was cut from, whatever speed it
+ * plays at. Not the cut's length (that is `length` above). It answers one question only: whether a save changed how
+ * much footage is in the cut (a trim, a shot added or taken out), as against a reorder, a split or a new join, which
+ * can move the playing time by a few frames without the person changing the length. Never throws.
+ */
+export function footageSec(e: Edl | null | undefined): number | null {
+  if (!e || !Array.isArray(e.segments) || !e.segments.length) return null;
+  return round1(e.segments.reduce((t, s) => t + Math.max(0, (Number(s?.out) || 0) - (Number(s?.in) || 0)), 0));
+}
 
 /**
  * The things a save names as changed by the person's own hand, read from a request: the listed kinds in it, each

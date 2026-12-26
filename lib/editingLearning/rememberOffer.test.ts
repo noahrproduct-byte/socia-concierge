@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edl } from "@/lib/studioClips/types";
 import { DEFAULT_STYLE, type EdlStyle } from "@/lib/studioClips/style";
-import { FEEDBACK_KINDS } from "@/lib/editingDna/feedback";
+import { FEEDBACK_KINDS, FEEDBACK_THINGS } from "@/lib/editingDna/feedback";
 import { savedLevelWords } from "@/lib/editingDna/supportLevel";
 import LAB from "@/components/studio/labRememberOffers.json";
 import { rememberOffers } from "./rememberOffer";
@@ -40,10 +40,46 @@ describe("which hand changes are offered", () => {
     const after = { ...cut({ font: "anton", textBox: "dark", accent: "#FF0000" }, { preset: "karaoke", position: "top", animation: "pop", font: "bebas" }), segments: [seg("a"), seg("b", "fade")] } as unknown as Edl;
     const before = { ...BEFORE, segments: [seg("a"), seg("b")] } as Edl;
     const kinds = rememberOffers({ before, after }, [...FEEDBACK_KINDS]).map((o) => o.kind).sort();
-    // The length did not change (the same shots), so it is not offered here; it is below.
+    // The fade overlaps the two shots, so the video plays a little shorter, but the cut holds the same footage:
+    // the person set no length, so none is offered here; it is below.
     expect(kinds).toEqual(["brand_colour", "caption_animation", "caption_font", "caption_position", "caption_style", "font", "text_background", "transitions"]);
     const longer = { ...BEFORE, segments: [{ ...seg("s1"), out: 4.5 }] } as Edl;
     expect(rememberOffers({ before: BEFORE, after: longer }, ["length"]).map((o) => o.name)).toEqual(["Length: 4.5 seconds"]);
+    // A sped-up shot is offered at the length it plays, not the footage it was cut from (the 2026-12-25 fault:
+    // "Length: 45.4 seconds" on a video that played for 35.6).
+    const fast = { ...BEFORE, segments: [{ ...seg("s1"), out: 4.5, motion: { speed: { rate: 2, rampSec: 0 } } }] } as Edl;
+    const [o] = rememberOffers({ before: BEFORE, after: fast }, ["length"]);
+    expect(o.name).toBe(`Length: ${FEEDBACK_THINGS.length.read(fast)} seconds`);
+    expect(FEEDBACK_THINGS.length.read(fast)).toBeLessThan(FEEDBACK_THINGS.length.read(longer) as number);
+  });
+});
+
+describe("the length is offered only when the footage in the cut changed", () => {
+  const shots = (...segs: object[]) => ({ ...BEFORE, segments: segs }) as unknown as Edl;
+  const length = (e: Edl) => FEEDBACK_THINGS.length.read(e);
+
+  it("not when shots are moved: a fade that changes place can shift the playing time", () => {
+    const before = shots(seg("a"), seg("b", "fade"), seg("c"));
+    const after = shots(seg("b", "fade"), seg("a"), seg("c"));
+    expect(length(after)).not.toBe(length(before));
+    expect(rememberOffers({ before, after }, [...FEEDBACK_KINDS]).map((o) => o.kind)).not.toContain("length");
+  });
+
+  it("not when a shot with a fade is split in two", () => {
+    const before = shots(seg("a"), seg("b", "fade"));
+    const after = shots(seg("a"), { ...seg("b1", "fade"), out: 1.5 }, { ...seg("b2", "fade"), in: 1.5 });
+    expect(length(after)).not.toBe(length(before));
+    expect(rememberOffers({ before, after }, [...FEEDBACK_KINDS]).map((o) => o.kind)).not.toContain("length");
+  });
+
+  it("when a shot is trimmed, added or taken out, at the length the video then plays", () => {
+    const before = shots(seg("a"), seg("b", "fade"), seg("c"));
+    const trimmed = shots(seg("a"), seg("b", "fade"), { ...seg("c"), out: 2 });
+    expect(rememberOffers({ before, after: trimmed }, ["length"]).map((o) => o.name)).toEqual([`Length: ${length(trimmed)} seconds`]);
+    const fewer = shots(seg("a"), seg("b", "fade"));
+    expect(rememberOffers({ before, after: fewer }, ["length"]).map((o) => o.name)).toEqual([`Length: ${length(fewer)} seconds`]);
+    const more = shots(seg("a"), seg("b", "fade"), seg("c"), seg("d"));
+    expect(rememberOffers({ before, after: more }, ["length"]).map((o) => o.name)).toEqual([`Length: ${length(more)} seconds`]);
   });
 });
 

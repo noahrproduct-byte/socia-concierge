@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
-import { validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
+import { edlDurationSec, validateEdl, type ClipForEdl } from "@/lib/studioClips/edl";
 import { DEFAULT_STYLE } from "@/lib/studioClips/style";
 import type { Edl } from "@/lib/studioClips/types";
 import { FEEDBACK_KINDS, FEEDBACK_THINGS, KIND, handKinds, sameValue, stepsBetween } from "./feedback";
@@ -43,7 +43,13 @@ describe("what a save changed on a cut", () => {
     expect(one((e) => { e.captions = null; e.captionsOff = true; })).toEqual([{ kind: "captions_shown", path: null, from: true, to: false }]);
     // A leftover mark beside captions that are on (a voiceover added after they were switched off) does not read as hidden.
     expect(one((e) => { e.captionsOff = true; })).toEqual([]);
-    expect(one((e) => { e.segments[1].transition = "fade"; })).toEqual([{ kind: "transitions", path: "transitions.preferred", from: { cut: 1 }, to: { fade: 1 } }]);
+    // A soft join overlaps the two shots, so the video also plays a little shorter: both are what the save changed.
+    expect(one((e) => { e.segments[1].transition = "fade"; })).toEqual([
+      { kind: "transitions", path: "transitions.preferred", from: { cut: 1 }, to: { fade: 1 } },
+      { kind: "length", path: "pacing.durationSec", from: 7.8, to: 7.5 },
+    ]);
+    // A hard join of another kind leaves the length alone.
+    expect(one((e) => { e.segments[1].transition = "flash"; })).toEqual([{ kind: "transitions", path: "transitions.preferred", from: { cut: 1 }, to: { flash: 1 } }]);
   });
 
   it("the opening shot, the length and the number of shots", () => {
@@ -51,11 +57,23 @@ describe("what a save changed on a cut", () => {
     const swapped = changed((e) => { e.segments.reverse(); });
     expect(stepsBetween(base, swapped)).toEqual([{ kind: "opening_shot", path: null, from: { clip: "clip-a", from: base.segments[0].in }, to: { clip: "clip-b", from: base.segments[1].in } }]);
     const trimmed = changed((e) => { e.segments[1].out -= 1; });
-    const length = (e: Edl) => Math.round(e.segments.reduce((t, s) => t + (s.out - s.in), 0) * 10) / 10;
+    const length = (e: Edl) => Math.round(edlDurationSec(e) * 10) / 10;
     expect(stepsBetween(base, trimmed)).toEqual([{ kind: "length", path: "pacing.durationSec", from: length(base), to: length(trimmed) }]);
     const oneShot = changed((e) => { e.segments.pop(); });
     expect(kinds(base, oneShot).sort()).toEqual(["length", "shots", "transitions"]);
     expect(stepsBetween(base, oneShot).find((s) => s.kind === "transitions")).toMatchObject({ from: { cut: 1 }, to: null });
+    // The length is how long the video plays, not how much footage it was cut from: a shot at double speed counts
+    // for half its footage. (A real cut on 2026-12-25 held 45.4 s of footage and played for 35.6 s.)
+    const read = (e: Edl) => FEEDBACK_THINGS.length.read(e);
+    expect(read(base)).toBe(7.8);
+    const fast = changed((e) => { e.segments[1].motion = { speed: { rate: 2, rampSec: 0 } }; });
+    expect(read(fast)).toBe(length(fast));
+    expect(read(fast)).toBe(6);
+    expect(stepsBetween(base, fast)).toEqual([{ kind: "length", path: "pacing.durationSec", from: 7.8, to: 6 }]);
+    const slow = changed((e) => { e.segments[0].motion = { speed: { rate: 0.5, rampSec: 0 } }; });
+    expect(read(slow)).toBe(12);
+    // No shots, no length.
+    expect(read(changed((e) => { e.segments = []; }))).toBeNull();
     // Moving the first shot's start by less than a tenth of a second is not a new opening shot.
     expect(kinds(base, changed((e) => { e.segments[0].in += 0.01; e.segments[0].out += 0.01; }))).toEqual([]);
   });
