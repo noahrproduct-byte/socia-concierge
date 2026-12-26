@@ -2,7 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   planChunks, chunkRange, buildPostInfo, statusFromFetch, describeFailReason, permalinkFor, canUpload, canPublishDirect, parseTikTokJson,
   sessionIsDead, MIN_CHUNK, MAX_CHUNK, INBOX_NOTE,
+  sizeFromContentRange, measureStored, TIKTOK_MAX_VIDEO_BYTES,
 } from "./adapters/tiktok";
+import { CAPABILITIES } from "./capabilities";
 import { defaultSettings } from "./types";
 
 const MB = 1024 * 1024;
@@ -124,5 +126,58 @@ describe("TikTok scope checks", () => {
     expect(canUpload(null)).toBe(true); // pre-scope-tracking row: the publisher tries
     expect(canPublishDirect(["video.upload"])).toBe(false);
     expect(canPublishDirect(["video.upload", "video.publish"])).toBe(true);
+  });
+});
+
+describe("TikTok measures a stored video whose size was never recorded", () => {
+  it("reads the whole file's size from a first-byte answer", () => {
+    expect(sizeFromContentRange("bytes 0-0/44192864")).toBe(44192864);
+    expect(sizeFromContentRange("  Bytes 0-0/1  ")).toBe(1);
+  });
+  it("never invents a size when storage does not give a total", () => {
+    for (const h of [null, undefined, "", "bytes 0-0/*", "bytes */100", "bytes 0-0/0", "bytes 0-0/-5", "bytes 0-0/12.5", "items 0-0/100", "bytes 0-0/99999999999999999999"]) {
+      expect(sizeFromContentRange(h)).toBeNull();
+    }
+  });
+});
+
+describe("TikTok asks storage for the size of a video that has none recorded", () => {
+  const origin = "https://proj.supabase.co";
+  const media = { path: "user-1/build-1/video.mp4", url: null };
+  const answer = (status: number, headers: Record<string, string> = {}) => (async () => new Response(status === 204 ? null : "x", { status, headers })) as unknown as typeof fetch;
+
+  it("asks for one byte of the file in SOCIA's own storage and returns the total", async () => {
+    let seen: { url: string; range: string | null } | null = null;
+    const f = (async (url: string, init: RequestInit) => {
+      seen = { url, range: new Headers(init.headers).get("range") };
+      return new Response("x", { status: 206, headers: { "content-range": "bytes 0-0/44192864" } });
+    }) as unknown as typeof fetch;
+    expect(await measureStored(media, origin, f)).toEqual({ size: 44192864 });
+    expect(seen).toEqual({ url: `${origin}/storage/v1/object/public/scheduled-media/user-1/build-1/video.mp4`, range: "bytes=0-0" });
+  });
+  it("refuses, without retrying, when storage answers with no total", async () => {
+    for (const f of [answer(200), answer(206), answer(206, { "content-range": "bytes 0-0/*" })]) {
+      const r = await measureStored(media, origin, f);
+      expect("failure" in r && r.failure).toMatchObject({ status: "failed", errorCode: "media_size", retryable: false });
+    }
+  });
+  it("is retryable when storage cannot be reached or answers with an error", async () => {
+    const down = (async () => { throw new Error("network"); }) as unknown as typeof fetch;
+    for (const f of [down, answer(500), answer(404)]) {
+      const r = await measureStored(media, origin, f);
+      expect("failure" in r && r.failure).toMatchObject({ status: "failed", errorCode: "media_fetch", retryable: true });
+    }
+  });
+  it("never asks a host outside SOCIA's storage", async () => {
+    let called = false;
+    const f = (async () => { called = true; return new Response("x", { status: 206, headers: { "content-range": "bytes 0-0/9" } }); }) as unknown as typeof fetch;
+    for (const m of [{ path: null, url: "https://evil.example/video.mp4" }, { path: null, url: null }, { path: "a/../b.mp4", url: null }]) {
+      const r = await measureStored(m, origin, f);
+      expect("failure" in r && r.failure).toMatchObject({ errorCode: "media_source", retryable: false });
+    }
+    expect(called).toBe(false);
+  });
+  it("uses the same ceiling the Calendar checks", () => {
+    expect(TIKTOK_MAX_VIDEO_BYTES).toBe(CAPABILITIES.tiktok.formats.find((x) => x.media.kinds.includes("video"))?.media.maxBytes);
   });
 });
