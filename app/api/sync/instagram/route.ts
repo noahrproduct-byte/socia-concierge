@@ -1,6 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { runPlatformSyncs } from "@/lib/igSyncJob";
+import { trackJob } from "@/lib/jobHealth";
+import { notifyJobHealth } from "@/lib/jobHealthNotify";
 import { isCronRequest } from "@/lib/cronAuth";
 
 export const runtime = "nodejs";
@@ -15,7 +17,9 @@ async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const svc = createServiceClient();
   if (!svc) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
-  const result = await runPlatformSyncs(svc, new Date());
+  const result = await trackJob(svc, "instagram-sync", () => runPlatformSyncs(svc, new Date()));
+  // Tells the admins when another job has stopped (the AI poll does the same, so each watches the other).
+  after(() => notifyJobHealth(svc));
   return NextResponse.json(result);
 }
 export async function GET(req: Request) { return run(req); }

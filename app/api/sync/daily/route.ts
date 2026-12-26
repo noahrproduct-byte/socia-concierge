@@ -6,6 +6,7 @@ import { runYouTubeDailySnapshots } from "@/lib/youtubeSnapshots";
 import { runAlertDetection } from "@/lib/alertRun";
 import { recordCompetitorSnapshots } from "@/lib/competitorHistory";
 import { runTikTokDailySync } from "@/lib/tiktokSync";
+import { trackJob } from "@/lib/jobHealth";
 import { isCronRequest } from "@/lib/cronAuth";
 
 export const runtime = "nodejs";
@@ -21,14 +22,21 @@ async function run(req: Request) {
   const svc = createServiceClient();
   if (!svc) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
   const now = new Date();
+  return NextResponse.json(await trackJob(svc, "daily-snapshot", () => dailyWork(svc, now)));
+}
+
+async function dailyWork(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date) {
+  // A step that fails is still skipped, as before, but now it is named so the job's record shows it.
+  const failed: string[] = [];
+  const step = <T,>(name: string, p: Promise<T>): Promise<T | null> => p.catch(() => { failed.push(name); return null; });
   const result = await runDailySnapshots(svc, now, 40000);
-  const facebook = await runFacebookDailySnapshots(svc, now, 12000).catch(() => null);
-  const youtube = await runYouTubeDailySnapshots(svc, now, 20000).catch(() => null);
+  const facebook = await step("Facebook snapshots", runFacebookDailySnapshots(svc, now, 12000));
+  const youtube = await step("YouTube snapshots", runYouTubeDailySnapshots(svc, now, 20000));
   // TikTok counts were read once at connect and never again; refresh them here.
-  const tiktok = await runTikTokDailySync(svc, now, 8000).catch(() => null);
-  const alerts = await runAlertDetection(svc, now, 15000, { phase2: true }).catch(() => null);
-  const competitors = await recordCompetitorSnapshots(svc, now, 25000).catch(() => null);
-  return NextResponse.json({ ...result, facebook, youtube, alerts, competitors, tiktok });
+  const tiktok = await step("TikTok sync", runTikTokDailySync(svc, now, 8000));
+  const alerts = await step("alert detection", runAlertDetection(svc, now, 15000, { phase2: true }));
+  const competitors = await step("competitor snapshots", recordCompetitorSnapshots(svc, now, 25000));
+  return { ...result, facebook, youtube, alerts, competitors, tiktok, ...(failed.length ? { error: `These steps failed: ${failed.join(", ")}` } : {}) };
 }
 export async function GET(req: Request) { return run(req); }
 export async function POST(req: Request) { return run(req); }

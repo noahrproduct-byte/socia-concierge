@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { trackJob } from "@/lib/jobHealth";
 import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
 import { brandFromRow, refreshResults, discoverBrand, dueBrands, finishOrphanFootage, lockBrand, unlockBrand } from "@/lib/autopilot/run";
@@ -19,7 +20,7 @@ async function run(req: Request) {
   const svc = createServiceClient();
   if (!svc) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
   const deadlineAt = Date.now() + BUDGET_MS;
-  const out = await budgetedJob("autopilot", async () => {
+  const out = await trackJob(svc, "autopilot", () => budgetedJob("autopilot", async () => {
     const summary: Record<string, unknown> = { analysed: 0, looked: 0, skipped: 0, errors: 0, recovered: 0, made: null };
     summary.analysed = await finishOrphanFootage(svc, deadlineAt).catch(() => 0);
     const { data, error } = await svc.from("autopilot_settings").select("id, user_id, workspace_id, library_changed_at, discovered_at").neq("mode", "off").not("library_changed_at", "is", null).order("library_changed_at").limit(200);
@@ -64,7 +65,7 @@ async function run(req: Request) {
       }
     }
     return summary;
-  });
+  }));
   console.log("[autopilot]", JSON.stringify(out));
   return NextResponse.json(out);
 }
