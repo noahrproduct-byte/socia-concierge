@@ -11,7 +11,7 @@
 //          and for one that is not, so the editor says before the choice what the route says after it.
 
 import { leaves } from "@/lib/editingKnowledge/conflicts";
-import { FEEDBACK_THINGS, stepsBetween, type FeedbackKind } from "@/lib/editingDna/feedback";
+import { FEEDBACK_THINGS, footageSec, stepsBetween, type FeedbackKind } from "@/lib/editingDna/feedback";
 import { overallLevel, pathLevel, savedLevelWords } from "@/lib/editingDna/supportLevel";
 import type { Edl } from "@/lib/studioClips/types";
 import { editValueWords, sameChangeKey, styleValueOf } from "./editValues";
@@ -23,7 +23,7 @@ const HOLDER = { brand: "stated", project: "this_project_only" } as const;
 
 /**
  * The offers of one save: the things in `byHand` whose state differs between `before` and `after`, each at its value
- * in `after`, where the route can keep that value. Never throws; anything it cannot read offers nothing.
+ * in `after`, where the route can keep that value. The length also needs the cut's footage to have changed. Never throws; anything it cannot read offers nothing.
  */
 export function rememberOffers(saved: { before: Edl | null | undefined; after: Edl | null | undefined }, byHand: readonly FeedbackKind[]): RememberOffer[] {
   const out: RememberOffer[] = [];
@@ -33,6 +33,9 @@ export function rememberOffers(saved: { before: Edl | null | undefined; after: E
     try {
       const thing = FEEDBACK_THINGS[s.kind];
       if (!thing.path || s.to === null) continue;
+      // The length is offered only when the save changed how much footage the cut holds. Moving or splitting a shot
+      // that has a soft join shifts the playing time by a few frames; the person did not set a length by that.
+      if (s.kind === "length" && footageSec(saved.before) === footageSec(saved.after)) continue;
       const style = styleValueOf(s.kind, s.to);
       const words = editValueWords(s.kind, s.to);
       if (!style || !words) continue;

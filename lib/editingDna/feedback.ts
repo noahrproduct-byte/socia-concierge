@@ -87,6 +87,17 @@ export const FEEDBACK_THINGS: Record<FeedbackKind, Thing> = {
 };
 
 /**
+ * How much footage the cut holds, in seconds to a tenth: the sum of what each shot was cut from, whatever speed it
+ * plays at. Not the cut's length (that is `length` above). It answers one question only: whether a save changed how
+ * much footage is in the cut (a trim, a shot added or taken out), as against a reorder, a split or a new join, which
+ * can move the playing time by a few frames without the person changing the length. Never throws.
+ */
+export function footageSec(e: Edl | null | undefined): number | null {
+  if (!e || !Array.isArray(e.segments) || !e.segments.length) return null;
+  return round1(e.segments.reduce((t, s) => t + Math.max(0, (Number(s?.out) || 0) - (Number(s?.in) || 0)), 0));
+}
+
+/**
  * The things a save names as changed by the person's own hand, read from a request: the listed kinds in it, each
  * once, and nothing else. Anything that is not a list, or names nothing listed, is no kinds at all.
  */
