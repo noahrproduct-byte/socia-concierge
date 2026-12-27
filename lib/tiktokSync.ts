@@ -19,11 +19,11 @@ const PARALLEL = 3;
 
 export type TtSyncRow = {
   user_id: string; workspace_id?: string | null; open_id: string | null; access_token: string | null; last_synced_at: string | null;
-  plan_suspended_at?: string | null; token_expires_at?: string | null; refresh_expires_at?: string | null; username?: string | null; videos?: unknown;
+  plan_suspended_at?: string | null; connected_at?: string | null; refresh_expires_at?: string | null; username?: string | null; videos?: unknown;
 };
 
 const COLS = [
-  "user_id, workspace_id, open_id, username, access_token, last_synced_at, token_expires_at, refresh_expires_at, plan_suspended_at, videos",
+  "user_id, workspace_id, open_id, username, access_token, last_synced_at, connected_at, refresh_expires_at, plan_suspended_at, videos",
   "user_id, workspace_id, open_id, access_token, last_synced_at, plan_suspended_at",
   "user_id, open_id, access_token, last_synced_at",
 ];
@@ -41,15 +41,17 @@ export function dueTikTok(rows: TtSyncRow[], now: Date, everyMs: number): TtSync
   return [...due.filter((r) => !broken(r)), ...(now.getUTCMinutes() < 10 ? due.filter(broken) : [])];
 }
 
-/** Tells the workspace once that TikTok stopped answering. Keyed to the token that died, so a later break is told again. */
+/** Tells the owner once that TikTok ended the connection. Keyed to when it was connected, so a break after a reconnect is told again. */
 export function reconnectAlert(r: TtSyncRow): AlertCandidate {
   const who = r.username ? `@${r.username}` : "your TikTok account";
   return {
     type: "connection", platform: "tiktok", severity: "warning",
-    fingerprint: `tiktok-reconnect:${r.workspace_id ?? "-"}:${r.open_id ?? "-"}:${(r.token_expires_at ?? "").slice(0, 10)}`,
+    fingerprint: `tiktok-reconnect:${r.workspace_id ?? "-"}:${r.open_id ?? "-"}:${r.connected_at ?? "-"}`,
     title: "Reconnect TikTok",
     body: `TikTok no longer accepts SOCIA's connection to ${who}, so its numbers have stopped updating and posts can't go out. Reconnecting takes a minute.`,
     evidence: { lastRead: r.last_synced_at }, entityRef: "/settings",
+    // Only owners and admins can reconnect, and the owner is the one who always can.
+    recipientId: r.user_id,
   };
 }
 
@@ -57,7 +59,7 @@ export function reconnectAlert(r: TtSyncRow): AlertCandidate {
  * Read one account from TikTok and record today's point. Shared by the job and "Update now", so whichever comes first on
  * a day measures it.
  */
-export async function syncTikTokAccount(supabase: SupabaseClient, r: TtSyncRow, now = new Date()): Promise<"synced" | "refused" | "failed"> {
+export async function syncTikTokAccount(supabase: SupabaseClient, r: TtSyncRow, now = new Date()): Promise<"synced" | "partial" | "refused" | "failed"> {
   const previous = Array.isArray(r.videos) ? (r.videos as TtVideoWithBase[]) : r.videos === undefined ? undefined : null;
   const res = await syncTikTok(supabase, r.user_id, r.workspace_id ?? null, previous, now).catch(() => null);
   if (res?.refused) {
@@ -79,7 +81,8 @@ export async function syncTikTokAccount(supabase: SupabaseClient, r: TtSyncRow, 
       },
     ).catch(() => false);
   }
-  return "synced";
+  // The account answered and the video list didn't: the videos on screen are still the old ones.
+  return res.videos ? "synced" : "partial";
 }
 
 /** One workspace's TikTok row, as the sync reads it. */
@@ -114,7 +117,7 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
   const worker = async () => {
     while (next < due.length && Date.now() < deadline) {
       const out = await syncTikTokAccount(supabase, due[next++], now);
-      if (out === "synced") run.synced++;
+      if (out === "synced" || out === "partial") run.synced++;
       else { run.errors++; if (out === "refused") run.refused++; }
     }
   };

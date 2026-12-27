@@ -16,7 +16,9 @@ by a sync.
 
 - [x] Tell a refused renewal from a passing fault; stop calling TikTok with a dead token; read the row again in case
       another run renewed it; retry and log a renewed token that didn't save.
-- [x] `lib/tiktokFreshness.ts`: fresh, late or reconnect, from the columns already there. No SQL.
+- [x] A refusal is recorded on the connection (`refresh_expires_at` set to that moment), so Settings, Analytics and the bell
+      agree at once. Two renewals at the same time share one answer or wait for the other to be saved.
+- [x] `lib/tiktokFreshness.ts`: fresh, late, reconnect or paused by the plan, from the columns already there. No SQL.
 - [x] The job reads working accounts first, longest unread first, three at a time; ended connections once an hour.
 - [x] One bell notice per ended connection. Settings shows Reconnect.
 - [x] Analytics: last update, next update, Update now (`/api/sync/tiktok`), and why it stopped with Reconnect.

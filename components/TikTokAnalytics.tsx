@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import ExpiringImage from "@/components/ExpiringImage";
 import { Users, Heart, Eye, Film, BarChart3, ExternalLink, Play, ArrowRight, RefreshCw } from "lucide-react";
 import StatTile from "./ov/StatTile";
 import FollowerChart from "./ov/FollowerChart";
@@ -37,41 +38,20 @@ const CAP = CAPABILITIES.tiktok;
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const count = (n: number | null) => (n != null ? fmtNum(n) : NOT_REPORTED);
 
-/**
- * TikTok's picture links are signed and stop working after some hours. Every sync brings new ones, so a dead link means
- * the numbers are old too: the placeholder takes its place rather than a broken image.
- */
-function Cover({ src }: { src: string | null }) {
-  const [dead, setDead] = useState(false);
-  if (!src || dead) return <span className="yt-vid-ph tt-cover" aria-hidden><Play size={14} /></span>;
-  // A link can fail before React attaches onError (the page is server-rendered), so the first look checks too.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className="tt-cover" src={src} alt="" width={36} height={48} loading="lazy" onError={() => setDead(true)} ref={(el) => { if (el?.complete && el.naturalWidth === 0) setDead(true); }} />;
-}
-
-function Avatar({ src, name }: { src: string | null; name: string }) {
-  const [dead, setDead] = useState(false);
-  if (!src || dead) return <span className="pa-avatar pa-avatar-ph" aria-hidden>{name.trim().charAt(0) || "t"}</span>;
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className="pa-avatar" src={src} alt="" width={40} height={40} onError={() => setDead(true)} ref={(el) => { if (el?.complete && el.naturalWidth === 0) setDead(true); }} />;
-}
-
 /** How current the numbers are, with "Update now"; and when they have stopped updating, why and what to do. */
 function Freshness({ data: d, canReconnect, canUpdate }: { data: TikTokAnalyticsData; canReconnect: boolean; canUpdate: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // TikTok's own answer to "Update now" settles it, whatever the dates suggested.
-  const [refused, setRefused] = useState(false);
   const f = d.freshness;
-  const broken = refused || f.state === "reconnect";
+  const broken = f.state === "reconnect", paused = f.state === "paused";
   const update = async () => {
     setBusy(true); setError(null);
     try {
       const res = await fetch("/api/sync/tiktok", { method: "POST" });
       const j = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
-      if (res.ok) { setRefused(false); router.refresh(); }
-      else if (j?.code === "reconnect") setRefused(true);
+      // A refusal is recorded on the connection, so the page read again says so, here and in Settings.
+      if (res.ok || j?.code === "reconnect") router.refresh();
       else setError(j?.error ?? "The update didn't work. Try again.");
     } catch {
       setError("The update didn't work. Check your connection and try again.");
@@ -79,12 +59,12 @@ function Freshness({ data: d, canReconnect, canUpdate }: { data: TikTokAnalytics
       setBusy(false);
     }
   };
-  const button = canUpdate && (
+  const button = canUpdate && !paused && (
     <button type="button" className="tt-update" onClick={update} disabled={busy}>
       <RefreshCw size={13} className={busy ? "spin" : ""} aria-hidden /> {busy ? "Updating" : broken ? "Check again" : "Update now"}
     </button>
   );
-  if (!broken && f.state === "fresh") {
+  if (f.state === "fresh") {
     return (
       <div className="tt-fresh">
         <small role="status">{busy ? "Reading TikTok" : error ?? `Updated ${f.lastLabel}${f.nextLabel ? `. Next update ${f.nextLabel}` : ""}`}</small>
@@ -95,16 +75,17 @@ function Freshness({ data: d, canReconnect, canUpdate }: { data: TikTokAnalytics
   return (
     <section className="tt-stale" aria-label="TikTok numbers are out of date">
       <div role="status">
-        <b>{broken ? "TikTok has stopped sharing new numbers with SOCIA" : "TikTok's numbers are late"}</b>
+        <b>{paused ? "This account is paused by your plan" : broken ? "TikTok has stopped sharing new numbers with SOCIA" : "TikTok's numbers are late"}</b>
         <p>
-          {f.lastRead ? `Everything below is from ${broken ? fmtDay(f.lastRead) : f.lastLabel}. ` : ""}
-          {broken
+          {f.lastRead ? `Everything below is from ${broken || paused ? fmtDay(f.lastRead) : f.lastLabel}. ` : ""}
+          {paused ? "SOCIA isn't reading new numbers for it. Choose which accounts stay active in Plan & billing." : broken
             ? canReconnect ? "The connection to TikTok has ended. Reconnect the same account to get current numbers. Your history stays." : "The connection to TikTok has ended. Ask the workspace owner or an admin to reconnect it in Settings."
-            : "The last tries didn't get through. SOCIA keeps trying every few minutes."}
+            : "SOCIA hasn't been able to read TikTok since then. It keeps trying, and nothing is needed from you."}
           {error ? ` ${error}` : ""}
         </p>
       </div>
       <div className="tt-stale-acts">
+        {paused && <a className="tt-reconnect" href="/settings#plan">Plan &amp; billing</a>}
         {broken && canReconnect && <a className="tt-reconnect" href="/api/auth/tiktok/start">Reconnect TikTok</a>}
         {button}
       </div>
@@ -131,7 +112,7 @@ function VideoTable({ rows, compact = false }: { rows: TtTopVideo[]; compact?: b
               <td>
                 {/* Some videos come without a share link; the row still shows. */}
                 <a className="yt-vid" href={v.url ?? undefined} target="_blank" rel="noopener noreferrer">
-                  <Cover key={v.cover} src={v.cover} />
+                  <ExpiringImage key={v.cover} src={v.cover} className="tt-cover" width={36} height={48} loading="lazy" fallback={<span className="yt-vid-ph tt-cover" aria-hidden><Play size={14} /></span>} />
                   <span className="yt-vid-meta">
                     <b title={v.title}>{v.title}</b>
                     <small>{v.published ? fmtDay(v.published) : ""}</small>
@@ -208,7 +189,7 @@ export default function TikTokAnalytics({ data: d, gate, canReconnect = false, c
   return (
     <div className="av yta2" aria-label="TikTok analytics">
       <header className="pa-head">
-        <Avatar key={d.profile.avatar} src={d.profile.avatar} name={d.profile.name ?? "TikTok"} />
+        <ExpiringImage key={d.profile.avatar} src={d.profile.avatar} className="pa-avatar" width={40} height={40} fallback={<span className="pa-avatar pa-avatar-ph" aria-hidden>{(d.profile.name ?? "").trim().charAt(0) || "t"}</span>} />
         <div className="pa-head-meta">
           <h2>{d.profile.name ?? "TikTok"}</h2>
           <small>TikTok{d.profile.username ? ` · @${d.profile.username}` : ""}{d.profile.verified ? " · Verified" : ""}{videoCount?.status === "ok" ? ` · ${videoCount.value} videos` : ""}</small>

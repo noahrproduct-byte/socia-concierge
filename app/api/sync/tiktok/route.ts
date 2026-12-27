@@ -30,6 +30,7 @@ export async function POST(req: Request) {
   }
   const outcome = await syncTikTokAccount(svc, row);
   if (outcome === "synced") return NextResponse.json({ ok: true });
+  if (outcome === "partial") return NextResponse.json({ error: "TikTok sent the account's numbers but not its videos. SOCIA will try again on its own." }, { status: 502 });
   return outcome === "refused"
     ? NextResponse.json({ error: "TikTok no longer accepts this connection.", code: "reconnect" }, { status: 409 })
     : NextResponse.json({ error: "TikTok didn't answer. SOCIA will try again on its own." }, { status: 502 });

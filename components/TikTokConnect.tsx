@@ -4,6 +4,7 @@
 // has no client key/secret), paused by plan, disconnected, connected. Tokens
 // never reach this component; it only sees the account's public summary.
 
+import ExpiringImage from "@/components/ExpiringImage";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2 } from "lucide-react";
@@ -26,6 +27,7 @@ export default function TikTokConnect({
   canPublishDirect = false,
   offline = null,
   needsReconnect = false,
+  canReconnect = true,
 }: {
   /** OAuth outcome from ?tt= (connected/denied/noprofile/error/notconfigured/limit). */
   status?: string;
@@ -42,6 +44,8 @@ export default function TikTokConnect({
   offline?: string | null;
   /** TikTok stopped accepting this connection (lib/tiktokFreshness.ts): it must be made again. */
   needsReconnect?: boolean;
+  /** The viewer may connect accounts (owner or admin). */
+  canReconnect?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -82,18 +86,11 @@ export default function TikTokConnect({
   return (
     <div className="st2-ig">
       <div className="st2-ig-row">
-        {connected && avatar ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="st2-ig-avatar" src={avatar} alt="" width={44} height={44} />
-        ) : (
-          <span className="st2-ig-logo tt" aria-hidden>
-            {TT_LOGO}
-          </span>
-        )}
+        <ExpiringImage key={avatar} src={connected ? avatar : null} className="st2-ig-avatar" width={44} height={44} fallback={<span className="st2-ig-logo tt" aria-hidden>{TT_LOGO}</span>} />
         <div className="st2-ig-meta">
           <b>TikTok</b>
           {connected && needsReconnect ? (
-            <small className="st2-ig-off">Connection ended{username ? <> (@{username})</> : null}. Reconnect to update its numbers and post.</small>
+            <small className="st2-ig-off">Connection ended{username ? <> (@{username})</> : null}. {canReconnect ? "Reconnect to update its numbers and post. Your history stays." : "The workspace owner or an admin can reconnect it."}</small>
           ) : connected ? (
             <small className="st2-ig-live">
               <i className="st2-live-dot" /> Connected. {displayName}
@@ -121,7 +118,7 @@ export default function TikTokConnect({
             </a>
           ) : connected ? (
             <>
-            {needsReconnect && configured && <a className="st2-connect" href="/api/auth/tiktok/start">Reconnect <ArrowRight size={13} /></a>}
+            {needsReconnect && canReconnect && configured && <a className="st2-connect" href="/api/auth/tiktok/start">Reconnect <ArrowRight size={13} /></a>}
             <button className="st2-btn danger" type="button" onClick={disconnect} disabled={busy}>
               {busy ? <Loader2 size={14} className="spin" /> : "Disconnect"}
             </button>

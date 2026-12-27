@@ -46,6 +46,6 @@ export function tiktokSummary(row: Record<string, unknown> | null, data: TikTokA
   out.audience = (row.follower_count as number | null) ?? null;
   out.contentPublished = data.videosInRange;
   // Numbers that stopped updating carry their date wherever they are added up or compared.
-  if (data.freshness.state !== "fresh" && data.freshness.lastRead) out.audienceLabel = `followers on ${new Date(data.freshness.lastRead).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
+  if (data.freshness.state !== "fresh") out.audienceLabel = data.audienceLabel;
   return out;
 }

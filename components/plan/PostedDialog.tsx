@@ -5,6 +5,7 @@
 // its link (reported by the person), or mark it posted with no link. Nothing is linked without the person choosing
 // it, nothing is published, and no AI or credits are used. A video SOCIA is about to publish is not marked here: the
 // Calendar's publication is the person's to cancel or move, never silently.
+import ExpiringImage from "@/components/ExpiringImage";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, ExternalLink } from "lucide-react";
@@ -84,10 +85,7 @@ export default function PostedDialog({ open, plan, own, plannedAt, scheduledFor,
                   <li key={key(p)}>
                     <label className={`pd-post${picked === key(p) ? " on" : ""}`}>
                       <input type="radio" name="pd-post" checked={picked === key(p)} onChange={() => { setPicked(key(p)); setLink(""); }} />
-                      {p.thumb
-                        // eslint-disable-next-line @next/next/no-img-element
-                        ? <img src={p.thumb} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                        : <span className="pd-thumb" aria-hidden />}
+                      <ExpiringImage src={p.thumb} loading="lazy" referrerPolicy="no-referrer" fallback={<span className="pd-thumb" aria-hidden />} />
                       <span className="pd-text">
                         <b>{p.caption || "No caption"}</b>
                         <small>{[PLATFORM_WORD[p.platform], dayOf(p.timestamp), p.likely ? "Matches this idea" : null].filter(Boolean).join(", ")}</small>

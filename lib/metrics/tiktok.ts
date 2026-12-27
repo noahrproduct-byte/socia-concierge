@@ -7,7 +7,7 @@
 import { DAY_MS, fmtNum, relTime, type Series, type SeriesPoint } from "../overview";
 import type { TtVideo } from "../tiktokAuth";
 import { followerPoints as toFollowerPoints, type FollowerPoint } from "../followers";
-import { tiktokFreshness, type TikTokFreshness } from "../tiktokFreshness";
+import { tiktokFreshness, ttListCurrent, type TikTokFreshness } from "../tiktokFreshness";
 
 export type TtConnRow = {
   display_name?: string | null;
@@ -19,8 +19,8 @@ export type TtConnRow = {
   video_count?: number | null;
   videos?: unknown;
   last_synced_at?: string | null;
-  token_expires_at?: string | null;
   refresh_expires_at?: string | null;
+  plan_suspended_at?: string | null;
 };
 
 /** How many of the newest videos the "typical" and "average" figures cover, so they describe recent work. */
@@ -100,9 +100,12 @@ export type TikTokAnalyticsData = {
   rangeLabel: string;
   stats: TtStat[];
   topVideos: TtTopVideo[];
-  videosInRange: number;
+  /** Videos posted in the period; null when the list is too old to say. */
+  videosInRange: number | null;
   /** How current all of this is, and whether the connection still works (lib/tiktokFreshness.ts). */
   freshness: TikTokFreshness & { lastLabel: string; nextLabel: string | null };
+  /** "followers", or "followers on Dec 5" once they stopped being read. */
+  audienceLabel: string;
   /** Plain facts from the counts above, each checkable in the table; empty when there is too little to say. */
   observations: string[];
   /** Why no daily views are drawn, for this account right now. */
@@ -277,7 +280,9 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
       if (top.id !== best.id && rate(top) >= mid * 1.5) observations.push(`${name(top)} got the most response for its views: ${(rate(top) * 100).toFixed(1)}% liked, commented or shared, against ${(mid * 100).toFixed(1)}% typically.`);
     }
   }
-  const history = fresh.state === "reconnect"
+  const history = fresh.state === "paused"
+    ? { title: "Paused", note: "This account is paused by your plan, so SOCIA isn't reading it and can't measure new days." }
+    : fresh.state === "reconnect"
     ? { title: fresh.lastRead ? `Stopped on ${shortDay(fresh.lastRead)}` : "Stopped", note: "SOCIA measures daily views by comparing TikTok's totals from one day to the next. It can't read this account at the moment, so no new day can be measured. Days missed can't be filled in later. Reconnect TikTok to start again: the first new day shows after two days of updates." }
     : obsRows.length
       ? { title: "No measured days in this period", note: "SOCIA has measured other days for this account. Choose a longer period to see them." }
@@ -285,6 +290,7 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
 
   return {
     freshness,
+    audienceLabel: fresh.state !== "fresh" && row.last_synced_at ? `followers on ${shortDay(row.last_synced_at)}` : "followers",
     observations,
     history,
     latestVideos: newest.slice(0, 6).map(toRow),
@@ -302,7 +308,7 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     rangeLabel,
     stats,
     topVideos,
-    videosInRange: inRange.length,
+    videosInRange: ttListCurrent(fresh, now) ? inRange.length : null,
     videos: newest.map(toRow),
     followerPoints: rangePts,
     followerStats,

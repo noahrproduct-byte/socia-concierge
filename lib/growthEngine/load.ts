@@ -14,6 +14,7 @@ import { trialReelsByMedia } from "../publishing/db";
 import type { GrowthStrategy } from "../strategy";
 import { youtubeRecentUploads } from "../youtubeData";
 import { FB_POST_LIMIT } from "../facebookSync";
+import { TT_VIDEOS_KEPT } from "../tiktokAuth";
 import { PERIOD_DAYS, cutShort, followerChange, growthState, postNumbers, type GrowthState, type ReelReading } from "./state";
 import { loadLessons, pastQuestions } from "./store";
 import { testsView, type TestsView } from "./tests";
@@ -22,7 +23,7 @@ const DAY = 86_400_000;
 /** PostgREST returns at most this many rows a request. */
 const PAGE = 1_000, MAX_PAGES = 4;
 /** The most posts SOCIA can read at once on each platform (lib/instagramSync.ts, youtube.ts, tiktokAuth.ts). */
-const READS = { instagram: 50, youtube: 50, tiktok: 20, facebook: FB_POST_LIMIT };
+const READS = { instagram: 50, youtube: 50, tiktok: TT_VIDEOS_KEPT, facebook: FB_POST_LIMIT };
 
 export type GrowthView = GrowthState & TestsView;
 

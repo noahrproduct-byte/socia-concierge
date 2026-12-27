@@ -18,7 +18,7 @@ export const metadata = { title: "Analytics lab", robots: { index: false, follow
 // Analytics on fixture data, to check the shared frame (controls, sections,
 // cards, limits) on every platform without real accounts. ?tt=zeros shows a
 // TikTok connection whose per-video counts TikTok withheld, ?tt=ended one TikTok stopped
-// accepting 22 days ago (dead picture links too), ?tt=late a late sync, ?tt=first an account connected today. Development and
+// accepting 22 days ago (dead picture links too), ?tt=late a late sync, ?tt=paused one paused by the plan, ?tt=first an account connected today. Development and
 // preview builds only: production answers 404.
 const NOW = new Date();
 const DAY = 86400000;
@@ -66,7 +66,7 @@ export default async function AnalyticsLab({ searchParams }: { searchParams: Pro
   const ytLive = yt();
   const ytData = buildYouTubeAnalytics({ yt: ytLive, days, rangeLabel, now: NOW });
   const fbData = buildFacebookAnalytics({ snap: fb, snapshots: [], days, rangeLabel, now: NOW, insights: null });
-  const ttRow = { display_name: "Lab Kitchen", username: "labkitchen", avatar_url: null as string | null, is_verified: false, follower_count: 3400, likes_count: 152000, video_count: 61, videos: ttVideos(tt === "zeros"), last_synced_at: new Date(NOW.getTime() - (tt === "ended" ? 22 * DAY : tt === "late" ? 5 * 3600000 : 12 * 60000)).toISOString(), token_expires_at: new Date(NOW.getTime() + (tt === "ended" ? -21 * DAY : 12 * 3600000)).toISOString() };
+  const ttRow = { display_name: "Lab Kitchen", username: "labkitchen", avatar_url: null as string | null, is_verified: false, follower_count: 3400, likes_count: 152000, video_count: 61, videos: ttVideos(tt === "zeros"), last_synced_at: new Date(NOW.getTime() - (tt === "ended" ? 22 * DAY : tt === "late" ? 5 * 3600000 : 12 * 60000)).toISOString(), refresh_expires_at: new Date(NOW.getTime() + (tt === "ended" ? -21 : 300) * DAY).toISOString(), plan_suspended_at: tt === "paused" ? NOW.toISOString() : null };
   const dead = "/dev/analytics-lab/expired-cover.jpg";
   if (tt === "ended") { ttRow.videos = ttRow.videos.map((v) => ({ ...v, cover: dead })); ttRow.avatar_url = dead; }
   const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now: NOW, snapshots: tt === "ended" || tt === "first" ? [] : Array.from({ length: 12 }, (_, i) => ({ day: day(12 - i), followers: 3300 + i * 9, views: i === 4 ? null : 300 + ((i * 397) % 900), likes: i === 4 || i === 7 ? null : 20 + ((i * 13) % 30), comments: i === 4 ? null : 2 + (i % 4), shares: i === 4 ? null : i % 3, source: "tiktok_observed" })) });
