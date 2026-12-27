@@ -12,6 +12,7 @@ import ContentPlanClient, { type PlanContext } from "@/components/ContentPlanCli
 import PlanRows from "@/components/dashboard/PlanRows";
 import type { Deliverable } from "@/lib/schema";
 import { acceptVersions, openDays, readVersions } from "@/lib/planVersions";
+import { bigLab, labClock } from "./planLabBig";
 import type { StrategyExperiment, VersionKey } from "@/lib/strategy";
 import "@/app/(app)/dashboard/dashboard.css";
 import "@/app/(app)/dashboard/dashboard-week.css";
@@ -150,6 +151,7 @@ export default function PlanLab() {
   const [brandKey, setBrandKey] = useState<string | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [plan, setPlan] = useState(data);
   useEffect(() => {
     setBrandKey(`lab.${new URLSearchParams(window.location.search).get("brand") ?? "a"}`);
     const film = new URLSearchParams(window.location.search).get("film") === "1";
@@ -158,6 +160,9 @@ export default function PlanLab() {
     let stored = data.weeklyPlan, lose = asked === "lost";
     setTesting(versions);
     setPlanId(film || versions ? "lab-plan" : null);
+    const n = Math.min(40, Number(new URLSearchParams(window.location.search).get("n")) || 0);
+    const big = n ? bigLab(n, data.weeklyPlan[0] as never, labClock()) : null;
+    if (big) setPlan({ ...data, weeklyPlan: big.items } as unknown as Deliverable);
     const real = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       if (String(url).startsWith("/api/plan/video")) {
@@ -198,12 +203,17 @@ export default function PlanLab() {
         ];
         const t = (id: string, itemId: string, shot: number, shotLabel: string | null, assigneeId: string, stage: string) => ({ id, workspaceId: "ws", planId: "lab-plan", itemId, day: "Tuesday", title: "Lab post", assigneeId, assignedBy: "owner", dueOn: null, note: null, status: "open", postId: null, doneAt: null, doneBy: null, doneNote: null, createdAt: new Date().toISOString(), shot, shotLabel, stage, stageAt: null, footageAt: null, reviewNote: null, reviewedBy: null, reviewedAt: null });
         const tasks = [{ ...t("t1", "lab-item-0002", -1, null, "umar", "in_progress"), dueOn: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) }, t("t2", "lab-item-0002", 1, "Version one", "sam", "assigned"), t("t3", "lab-item-0001", 3, "The ending", "sam", "assigned")];
+        if (big) tasks.splice(0, tasks.length, ...big.handed.map((id, k) => ({ ...t(`b${k}`, id, -1, null, k % 2 ? "sara" : "umar", "in_progress"), dueOn: new Date(Date.now() + (k + 1) * 86_400_000).toISOString().slice(0, 10) })));
         return new Response(JSON.stringify({ enabled: true, canAssign: team === "owner", stages: true, people, tasks }), { status: 200, headers: { "content-type": "application/json" } });
       }
       // A teammate can't change the owner's plan; it has work handed out, so they film only what was given to them.
       if (film && (team === "member" || team === "shots" || team === "none") && String(url) === "/api/plans" && !init?.method) {
         return new Response(JSON.stringify({ plans: [], access: { canChange: { "lab-plan": false }, startRefused: null, handedOut: { "lab-plan": true } } }), { status: 200, headers: { "content-type": "application/json" } });
       }
+      if (big && String(url) === "/api/plans" && !init?.method) return new Response(JSON.stringify({ plans: [{ id: "lab-plan", created_at: "2026-12-28T15:00:00Z", data: { ...data, weeklyPlan: big.items } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      // ?slow=1: the Calendar answers late, so a post opened before it moves to its section while open.
+      if (big && String(url) === "/api/plans/lab-plan/outcomes" && new URLSearchParams(window.location.search).has("slow")) await new Promise((r) => setTimeout(r, 8000));
+      if (big && String(url) === "/api/plans/lab-plan/outcomes") return new Response(JSON.stringify({ outcome: null, status: big.status, timeZone: "America/New_York" }), { status: 200, headers: { "content-type": "application/json" } });
       // The team lab reads an empty Calendar, so each row shows its status.
       if (film && team && String(url) === "/api/plans/lab-plan/outcomes") return new Response(JSON.stringify({ outcome: null, status: [], timeZone: null }), { status: 200, headers: { "content-type": "application/json" } });
       if (film) {
@@ -229,7 +239,7 @@ export default function PlanLab() {
       {/* Lab only: change the brand in place, as the brand switcher does (the page stays mounted). */}
       <p className="vw-muted" role="note">Development page with made-up data. Nothing here calls SOCIA&apos;s research.</p>
       <button type="button" className="ov-btn ghost small" data-lab-switch onClick={() => setBrandKey((k) => (k === "lab.a" ? "lab.b" : "lab.a"))}>Lab: switch brand ({brandKey})</button>
-      <ContentPlanClient context={{ ...context, brandKey, ...(testing ? { strategy: { experiments: [labTest], pillars: [], secondary_objectives: [], priorities: [], milestones: [], based_on: [], audience: "", primary_objective: "Grow", frequency: { posts_per_week: 3, why: "" } } as unknown as PlanContext["strategy"] } : {}) }} initial={{ data, id: planId }} />
+      <ContentPlanClient context={{ ...context, brandKey, ...(testing ? { strategy: { experiments: [labTest], pillars: [], secondary_objectives: [], priorities: [], milestones: [], based_on: [], audience: "", primary_objective: "Grow", frequency: { posts_per_week: 3, why: "" } } as unknown as PlanContext["strategy"] } : {}) }} initial={{ data: plan, id: planId }} />
       <div className="dash-stack">
         <PlanRows planId="lab" items={data.weeklyPlan} rows={[
           { index: 0, title: "Over 2 million views for one pizza spot", day: "Tuesday", stage: 1, animated: false },
