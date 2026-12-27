@@ -101,7 +101,7 @@ import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
 import { postOf, stepsAside, weekRows, whoHas } from "@/lib/plannerWeek";
 import { plannerSections, type SectionId } from "@/lib/plannerSections";
-import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
+import { contentStatus, isPhotoPost, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
 import { actionCredits } from "@/lib/credits/config";
@@ -1059,7 +1059,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
   const review = reviewPlan(data.weeklyPlan ?? [], postState, (i) => whenFor(i) != null);
   // Once part of the plan is approved, the week leads and the summary follows it (docs/plans/planner-sections-2026-12-27.md).
-  const summaryBelow = outcomeRead === "ok" && review.done > 0;
+  // Decided once per plan and visit: approving from the top must not move the summary away from under the person.
+  const [sumAt, setSumAt] = useState<{ plan: string | null; below: boolean } | null>(null);
+  if (outcomeRead === "ok" && (!sumAt || sumAt.plan !== planId)) setSumAt({ plan: planId, below: review.done > 0 });
+  const summaryBelow = outcomeRead === "ok" && sumAt?.plan === planId && sumAt.below;
   // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
   // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
   async function approvePlan() {
@@ -1248,7 +1251,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const mineIdx = weekIdx.filter((k) => who(k)?.mine);
             const canFilter = Boolean(team.state?.enabled && !team.state.canAssign && mineIdx.length > 0);
             const filtering = canFilter && onlyMine;
-            // The week grouped by what each post needs (lib/plannerSections.ts), in the viewer's own days.
+            // The week grouped by what each post needs (lib/plannerSections.ts), by the days of the brand's time zone.
             const localDay = (d: Date, tz?: string) => d.toLocaleDateString("en-CA", { timeZone: tz });
             const dateOf = (k: number) => {
               const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
@@ -1257,7 +1260,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               return planned ? localDay(planned) : null;
             };
             const today = localDay(new Date(), zone ?? undefined);
-            const group = (list: typeof rows) => plannerSections(list, { who, dateOf, today, known: outcomeRead === "ok", attention: (k) => review.attention.find((p) => p.index === k)?.reason ?? null, oldWeek: Boolean(oldWeek), keep: openIn.current });
+            const group = (list: typeof rows) => plannerSections(list, { who, dateOf, today, known: outcomeRead === "ok", attention: (k) => locked ? null : review.attention.find((p) => p.index === k)?.reason ?? null, oldWeek: Boolean(oldWeek), keep: openIn.current });
             // A video handed out to someone else stays a closed row unless it was opened on this visit (Noah, 2026-12-24).
             // The stored post waits for the team read, so a handed-out one never opens and then snaps shut.
             const open = weekIdx.includes(focus) && (openedNow === focus || (team.known && !who(focus)?.aside)) ? focus : -1;
@@ -1553,7 +1556,11 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const toggle = (k: number) => {
               const closing = k === open;
               pickFocus(closing ? -1 : k);
-              if (closing && filtering && !mineIdx.includes(k)) requestAnimationFrame(() => document.getElementById("wl-filter-mine")?.focus());
+              // Closed, the row may now sit in another section or a fold: focus follows it, else the fold or the list's first row.
+              if (closing) requestAnimationFrame(() => {
+                if (document.activeElement && document.activeElement !== document.body) return;
+                (document.getElementById(`wl-row-${k}`) ?? (filtering && !mineIdx.includes(k) ? document.getElementById("wl-filter-mine") : null) ?? document.getElementById("wls-fold") ?? document.querySelector<HTMLElement>(".wl-row"))?.focus();
+              });
             };
             return <>
               {canFilter && (
@@ -1562,7 +1569,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <Button size="sm" variant={onlyMine ? "ghost" : "secondary"} aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>All posts ({rows.length})</Button>
                 </div>
               )}
-              <WeekList sections={shownSections} today={today} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} />
+              <WeekList sections={shownSections} today={today} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} abilities={(k) => { const it = data.weeklyPlan[k]; return { canAct: !locked || (!it.animated && (!footageLocked || mineOn(it.id).length > 0)), photo: isPhotoPost(it.format) }; }} />
             </>;
           })()}
           {summaryBelow && !locked && (

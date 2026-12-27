@@ -211,6 +211,8 @@ export default function PlanLab() {
         return new Response(JSON.stringify({ plans: [], access: { canChange: { "lab-plan": false }, startRefused: null, handedOut: { "lab-plan": true } } }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (big && String(url) === "/api/plans" && !init?.method) return new Response(JSON.stringify({ plans: [{ id: "lab-plan", created_at: "2026-12-28T15:00:00Z", data: { ...data, weeklyPlan: big.items } }] }), { status: 200, headers: { "content-type": "application/json" } });
+      // ?slow=1: the Calendar answers late, so a post opened before it moves to its section while open.
+      if (big && String(url) === "/api/plans/lab-plan/outcomes" && new URLSearchParams(window.location.search).has("slow")) await new Promise((r) => setTimeout(r, 8000));
       if (big && String(url) === "/api/plans/lab-plan/outcomes") return new Response(JSON.stringify({ outcome: null, status: big.status, timeZone: "America/New_York" }), { status: 200, headers: { "content-type": "application/json" } });
       // The team lab reads an empty Calendar, so each row shows its status.
       if (film && team && String(url) === "/api/plans/lab-plan/outcomes") return new Response(JSON.stringify({ outcome: null, status: [], timeZone: null }), { status: 200, headers: { "content-type": "application/json" } });

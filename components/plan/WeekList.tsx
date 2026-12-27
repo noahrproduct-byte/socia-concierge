@@ -4,7 +4,8 @@
 // priorities, in production, upcoming by day, waiting for someone else, ready and published. A row is its title, when,
 // status (Home's words, lib/contentStatus.ts), who has it, filming progress and one action. Opening it shows that post in
 // full right under it. Pure presentation: the Content Plan report owns the data and the actions.
-import { useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { ChevronDown, UserCheck, UserRound } from "lucide-react";
 import { waitingFor, type WhoHas } from "@/lib/plannerWeek";
 import { byDay, doneLine, filmedShots, rowAction, type PlannerSection, type SectionId, type SectionRow } from "@/lib/plannerSections";
@@ -31,9 +32,41 @@ function dayTitle(date: string | null, fallback: string, today: string): string 
   return d.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-export default function WeekList({ sections, today, statusKnown, open, changedDay, when, who, onToggle, renderOpen }: {
+/**
+ * The open post lives in one box that is moved to its row, wherever the row goes: a Calendar read, a new day or footage
+ * landing can move the row to another section, and the post must not restart (an upload would run on unseen).
+ */
+function useOpenBox() {
+  const [box] = useState<HTMLElement | null>(() => (typeof document === "undefined" ? null : document.createElement("div")));
+  const [held] = useState<{ focus: HTMLElement | null }>(() => ({ focus: null }));
+  const slot = useCallback((el: HTMLDivElement | null) => {
+    if (!box) return;
+    // Called with null just before the old row goes, then with the new row's place: moving the box drops focus, so it is given back.
+    if (!el) { held.focus = box.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null; return; }
+    el.appendChild(box);
+    if (held.focus && box.contains(held.focus)) held.focus.focus({ preventScroll: true });
+    held.focus = null;
+  }, [box, held]);
+  return { box, slot };
+}
+
+/** True while the page is being printed (Export as PDF): the whole week shows, nothing folded. */
+function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const on = () => flushSync(() => setPrinting(true)), off = () => setPrinting(false);
+    window.addEventListener("beforeprint", on); window.addEventListener("afterprint", off);
+    return () => { window.removeEventListener("beforeprint", on); window.removeEventListener("afterprint", off); };
+  }, []);
+  return printing;
+}
+
+/** After "Show more": focus goes to the first row it brought, since the button is gone. */
+const focusRow = (index: number) => requestAnimationFrame(() => document.getElementById(`wl-row-${index}`)?.focus());
+
+export default function WeekList({ sections, today, statusKnown, open, changedDay, when, who, abilities, onToggle, renderOpen }: {
   sections: PlannerSection[];
-  /** The viewer's today, yyyy-mm-dd. */
+  /** Today in the brand's time zone, yyyy-mm-dd. */
   today: string;
   /** The Calendar was read: until then (or if it failed) no status is shown, since it could be wrong. */
   statusKnown: boolean;
@@ -44,12 +77,25 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
   when: (index: number) => RowWhen;
   /** Who has the video (team assignments), or null when nothing on it is handed out. */
   who?: (index: number) => WhoHas | null;
+  /** What the viewer may do on a post, and whether it is a photo post, for the row's action word. */
+  abilities?: (index: number) => { canAct: boolean; photo: boolean };
   onToggle: (index: number) => void;
   renderOpen: (index: number) => ReactNode;
 }) {
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [allToday, setAllToday] = useState(false);
+  const { box, slot } = useOpenBox();
+  const printing = usePrinting();
+  // Ask SOCIA changed a day: its row is brought out of any fold, so the mark is seen.
+  const [marked, setMarked] = useState(changedDay ?? null);
+  if ((changedDay ?? null) !== marked) {
+    setMarked(changedDay ?? null);
+    const at = changedDay ? sections.find((s) => s.rows.some((r) => r.day === changedDay))?.id : null;
+    if (at === "today") setAllToday(true);
+    if (at === "upcoming") setShowAll(true);
+    if (at === "done") setShowDone(true);
+  }
 
   const row = (r: SectionRow, section: SectionId) => {
     const on = r.index === open;
@@ -64,7 +110,7 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
         <button type="button" id={`wl-row-${r.index}`} className="wl-row" aria-expanded={on} aria-controls={on ? id : undefined} onClick={() => onToggle(r.index)}>
           <span className="wl-main">
             <span className="wl-title">{r.title}</span>
-            {section === "today" && r.note && <span className="wl-note">{r.note}</span>}
+            {r.note && <span className="wl-note">{r.note}</span>}
             <span className="wl-meta">
               {/* Under a day heading the day is already said. */}
               <span>{section === "upcoming" ? at.time ?? at.day : `${r.date === today ? "Today" : at.day}${at.time ? `, ${at.time}` : ""}`}</span>
@@ -99,18 +145,18 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
               )}
             </span>
           )}
-          <span className="wl-act">{on ? "Close" : statusKnown ? rowAction(r, w) : "Open"} <ChevronDown size={14} aria-hidden /></span>
+          <span className="wl-act">{on ? "Close" : statusKnown ? rowAction(r, w, abilities?.(r.index)) : "Open"} <ChevronDown size={14} aria-hidden /></span>
         </button>
-        {on && <div id={id} className="wl-open">{renderOpen(r.index)}</div>}
+        {on && <div id={id} className="wl-open" ref={slot} />}
       </li>
     );
   };
   const list = (rows: SectionRow[], section: SectionId, labelledby: string) => <ol className="wl" aria-labelledby={labelledby}>{rows.map((r) => row(r, section))}</ol>;
 
   const priorities = (s: PlannerSection, labelledby: string) => {
-    const cut = allToday || s.rows.length < TODAY_SHOWN + 2 ? s.rows : s.rows.filter((r, k) => k < TODAY_SHOWN || r.index === open);
+    const cut = allToday || printing || s.rows.length < TODAY_SHOWN + 2 ? s.rows : s.rows.filter((r, k) => k < TODAY_SHOWN || r.index === open);
     const hidden = s.rows.length - cut.length;
-    return <>{list(cut, "today", labelledby)}{hidden > 0 && <button type="button" className="wls-more" onClick={() => setAllToday(true)}>Show {hidden} more</button>}</>;
+    return <>{list(cut, "today", labelledby)}{hidden > 0 && <button type="button" className="wls-more" onClick={() => { const next = s.rows.find((r) => !cut.includes(r)); setAllToday(true); if (next) focusRow(next.index); }}>Show {hidden} more</button>}</>;
   };
 
   const upcoming = (s: PlannerSection) => {
@@ -119,45 +165,47 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
     const first = days.filter((d) => { const fits = shown < UPCOMING_SHOWN; if (fits) shown += d.rows.length; return fits; });
     const hidden = s.rows.length - shown;
     // The open post is never the one folded away, and a couple of rows aren't worth a button.
-    const all = showAll || hidden < 3 || !first.some((d) => d.rows.some((r) => r.index === open)) && s.rows.some((r) => r.index === open);
+    const all = showAll || printing || hidden < 3 || !first.some((d) => d.rows.some((r) => r.index === open)) && s.rows.some((r) => r.index === open);
     return (
       <>
-        {s.rows.some((r) => { const t = when(r.index); return t.suggested && t.time; }) && <p className="wls-sub">Times are suggestions until a post is scheduled.</p>}
         {(all ? days : first).map((d) => {
           const id = `wls-day-${d.date ?? d.rows[0].day}`;
           return (
             <div key={id} className="wls-day">
-              <h4 id={id}>{dayTitle(d.date, when(d.rows[0].index).day, today)}</h4>
+              <h3 id={id}>{dayTitle(d.date, when(d.rows[0].index).day, today)}</h3>
               {list(d.rows, "upcoming", id)}
             </div>
           );
         })}
-        {!all && <button type="button" className="wls-more" onClick={() => setShowAll(true)}>Show {hidden} more</button>}
+        {!all && <button type="button" className="wls-more" onClick={() => { const next = days.find((d) => !first.includes(d))?.rows[0]; setShowAll(true); if (next) focusRow(next.index); }}>Show {hidden} more</button>}
       </>
     );
   };
 
   return (
     <div className="wls">
+      {sections.some((s) => s.id !== "done" && s.rows.some((r) => { const t = when(r.index); return t.suggested && t.time; })) && <p className="wls-sub">Times are suggestions until a post is scheduled.</p>}
       {sections.map((s) => {
         const id = `wls-${s.id}`;
         const folds = s.id === "done";
-        const unfolded = !folds || showDone || s.rows.some((r) => r.index === open);
+        const holdsOpen = s.rows.some((r) => r.index === open);
+        const unfolded = !folds || showDone || printing || holdsOpen;
         return (
           <section key={s.id} className={`wls-sec is-${s.id}`} aria-labelledby={id}>
             {folds ? (
-              <h3 id={id}>
-                <button type="button" className="wls-fold" aria-expanded={unfolded} onClick={() => setShowDone(!unfolded)}>
+              <h2 id={id}>
+                <button type="button" id="wls-fold" className="wls-fold" aria-expanded={unfolded} onClick={() => { setShowDone(!unfolded); /* Folding it closes the post open in it. */ if (unfolded && holdsOpen) onToggle(open); }}>
                   <span>{s.title}</span> <span className="wls-count">{doneLine(s.rows)}</span> <ChevronDown size={16} aria-hidden />
                 </button>
-              </h3>
+              </h2>
             ) : (
-              <h3 id={id}>{s.title}{s.title !== "Next up" && <> <span className="wls-count">{s.rows.length}</span></>}</h3>
+              <h2 id={id}>{s.title}{s.title !== "Next up" && <> <span className="wls-count">{s.rows.length}</span></>}</h2>
             )}
             {unfolded && (s.id === "upcoming" ? upcoming(s) : s.id === "today" ? priorities(s, id) : list(s.rows, s.id, id))}
           </section>
         );
       })}
+      {box && open >= 0 && createPortal(<Fragment key={open}>{renderOpen(open)}</Fragment>, box)}
     </div>
   );
 }

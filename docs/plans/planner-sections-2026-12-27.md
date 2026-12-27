@@ -12,6 +12,10 @@ came first and the late one was tenth.
 - [x] A row says its title, when, status, person, progress and one action. Everything else is in the opened post.
 - [x] The plan summary no longer repeats what Today says; once part of the plan is approved it moves under the week.
 - [x] An open post stays in its section until it is closed, so an upload is never interrupted by the post moving.
+- [x] The open post lives in one box that moves with its row, so a Calendar read or a new day never restarts an upload.
+- [x] A row's action is only what the viewer and the post can do: View for a member who can't act, Open for a photo post.
+- [x] Every post that needs the person says why on its row, in every section. A finished week says "Not finished".
+- [x] Export as PDF prints every row. Focus follows a row that moves, folds or is revealed.
 - [x] Long weeks: Today shows five, then Show more. Upcoming shows about eight rows, then Show more. Ready and published is folded.
 
 The opened post, team hand-outs, Guided Creation, approval, Calendar and publishing are unchanged.

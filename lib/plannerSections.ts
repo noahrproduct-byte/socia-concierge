@@ -4,7 +4,7 @@
 import { mostUrgent, type WeekRow, type WhoHas } from "./plannerWeek";
 
 export type SectionId = "today" | "making" | "upcoming" | "waiting" | "done";
-export type SectionRow = WeekRow & { /** Local calendar day it is planned or scheduled for, yyyy-mm-dd; null when unknown. */ date: string | null; /** Why it is in Today's priorities, beyond its status. */ note: string | null };
+export type SectionRow = WeekRow & { /** Local calendar day it is planned or scheduled for, yyyy-mm-dd; null when unknown. */ date: string | null; /** Why it needs the person, beyond its status. */ note: string | null };
 export type PlannerSection = { id: SectionId; title: string; rows: SectionRow[] };
 
 /** Shots filmed, as the row says it ("2 of 5 shots filmed"): marked filmed or with their footage. */
@@ -18,14 +18,14 @@ const NOW = new Set(["failed", "stuck", "ready_for_approval"]);
 export function plannerSections(rows: WeekRow[], opts: {
   who: (index: number) => WhoHas | null;
   dateOf: (index: number) => string | null;
-  /** The viewer's today, yyyy-mm-dd. */
+  /** Today in the brand's time zone, yyyy-mm-dd. */
   today: string;
   /** The Calendar was read, so statuses can be trusted. Until then rows only group by day. */
   known: boolean;
   /** Why a post needs the person, from the plan review (lib/planReview.ts attention), or null. */
   attention?: (index: number) => string | null;
   /** The open post and the section it was opened in: it stays there until it is closed, so footage landing or a video
-   *  being made never moves (and restarts) the post someone is working in. */
+   *  being made never moves the post someone is working in. */
   keep?: { index: number; id: SectionId } | null;
   /** The plan's own week is over: its past days are history, not late work. */
   oldWeek?: boolean;
@@ -43,12 +43,12 @@ export function plannerSections(rows: WeekRow[], opts: {
     const why = opts.attention?.(r.index) ?? null;
     // Something went wrong or is finished and needs a yes: that is the viewer's, whoever filmed it.
     if (NOW.has(r.status)) { put("today", why); continue; }
-    if (w?.aside && !w.mine) { put("waiting"); continue; }
-    if (w?.mine && w.due && (w.due.late || /today/i.test(w.due.text))) { put("today"); continue; }
-    if (date === opts.today) { put("today"); continue; }
+    if (w?.aside && !w.mine) { put("waiting", why); continue; }
+    if (w?.mine && w.due && (w.due.late || /today/i.test(w.due.text))) { put("today", why); continue; }
+    if (date === opts.today) { put("today", why); continue; }
     if (date && date < opts.today && !opts.oldWeek) { put("today", why ?? "Its day has passed."); continue; }
     const started = r.status === "in_creation" || r.status === "ready_to_create" && r.result.kind === "film" || filmedShots(r) > 0;
-    put(started ? "making" : "upcoming");
+    put(started ? "making" : "upcoming", why);
   }
   const byDate = (a: SectionRow, b: SectionRow) => (a.date ?? "9").localeCompare(b.date ?? "9");
   by.upcoming.sort(byDate); by.making.sort(byDate); by.waiting.sort(byDate); by.done.sort(byDate);
@@ -61,7 +61,7 @@ export function plannerSections(rows: WeekRow[], opts: {
   }
   // Nothing needs anyone today: the one to do next takes the place, said as next and not as due.
   let title = "Today's priorities";
-  if (!due && opts.known) {
+  if (!due && opts.known && !(opts.oldWeek && !today.length)) {
     title = "Next up";
     const from = [by.making, by.upcoming].find((l) => l.some((r) => r.index !== opts.keep?.index));
     const next = from?.find((r) => r.index !== opts.keep?.index);
@@ -70,15 +70,18 @@ export function plannerSections(rows: WeekRow[], opts: {
   const out: PlannerSection[] = [
     { id: "today", title, rows: today },
     { id: "making", title: "In production", rows: by.making },
-    { id: "upcoming", title: opts.known ? "Upcoming" : "This week", rows: by.upcoming },
+    { id: "upcoming", title: opts.oldWeek ? (opts.known ? "Not finished" : "That week") : opts.known ? "Upcoming" : "This week", rows: by.upcoming },
     { id: "waiting", title: "Waiting for someone else", rows: by.waiting },
     { id: "done", title: "Ready and published", rows: by.done },
   ];
   return out.filter((s) => s.rows.length > 0);
 }
 
-/** The row's one action, named for what opening the post is for. */
-export function rowAction(r: Pick<WeekRow, "status" | "result">, w: WhoHas | null): string {
+/** The row's one action, named for what opening the post is for. `canAct`: the viewer may do the post's next step.
+ *  `photo`: a photo post, whose photos go in when the post is built, so there is no footage to add and no video to make. */
+export function rowAction(r: Pick<WeekRow, "status" | "result">, w: WhoHas | null, { canAct = true, photo = false }: { canAct?: boolean; photo?: boolean } = {}): string {
+  if (!canAct) return "View";
+  if (photo && (r.status === "needs_footage" || r.status === "ready_to_create")) return "Open";
   if (w?.aside && !w.mine && !NOW.has(r.status)) return "View";
   switch (r.status) {
     case "needs_footage": return "Add footage";

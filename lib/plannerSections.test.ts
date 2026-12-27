@@ -24,8 +24,9 @@ describe("the Planner's sections", () => {
     const today = plannerSections(rows, { known: true, today: TODAY, ...at })[0];
     expect(today.rows.map((r) => r.note)).toEqual([null, "Its day has passed.", null]);
   });
-  it("past days of a finished week are not late work", () => {
-    expect(group([row(0, "needs_footage"), row(1, "needs_footage")], { dateOf: () => "2026-12-10", oldWeek: true })).toEqual({ today: [0], upcoming: [1] });
+  it("a finished week has nothing next or upcoming, only what was not finished", () => {
+    const s = plannerSections([row(0, "needs_footage"), row(1, "needs_footage")], { who: () => null, dateOf: () => "2026-12-10", today: TODAY, known: true, oldWeek: true, attention: (i) => (i === 0 ? "Its day has passed." : null) });
+    expect(s.map((x) => [x.title, x.rows.map((r) => [r.index, r.note])])).toEqual([["Not finished", [[0, "Its day has passed."], [1, null]]]]);
   });
   it("with nothing for today, the next one is named next, not due", () => {
     const s = plannerSections([row(0, "needs_footage"), row(1, "in_creation")], { who: () => null, dateOf: () => "2026-12-31", today: TODAY, known: true });
@@ -40,6 +41,9 @@ describe("the Planner's sections", () => {
     expect(s.map((x) => [x.title, x.rows.map((r) => r.index)])).toEqual([["Next up", [1]], ["Upcoming", [2]]]);
     // Opened in Upcoming with nothing due: another post is next, not the one being worked on.
     expect(group([row(1, "needs_footage"), row(2, "needs_footage")], { keep: { index: 1, id: "upcoming" } })).toEqual({ today: [2], upcoming: [1] });
+  });
+  it("a handed-out video says why it needs someone, where it waits", () => {
+    expect(plannerSections([row(0, "needs_footage")], { who: () => who({}), dateOf: () => "2026-12-28", today: TODAY, known: true, attention: () => "Its day has passed." })[0]).toMatchObject({ id: "waiting", rows: [{ note: "Its day has passed." }] });
   });
   it("claims nothing by status until the Calendar is read", () => {
     const s = plannerSections([row(0, "failed"), row(1, "needs_footage")], { who: () => who({}), dateOf: () => TODAY, today: TODAY, known: false });
@@ -58,6 +62,10 @@ describe("a row's words", () => {
     expect(rowAction(row(0, "needs_footage"), null)).toBe("Add footage");
     expect(rowAction(row(0, "needs_footage"), who({}))).toBe("View");
     expect(rowAction(row(0, "ready_for_approval"), who({}))).toBe("Review");
+  });
+  it("never names something the viewer or the post can't do", () => {
+    for (const s of ["needs_footage", "ready_to_create", "ready_for_approval", "failed"]) expect(rowAction(row(0, s), null, { canAct: false })).toBe("View");
+    for (const s of ["needs_footage", "ready_to_create"]) expect(rowAction(row(0, s), null, { photo: true })).toBe("Open");
   });
   it("counts what is done", () => expect(doneLine([row(0, "scheduled"), row(1, "published"), row(2, "scheduled")])).toBe("2 scheduled, 1 published"));
 });

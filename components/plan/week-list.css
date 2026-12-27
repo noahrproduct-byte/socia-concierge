@@ -23,7 +23,7 @@
 .wl-act { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); color: var(--ink-2); }
 .wl-item.on .wl-act svg { transform: rotate(180deg); }
 .wl-open { padding-bottom: var(--sp-4); }
-.wl-open > .pf-card { margin: 0; }
+.wl-open .pf-card { margin: 0; }
 
 /* Phone: status under the title, the action stays a single word on the right. */
 @media (max-width: 560px) {
@@ -97,15 +97,15 @@
 /* The week grouped by what each post needs (docs/plans/planner-sections-2026-12-27.md). Today leads on its own ground;
    everything after it is one compact line, and what is done folds away. */
 .wls { display: flex; flex-direction: column; gap: var(--sp-6); }
-.wls .wls-sec > h3 { text-transform: none; letter-spacing: normal; color: var(--ink); margin: 0 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
+.wls .wls-sec > h2 { text-transform: none; letter-spacing: normal; color: var(--ink); margin: 0 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
 .wls-count { font-weight: 500; font-size: var(--fs-body); color: var(--ink-2); }
-.wls-sub { margin: 0 0 var(--sp-2); font-size: var(--fs-meta); color: var(--ink-2); }
+.wls-sub { margin: 0; font-size: var(--fs-meta); color: var(--ink-2); }
 .wls-sec.is-today { padding: var(--sp-4); border: 1px solid var(--border-strong); border-radius: var(--r-panel); background: var(--surface-elevated); }
 .wls-sec.is-today .wl { border-top: 0; }
 .wls-sec.is-today .wl-item:last-child { border-bottom: 0; }
-.wls .wls-sec.is-waiting > h3 { color: var(--ink-2); }
+.wls .wls-sec.is-waiting > h2 { color: var(--ink-2); }
 .wls-day + .wls-day { margin-top: var(--sp-4); }
-.wls .wls-day > h4 { text-transform: none; letter-spacing: normal; margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: 600; color: var(--ink-2); }
+.wls .wls-day > h3 { text-transform: none; letter-spacing: normal; margin: 0 0 var(--sp-1); font-size: var(--fs-body); font-weight: 600; color: var(--ink-2); }
 .wls-fold, .wls-more { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 44px; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .wls-more { font-size: var(--fs-body); font-weight: 600; color: var(--accent); }
 .wls-fold[aria-expanded="true"] svg { transform: rotate(180deg); }
