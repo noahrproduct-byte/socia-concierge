@@ -26,7 +26,8 @@ export type BrandPlatform = {
   platform: BrandPlatformKey;
   account: string;
   audience: number | null;
-  audienceLabel: "followers" | "subscribers";
+  /** "followers", "subscribers", or "followers on Dec 5" when they stopped being read then. */
+  audienceLabel: string;
   growth: { value: number | null; kind: "net" | "gained"; note: string | null };
   posts: number | null;
   postsNote: string | null;
@@ -69,7 +70,7 @@ export type BrandInput = {
   instagram: { handle: string | null; followers: number | null; posts: PostCard[]; baselineSample: number; daily: { day: string; followers: number | null }[] } | null;
   facebook: { name: string | null; followers: number | null; data: FacebookAnalyticsData } | null;
   youtube: YouTubeAnalytics | null;
-  tiktok: { username: string | null; followers: number | null; videos: TtVideo[]; videosInRange: number } | null;
+  tiktok: { username: string | null; followers: number | null; videos: TtVideo[]; videosInRange: number | null; audienceLabel?: string } | null;
 };
 
 export function buildBrandRow(b: BrandInput): BrandRow {
@@ -116,14 +117,15 @@ export function buildBrandRow(b: BrandInput): BrandRow {
 
   if (b.tiktok) {
     const tt = b.tiktok;
-    const counted = tt.videos.filter((v) => v.views != null && v.createdAt);
+    // The newest 20 with counts, as on the TikTok tab, so the two never disagree on what is usual.
+    const counted = tt.videos.filter((v) => v.views != null && v.createdAt).sort((x, y) => y.createdAt!.localeCompare(x.createdAt!)).slice(0, 20);
     const base = counted.length >= MIN_BASELINE ? median(counted.map((v) => v.views as number)) : null;
     const inRange = counted.filter((v) => new Date(v.createdAt!).getTime() >= since);
     const mult = (v: TtVideo) => (base && base > 0 ? (v.views as number) / base : null);
     platforms.push({
-      platform: "tiktok", account: tt.username ? `@${tt.username}` : "TikTok", audience: tt.followers, audienceLabel: "followers",
+      platform: "tiktok", account: tt.username ? `@${tt.username}` : "TikTok", audience: tt.followers, audienceLabel: tt.audienceLabel ?? "followers",
       growth: { value: null, kind: "net", note: "TikTok doesn't provide follower history." },
-      posts: tt.videosInRange, postsNote: null,
+      posts: tt.videosInRange, postsNote: tt.videosInRange == null ? "SOCIA hasn't been able to read this account lately." : null,
       typical: typicalOf(inRange.map(mult), counted.length, "views"),
     });
     for (const v of inRange) {

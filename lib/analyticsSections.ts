@@ -55,7 +55,7 @@ export const CAPABILITIES: Record<AnalyticsPlatform, Record<SectionId, Capabilit
   },
   tiktok: {
     overview: { support: "partial", note: "Followers, lifetime likes and per-video totals. TikTok gives no daily series; SOCIA measures daily views itself from its once-a-day sync." },
-    content: { support: "partial", note: "Lifetime totals for your 20 most recent videos, as TikTok reports them." },
+    content: { support: "partial", note: "Lifetime totals for your 40 most recent videos, as TikTok reports them." },
     audience: { support: "partial", note: "Follower count only. TikTok's developer API gives no demographics." },
     times: { support: "none", note: "TikTok gives lifetime totals per video, not when people watched, so a fair best-time read isn't possible." },
     growth: { support: "partial", note: "Follower history and measured daily views, both from SOCIA's once-a-day sync. Nothing before TikTok was connected." },
@@ -82,7 +82,7 @@ export const BASIS_LABEL: Record<MetricBasis, string> = {
 export const TILE_BASIS: Partial<Record<AnalyticsPlatform, Record<string, MetricBasis>>> = {
   youtube: { views: "native", watch: "native", subs: "native", avd: "native" },
   facebook: { followers: "lifetime", views: "native", engagement: "lifetime", avg: "lifetime", posts: "observed" },
-  tiktok: { followers: "lifetime", likes: "lifetime", videos: "lifetime", avg: "lifetime" },
+  tiktok: { followers: "lifetime", likes: "lifetime", videos: "lifetime", typical: "lifetime", avg: "lifetime" },
 };
 
 export function tileBasis(platform: AnalyticsPlatform, key: string, status?: "ok" | "unavailable" | "collecting"): MetricBasis | undefined {

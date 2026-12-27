@@ -40,7 +40,7 @@ async function brandRow(client: Supa, userId: string, ent: Entitlements, w: Work
   const tt = src.tt
     ? (() => {
         const td = buildTikTokAnalytics({ row: src.tt as never, days: src.days, rangeLabel: src.rangeLabel, now: src.now });
-        return { username: td.profile.username, followers: (src.tt!.follower_count as number | null) ?? null, videos: Array.isArray(src.tt!.videos) ? (src.tt!.videos as TtVideo[]) : [], videosInRange: td.videosInRange };
+        return { username: td.profile.username, followers: (src.tt!.follower_count as number | null) ?? null, videos: Array.isArray(src.tt!.videos) ? (src.tt!.videos as TtVideo[]) : [], videosInRange: td.videosInRange, audienceLabel: td.audienceLabel };
       })()
     : null;
   return buildBrandRow({ id: w.id, name: w.name, active: w.id === activeId, now, days: src.days, instagram: ig, facebook: fb, youtube: src.yt, tiktok: tt });

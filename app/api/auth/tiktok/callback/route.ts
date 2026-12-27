@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   TT_OAUTH_STATE_COOKIE,
+  TT_VIDEOS_KEPT,
   exchangeCode,
   fetchMyProfile,
   fetchMyVideos,
@@ -84,13 +85,21 @@ export async function GET(req: Request) {
 
     // Videos are best effort: a token without video.list (or a brand-new
     // account) still connects.
-    const videos = await fetchMyVideos(tok.access_token, 20).catch(() => null);
+    const videos = await fetchMyVideos(tok.access_token, TT_VIDEOS_KEPT).catch(() => null);
 
     // Brand Workspaces: the account belongs to the OWNER's active workspace
     // (one per workspace, upsert conflicts on workspace_id). Before the
     // migration it is one row per user (ensureDefaultWorkspace returns null).
     const ws = ctx.workspace ?? (await ensureDefaultWorkspace(ctx.client, ctx.ownerId));
     const now = Date.now();
+    // The same account again and its videos couldn't be read: the stored ones stay. Another account's never do.
+    let keepVideos = false;
+    if (!videos) {
+      let pq = connDb.from("tiktok_connections").select("open_id").eq("user_id", ctx.ownerId);
+      if (ws) pq = pq.eq("workspace_id", ws.id);
+      const { data: before } = await pq.limit(1);
+      keepVideos = (before?.[0] as { open_id?: string } | undefined)?.open_id === profile.openId;
+    }
     const row: Record<string, unknown> = {
       user_id: ctx.ownerId,
       ...profileColumns(profile),
@@ -99,7 +108,7 @@ export async function GET(req: Request) {
       scopes: tok.scopes,
       token_expires_at: new Date(now + tok.expiresIn * 1000).toISOString(),
       refresh_expires_at: tok.refreshExpiresIn != null ? new Date(now + tok.refreshExpiresIn * 1000).toISOString() : null,
-      videos: videos ?? null,
+      ...(keepVideos ? {} : { videos: videos ?? null }),
       last_synced_at: new Date(now).toISOString(),
       // plan_suspended_at is deliberately not written: the column is locked by
       // a trigger (only SOCIA billing may pause or un-pause), and a reconnect

@@ -76,7 +76,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const ttP: Promise<Record<string, unknown> | null> = (async () => {
     try {
       const { data } = await scopeToWorkspace(
-        ctx.client.from("tiktok_connections").select("open_id, username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos, last_synced_at").eq("user_id", ctx.ownerId),
+        ctx.client.from("tiktok_connections").select("open_id, username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos, last_synced_at, refresh_expires_at, plan_suspended_at").eq("user_id", ctx.ownerId),
         ctx.workspace?.id,
       ).limit(1);
       return ((data ?? [])[0] as Record<string, unknown> | undefined) ?? null;
@@ -349,7 +349,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   let ttSummary: PlatformSummary = tiktokSummary(null, null);
   if (ttConnected && ttRow) {
     const ttData = buildTikTokAnalytics({ row: ttRow, days, rangeLabel, now, snapshots: ttSnaps });
-    ttPanel = <TikTokAnalytics data={ttData} gate={gate} />;
+    ttPanel = <TikTokAnalytics data={ttData} gate={gate} canReconnect={can(ctx, "connect")} canUpdate={can(ctx, "draft")} />;
     ttSummary = tiktokSummary(ttRow, ttData);
     graphAccounts.push({ id: "tiktok:me", platform: "tiktok", label: ttSummary.label, series: {} });
   }

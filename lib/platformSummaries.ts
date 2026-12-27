@@ -45,5 +45,7 @@ export function tiktokSummary(row: Record<string, unknown> | null, data: TikTokA
   out.label = data.profile.username ? `@${data.profile.username}` : (data.profile.name || "TikTok");
   out.audience = (row.follower_count as number | null) ?? null;
   out.contentPublished = data.videosInRange;
+  // Numbers that stopped updating carry their date wherever they are added up or compared.
+  if (data.freshness.state !== "fresh") out.audienceLabel = data.audienceLabel;
   return out;
 }

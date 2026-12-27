@@ -41,6 +41,7 @@ const ALERT_ICON: Record<string, typeof Zap> = {
   cross_platform: Shuffle,
   approval: ClipboardCheck,
   team: UserRound,
+  connection: AlertTriangle,
 };
 
 function post(body: Record<string, string>) {
