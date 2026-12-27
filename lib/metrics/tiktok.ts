@@ -254,11 +254,11 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
   const coverage = (curDays: number) => `${curDays} of ${days} days measured; other days are blank, never zero.`;
   const { series: viewsSeries, complete: viewsComplete } = buildSeries(
     (r) => r.views ?? null, "views", "Views",
-    (n) => `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync (days are UTC), from TikTok's lifetime totals. ${coverage(n)}`,
+    (n) => `Measured by SOCIA, not reported by TikTok: views your most recent videos gained in about the 24 hours to each day's first sync (days are UTC), from TikTok's lifetime totals. ${coverage(n)}`,
   );
   const { series: engagementSeries, complete: engagementComplete } = buildSeries(
     (r) => (r.likes != null && r.comments != null && r.shares != null ? r.likes + r.comments + r.shares : null), "engagement", "Likes, comments and shares",
-    (n) => `Measured by SOCIA, not reported by TikTok: likes, comments and shares your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync. A day counts only when all three were measured. A count that dropped (TikTok recounted) is left out, not subtracted. ${coverage(n)}`,
+    (n) => `Measured by SOCIA, not reported by TikTok: likes, comments and shares your most recent videos gained in about the 24 hours to each day's first sync. A day counts only when all three were measured. A count that dropped (TikTok recounted) is left out, not subtracted. ${coverage(n)}`,
   );
   const inWindow = obsRows.filter((r) => r.day >= new Date(endMs - (days - 1) * DAY_MS).toISOString().slice(0, 10));
   const tot = (k: "likes" | "comments" | "shares") => { const v = inWindow.map((r) => r[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
