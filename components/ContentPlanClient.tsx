@@ -100,6 +100,7 @@ import FilmingSessions from "@/components/filming/FilmingSessions";
 import PlanSummary from "@/components/plan/PlanSummary";
 import WeekList from "@/components/plan/WeekList";
 import { postOf, stepsAside, weekRows, whoHas } from "@/lib/plannerWeek";
+import { plannerSections, type SectionId } from "@/lib/plannerSections";
 import { contentStatus, type StatusFacts } from "@/lib/contentStatus";
 import { formatClock } from "@/lib/publishing/timing";
 import { reviewPlan } from "@/lib/planReview";
@@ -846,6 +847,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
     // Only a post the person opened before: with nothing stored the week starts as a closed list.
     try { const raw = localStorage.getItem(focusKey(planId)); const v = raw === null ? NaN : Number(raw); if (Number.isInteger(v) && v >= 0) setFocus(v); } catch { /* storage may be off */ }
   }, [planId]);
+  // Which section the open post was opened in: it stays there until it is closed (lib/plannerSections.ts keep).
+  const openIn = useRef<{ index: number; id: SectionId } | null>(null);
   // The post opened by a tap on this visit (a stored one is not reopened when it was handed out).
   const [openedNow, setOpenedNow] = useState(-1);
   useEffect(() => { setOpenedNow(-1); }, [planId]);
@@ -1055,6 +1058,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
 
   // The plan at a glance (lib/planReview.ts): from the plan and its Calendar posts only.
   const review = reviewPlan(data.weeklyPlan ?? [], postState, (i) => whenFor(i) != null);
+  // Once part of the plan is approved, the week leads and the summary follows it (docs/plans/planner-sections-2026-12-27.md).
+  const summaryBelow = outcomeRead === "ok" && review.done > 0;
   // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
   // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
   async function approvePlan() {
@@ -1153,8 +1158,8 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
         <TabPanel value="week" keepMounted className="cpl-panel">
       {/* The page shows the week and the next step only (Noah, 2026-12-23): filming sessions, the plan's reasoning and the
           export sit under More about this plan; someone who can't change the plan gets one line instead of the summary. */}
-      {data.weeklyPlan?.length > 0 && !locked && (
-        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} />
+      {data.weeklyPlan?.length > 0 && !locked && !summaryBelow && (
+        <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} showAttention={false} />
       )}
       {locked && data.weeklyPlan?.length > 0 && (
         <p className="tw-locked" role="note">
@@ -1227,10 +1232,10 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
               const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
               if (at && !Number.isNaN(new Date(at).getTime())) {
                 const tz = zone ?? undefined;
-                return `${new Date(at).toLocaleDateString("en-US", { weekday: "long", timeZone: tz })}, ${zone ? formatClock(at, zone) : new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+                return { day: new Date(at).toLocaleDateString("en-US", { weekday: "long", timeZone: tz }), time: `${zone ? formatClock(at, zone) : new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`, suggested: false };
               }
               const it = data.weeklyPlan[k]; const t = timeFor(it);
-              return `${weekdayOf(it.day)}${t ? `, ${t}` : ""}${t && !aud.enough ? " (default)" : ""}`;
+              return { day: weekdayOf(it.day), time: t || null, suggested: true };
             };
             // Who has each video (team assignments): the open card's shot rule (sameShot), leaving out finished tasks.
             const who = (k: number) => {
@@ -1243,8 +1248,27 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
             const mineIdx = weekIdx.filter((k) => who(k)?.mine);
             const canFilter = Boolean(team.state?.enabled && !team.state.canAssign && mineIdx.length > 0);
             const filtering = canFilter && onlyMine;
-            // The card's arrows walk the posts the list shows.
-            const navIdx = filtering ? mineIdx : weekIdx;
+            // The week grouped by what each post needs (lib/plannerSections.ts), in the viewer's own days.
+            const localDay = (d: Date, tz?: string) => d.toLocaleDateString("en-CA", { timeZone: tz });
+            const dateOf = (k: number) => {
+              const at = rows.find((r) => r.index === k)?.result.post?.scheduledAt ?? null;
+              if (at && !Number.isNaN(Date.parse(at))) return localDay(new Date(at), zone ?? undefined);
+              const planned = plannedDateOf(createdAt, data.weeklyPlan[k].day);
+              return planned ? localDay(planned) : null;
+            };
+            const today = localDay(new Date(), zone ?? undefined);
+            const group = (list: typeof rows) => plannerSections(list, { who, dateOf, today, known: outcomeRead === "ok", attention: (k) => review.attention.find((p) => p.index === k)?.reason ?? null, oldWeek: Boolean(oldWeek), keep: openIn.current });
+            // A video handed out to someone else stays a closed row unless it was opened on this visit (Noah, 2026-12-24).
+            // The stored post waits for the team read, so a handed-out one never opens and then snaps shut.
+            const open = weekIdx.includes(focus) && (openedNow === focus || (team.known && !who(focus)?.aside)) ? focus : -1;
+            if (openIn.current?.index !== open) openIn.current = null;
+            const shownSections = group(filtering ? rows.filter((r) => mineIdx.includes(r.index) || r.index === open) : rows);
+            if (open >= 0 && outcomeRead === "ok" && !openIn.current) {
+              const at = shownSections.find((s) => s.rows.some((r) => r.index === open));
+              if (at) openIn.current = { index: open, id: at.id };
+            }
+            // The card's arrows walk the posts in the order the list shows them.
+            const navIdx = shownSections.flatMap((s) => s.rows.map((r) => r.index));
             // Moving between posts with the card's arrows: focus follows to the newly opened row, never to the page.
             const goTo = (k: number) => { pickFocus(k); requestAnimationFrame(() => { const el = document.getElementById(`wl-row-${k}`); el?.focus(); el?.scrollIntoView({ block: "nearest" }); }); };
             const card = (i: number) => {
@@ -1524,11 +1548,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                 </article>
             );
             };
-            // A video handed out to someone else stays a closed row unless it was opened on this visit (Noah, 2026-12-24).
-            // The stored post waits for the team read, so a handed-out one never opens and then snaps shut.
-            const open = weekIdx.includes(focus) && (openedNow === focus || (team.known && !who(focus)?.aside)) ? focus : -1;
             const mineCount = mineIdx.length;
-            const shown = filtering ? rows.filter((r) => mineIdx.includes(r.index) || r.index === open) : rows;
             // Closing a post that only shows because it is open removes its row: focus moves to the filter, never to the page.
             const toggle = (k: number) => {
               const closing = k === open;
@@ -1542,9 +1562,12 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <Button size="sm" variant={onlyMine ? "ghost" : "secondary"} aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>All posts ({rows.length})</Button>
                 </div>
               )}
-              <WeekList rows={shown} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} />
+              <WeekList sections={shownSections} today={today} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} />
             </>;
           })()}
+          {summaryBelow && !locked && (
+            <PlanSummary review={review} read={outcomeRead} busy={sched.busy} animatedCredits={actionCredits("animated_videos")} canAnimate={Boolean(animatedOn && planId)} onApprove={() => void approvePlan()} onOpen={pickFocus} showAttention={false} />
+          )}
           {!locked && <Button className="pi-add" size="sm" onClick={() => setEditing("new")}><Plus size={13} aria-hidden /> Add your own idea</Button>}
           {planId && animatingWeek && (
             <WeekAnimator open onOpenChange={(o) => { if (!o) setAnimatingWeek(false); }} planId={planId} skip={animatedSkip} whenFor={whenFor} canSchedule={canSchedule} onDone={() => setOutcomeTick((t) => t + 1)} />

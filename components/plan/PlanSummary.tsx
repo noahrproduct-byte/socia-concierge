@@ -11,7 +11,7 @@ import { managerLine, type PlanReview } from "@/lib/planReview";
 import "./week-list.css";
 import { readableDay } from "@/lib/animated/day";
 
-export default function PlanSummary({ review, read, busy, animatedCredits, canAnimate, onApprove, onOpen }: {
+export default function PlanSummary({ review, read, busy, animatedCredits, canAnimate, onApprove, onOpen, showAttention = true }: {
   review: PlanReview;
   /** Whether the plan's Calendar posts were read: until then no piece is counted as waiting. */
   read: "loading" | "ok" | "failed";
@@ -23,6 +23,8 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
   /** absent for someone who may not change the plan (a member on the owner's plan): the summary still reads */
   onApprove?: () => void;
   onOpen: (index: number) => void;
+  /** False when the list below already leads with the pieces that need the person and why (Today's priorities). */
+  showAttention?: boolean;
 }) {
   const filmed = review.toApprove.filmed.length;
   const animated = canAnimate ? review.toApprove.animated.length : 0;
@@ -43,7 +45,7 @@ export default function PlanSummary({ review, read, busy, animatedCredits, canAn
   return (
     <section className="cpl-sum" aria-labelledby="cpl-sum-h">
       <h2 id="cpl-sum-h" className="cpl-sum-line">{managerLine(review, canAnimate)}</h2>
-      {review.attention.length > 0 && (
+      {showAttention && review.attention.length > 0 && (
         <ul className="cpl-sum-att">
           {review.attention.map((p) => (
             <li key={p.index}>
