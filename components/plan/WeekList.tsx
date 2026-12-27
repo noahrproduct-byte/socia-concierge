@@ -78,7 +78,7 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
   /** Who has the video (team assignments), or null when nothing on it is handed out. */
   who?: (index: number) => WhoHas | null;
   /** What the viewer may do on a post, and whether it is a photo post, for the row's action word. */
-  abilities?: (index: number) => { canAct: boolean; photo: boolean };
+  abilities?: (index: number) => { canAct: boolean; canBuild: boolean; photo: boolean };
   onToggle: (index: number) => void;
   renderOpen: (index: number) => ReactNode;
 }) {
@@ -91,10 +91,11 @@ export default function WeekList({ sections, today, statusKnown, open, changedDa
   const [marked, setMarked] = useState(changedDay ?? null);
   if ((changedDay ?? null) !== marked) {
     setMarked(changedDay ?? null);
-    const at = changedDay ? sections.find((s) => s.rows.some((r) => r.day === changedDay))?.id : null;
-    if (at === "today") setAllToday(true);
-    if (at === "upcoming") setShowAll(true);
-    if (at === "done") setShowDone(true);
+    // Several posts can share the day, in different sections: each of those opens.
+    const has = (id: SectionId) => Boolean(changedDay) && sections.some((s) => s.id === id && s.rows.some((r) => r.day === changedDay));
+    if (has("today")) setAllToday(true);
+    if (has("upcoming")) setShowAll(true);
+    if (has("done")) setShowDone(true);
   }
 
   const row = (r: SectionRow, section: SectionId) => {

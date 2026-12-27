@@ -1013,18 +1013,20 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   /** Whether the plan's Calendar posts have been read: the summary never counts a piece as waiting before then. */
   const [outcomeRead, setOutcomeRead] = useState<"loading" | "ok" | "failed">("loading");
   const outcomePlan = useRef<string | null>(null);
+  /** The plan that reading belongs to: on the first render of another plan the old one's is still here. */
+  const [readPlan, setReadPlan] = useState<string | null>(null);
   // Each post's status facts (the same read as Home) and the brand's time zone, from the same request.
   const [statusFacts, setStatusFacts] = useState<StatusFacts[] | null>(null);
   const [zone, setZone] = useState<string | null>(null);
   useEffect(() => {
-    if (!planId) { outcomePlan.current = null; setOutcome(null); setStatusFacts(null); setOutcomeRead("ok"); return; }
+    if (!planId) { outcomePlan.current = null; setOutcome(null); setStatusFacts(null); setReadPlan(null); setOutcomeRead("ok"); return; }
     // Another plan: forget what was read, so no piece is counted from the old plan's Calendar. A refresh of the same plan
     // keeps its last reading until the new one arrives (the animated maker reads which days to skip from it).
     if (outcomePlan.current !== planId) { outcomePlan.current = planId; setOutcome(null); setStatusFacts(null); setOutcomeRead("loading"); }
     let live = true;
     fetch(`/api/plans/${planId}/outcomes`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("outcomes"))))
-      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setStatusFacts(Array.isArray(j?.status) ? j.status : null); setZone(typeof j?.timeZone === "string" ? j.timeZone : null); setOutcomeRead("ok"); } })
+      .then((j) => { if (live) { setOutcome(j?.outcome ?? null); setStatusFacts(Array.isArray(j?.status) ? j.status : null); setZone(typeof j?.timeZone === "string" ? j.timeZone : null); setReadPlan(planId); setOutcomeRead("ok"); } })
       .catch(() => { if (live) { setOutcome(null); setStatusFacts(null); setOutcomeRead("failed"); } });
     return () => { live = false; };
   }, [planId, outcomeTick]);
@@ -1061,7 +1063,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
   // Once part of the plan is approved, the week leads and the summary follows it (docs/plans/planner-sections-2026-12-27.md).
   // Decided once per plan and visit: approving from the top must not move the summary away from under the person.
   const [sumAt, setSumAt] = useState<{ plan: string | null; below: boolean } | null>(null);
-  if (outcomeRead === "ok" && (!sumAt || sumAt.plan !== planId)) setSumAt({ plan: planId, below: review.done > 0 });
+  if (outcomeRead === "ok" && readPlan === planId && (!sumAt || sumAt.plan !== planId)) setSumAt({ plan: planId, below: review.done > 0 });
   const summaryBelow = outcomeRead === "ok" && sumAt?.plan === planId && sumAt.below;
   // Approve plan: the filmed and other pieces go on the Calendar as drafts (approveWeek), then the animated maker opens
   // with its price for the animated pieces still waiting. Nothing is made before the person confirms there.
@@ -1569,7 +1571,7 @@ function Report({ data, planId, createdAt = null, posts, canSchedule, strategy, 
                   <Button size="sm" variant={onlyMine ? "ghost" : "secondary"} aria-pressed={!onlyMine} onClick={() => setOnlyMine(false)}>All posts ({rows.length})</Button>
                 </div>
               )}
-              <WeekList sections={shownSections} today={today} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} abilities={(k) => { const it = data.weeklyPlan[k]; return { canAct: !locked || (!it.animated && (!footageLocked || mineOn(it.id).length > 0)), photo: isPhotoPost(it.format) }; }} />
+              <WeekList sections={shownSections} today={today} statusKnown={outcomeRead === "ok"} open={open} changedDay={applied} when={whenOf} onToggle={toggle} renderOpen={card} who={who} abilities={(k) => { const it = data.weeklyPlan[k]; return { canAct: !locked || (!it.animated && (!footageLocked || mineOn(it.id).length > 0)), canBuild: !locked || !footageLocked || wholeMine(it.id), photo: isPhotoPost(it.format) }; }} />
             </>;
           })()}
           {summaryBelow && !locked && (

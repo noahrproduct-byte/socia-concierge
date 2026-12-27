@@ -40,7 +40,9 @@ export function plannerSections(rows: WeekRow[], opts: {
     };
     if (!opts.known) { put("upcoming"); continue; }
     if (DONE.has(r.status)) { put("done"); continue; }
-    const why = opts.attention?.(r.index) ?? null;
+    const reason = opts.attention?.(r.index) ?? null;
+    // The review counts a piece late once its hour is past; on the day itself the day has not passed.
+    const why = date === opts.today && reason?.startsWith("Its day has passed") ? "Its planned time has passed. Move it to another day or turn it down." : reason;
     // Something went wrong or is finished and needs a yes: that is the viewer's, whoever filmed it.
     if (NOW.has(r.status)) { put("today", why); continue; }
     if (w?.aside && !w.mine) { put("waiting", why); continue; }
@@ -61,7 +63,7 @@ export function plannerSections(rows: WeekRow[], opts: {
   }
   // Nothing needs anyone today: the one to do next takes the place, said as next and not as due.
   let title = "Today's priorities";
-  if (!due && opts.known && !(opts.oldWeek && !today.length)) {
+  if (!due && opts.known && !opts.oldWeek) {
     title = "Next up";
     const from = [by.making, by.upcoming].find((l) => l.some((r) => r.index !== opts.keep?.index));
     const next = from?.find((r) => r.index !== opts.keep?.index);
@@ -77,10 +79,11 @@ export function plannerSections(rows: WeekRow[], opts: {
   return out.filter((s) => s.rows.length > 0);
 }
 
-/** The row's one action, named for what opening the post is for. `canAct`: the viewer may do the post's next step.
+/** The row's one action, named for what opening the post is for. `canAct`: the viewer may work on the post; `canBuild`: and
+ *  make its video, which a teammate given only some of its shots may not.
  *  `photo`: a photo post, whose photos go in when the post is built, so there is no footage to add and no video to make. */
-export function rowAction(r: Pick<WeekRow, "status" | "result">, w: WhoHas | null, { canAct = true, photo = false }: { canAct?: boolean; photo?: boolean } = {}): string {
-  if (!canAct) return "View";
+export function rowAction(r: Pick<WeekRow, "status" | "result">, w: WhoHas | null, { canAct = true, canBuild = true, photo = false }: { canAct?: boolean; canBuild?: boolean; photo?: boolean } = {}): string {
+  if (!canAct || (!canBuild && r.status !== "needs_footage")) return "View";
   if (photo && (r.status === "needs_footage" || r.status === "ready_to_create")) return "Open";
   if (w?.aside && !w.mine && !NOW.has(r.status)) return "View";
   switch (r.status) {
