@@ -97,7 +97,7 @@ function Freshness({ data: d, canReconnect, canUpdate }: { data: TikTokAnalytics
       <div role="status">
         <b>{broken ? "TikTok has stopped sharing new numbers with SOCIA" : "TikTok's numbers are late"}</b>
         <p>
-          {f.lastRead ? `Everything below is from ${fmtDay(f.lastRead)}. ` : ""}
+          {f.lastRead ? `Everything below is from ${broken ? fmtDay(f.lastRead) : f.lastLabel}. ` : ""}
           {broken
             ? canReconnect ? "The connection to TikTok has ended. Reconnect the same account to get current numbers. Your history stays." : "The connection to TikTok has ended. Ask the workspace owner or an admin to reconnect it in Settings."
             : "The last tries didn't get through. SOCIA keeps trying every few minutes."}
