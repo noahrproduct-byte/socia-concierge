@@ -79,7 +79,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   const wsId = ctx.workspace?.id ?? null;
   const fbP = getFbSnapshot(ctx.client, ctx.ownerId, wsId ?? undefined).catch(() => null);
   const ttP = scopeToWorkspace(
-    ctx.client.from("tiktok_connections").select("username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos").eq("user_id", ctx.ownerId),
+    ctx.client.from("tiktok_connections").select("username, display_name, avatar_url, is_verified, follower_count, likes_count, video_count, videos, last_synced_at, token_expires_at, refresh_expires_at").eq("user_id", ctx.ownerId),
     wsId,
   ).limit(1).then((r) => (r.data ?? [])[0] ?? null, () => null);
   // This week and what goes out next (lib/homeWeek.ts): every Calendar post from nine days back on, read on its own so

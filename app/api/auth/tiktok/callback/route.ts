@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   TT_OAUTH_STATE_COOKIE,
+  TT_VIDEOS_KEPT,
   exchangeCode,
   fetchMyProfile,
   fetchMyVideos,
@@ -84,7 +85,7 @@ export async function GET(req: Request) {
 
     // Videos are best effort: a token without video.list (or a brand-new
     // account) still connects.
-    const videos = await fetchMyVideos(tok.access_token, 20).catch(() => null);
+    const videos = await fetchMyVideos(tok.access_token, TT_VIDEOS_KEPT).catch(() => null);
 
     // Brand Workspaces: the account belongs to the OWNER's active workspace
     // (one per workspace, upsert conflicts on workspace_id). Before the

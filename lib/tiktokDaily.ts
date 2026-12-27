@@ -8,7 +8,7 @@
 // - Only consecutive days compare: a base older than yesterday (missed syncs)
 //   gives no figure for that day, never a multi-day lump on one day.
 // - A count that went down (TikTok recounted) is left out, not subtracted.
-// - A video that left the list (deleted, or older than TikTok's 20 most recent)
+// - A video that left the list (deleted, or older than the newest ones SOCIA lists)
 //   is left out; a video posted after yesterday's base counts from zero.
 // - Withheld counts (all zeros, lib/metrics/tiktok.ts) give no figure.
 // - Coverage is the listed videos only, and the result says so.

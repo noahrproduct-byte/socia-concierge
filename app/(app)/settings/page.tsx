@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { getViewer } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
+import { tiktokFreshness } from "@/lib/tiktokFreshness";
 import BrandSettings from "@/components/BrandSettings";
 import BrandReadCard from "@/components/brand/BrandReadCard";
 import VideoStyleCard from "@/components/brand/VideoStyleCard";
@@ -158,10 +159,13 @@ export default async function SettingsPage({
     follower_count: number | null;
     avatar_url: string | null;
     scopes?: string[] | null;
+    last_synced_at?: string | null;
+    token_expires_at?: string | null;
+    refresh_expires_at?: string | null;
   };
   let ttConn: TtConn | null = null;
   try {
-    ttConn = (await connRow<TtConn>("tiktok_connections", "display_name, username, follower_count, avatar_url, scopes")).row;
+    ttConn = (await connRow<TtConn>("tiktok_connections", "display_name, username, follower_count, avatar_url, scopes, last_synced_at, token_expires_at, refresh_expires_at")).row;
   } catch {
     // table may not exist yet — the card shows the disconnected state
   }
@@ -569,6 +573,7 @@ export default async function SettingsPage({
                 username={ttConn?.username ?? null}
                 followers={ttConn?.follower_count ?? null}
                 avatar={ttConn?.avatar_url ?? null}
+                needsReconnect={Boolean(ttConn) && tiktokFreshness(ttConn!).state === "reconnect"}
                 paused={pausedOn("tiktok")}
                 canPublishDirect={ttDirect}
                 offline={offlineFor("tiktok", user.email)}

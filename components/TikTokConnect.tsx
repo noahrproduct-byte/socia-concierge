@@ -25,6 +25,7 @@ export default function TikTokConnect({
   paused = false,
   canPublishDirect = false,
   offline = null,
+  needsReconnect = false,
 }: {
   /** OAuth outcome from ?tt= (connected/denied/noprofile/error/notconfigured/limit). */
   status?: string;
@@ -39,6 +40,8 @@ export default function TikTokConnect({
   canPublishDirect?: boolean;
   /** Why new TikTok connections aren't open (lib/platformStatus.ts); no Connect then. */
   offline?: string | null;
+  /** TikTok stopped accepting this connection (lib/tiktokFreshness.ts): it must be made again. */
+  needsReconnect?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -89,7 +92,9 @@ export default function TikTokConnect({
         )}
         <div className="st2-ig-meta">
           <b>TikTok</b>
-          {connected ? (
+          {connected && needsReconnect ? (
+            <small className="st2-ig-off">Connection ended{username ? <> (@{username})</> : null}. Reconnect to update its numbers and post.</small>
+          ) : connected ? (
             <small className="st2-ig-live">
               <i className="st2-live-dot" /> Connected. {displayName}
               {username && <> · @{username}</>}
@@ -115,9 +120,12 @@ export default function TikTokConnect({
               Plan &amp; billing <ArrowRight size={13} />
             </a>
           ) : connected ? (
+            <>
+            {needsReconnect && configured && <a className="st2-connect" href="/api/auth/tiktok/start">Reconnect <ArrowRight size={13} /></a>}
             <button className="st2-btn danger" type="button" onClick={disconnect} disabled={busy}>
               {busy ? <Loader2 size={14} className="spin" /> : "Disconnect"}
             </button>
+            </>
           ) : configured && !offline ? (
             <a className="st2-connect" href="/api/auth/tiktok/start">
               Connect <ArrowRight size={13} />

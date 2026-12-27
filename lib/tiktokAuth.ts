@@ -97,25 +97,30 @@ function parseTokens(j: TokenJson): TtTokens | null {
   };
 }
 
-async function tokenRequest(body: URLSearchParams): Promise<TtTokens | null> {
+/** What a token request came to. `refused`: TikTok said no to this grant (it was revoked, replaced or ran out), so only the person can mend it. */
+export type TtTokenResult = { tokens: TtTokens } | { tokens: null; refused: boolean };
+
+async function tokenRequest(body: URLSearchParams): Promise<TtTokenResult> {
   const res = await fetch(`${TT_API}/oauth/token/`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", "cache-control": "no-cache" },
     body,
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
-  if (!res) return null;
+  if (!res) return { tokens: null, refused: false };
   const j = (await res.json().catch(() => null)) as TokenJson | null;
   if (!res.ok || !j || j.error) {
     console.error("TikTok token request failed:", res.status, j?.error, j?.error_description);
-    return null;
+    // invalid_client (our own key) and server errors are not the connection's fault.
+    return { tokens: null, refused: j?.error === "invalid_grant" };
   }
-  return parseTokens(j);
+  const tokens = parseTokens(j);
+  return tokens ? { tokens } : { tokens: null, refused: false };
 }
 
 /** Trade the one-time authorization code for tokens. */
-export function exchangeCode(code: string, redirectUri: string): Promise<TtTokens | null> {
-  return tokenRequest(
+export async function exchangeCode(code: string, redirectUri: string): Promise<TtTokens | null> {
+  return (await tokenRequest(
     new URLSearchParams({
       client_key: ttClientKey()!,
       client_secret: ttClientSecret()!,
@@ -123,11 +128,11 @@ export function exchangeCode(code: string, redirectUri: string): Promise<TtToken
       grant_type: "authorization_code",
       redirect_uri: redirectUri,
     }),
-  );
+  )).tokens;
 }
 
 /** Swap a refresh token for a new access token (TikTok rotates the refresh token too). */
-export function refreshAccessToken(refreshToken: string): Promise<TtTokens | null> {
+export function refreshAccessToken(refreshToken: string): Promise<TtTokenResult> {
   return tokenRequest(
     new URLSearchParams({
       client_key: ttClientKey()!,
@@ -226,26 +231,47 @@ const VIDEO_FIELDS = [
   "duration", "title", "like_count", "comment_count", "share_count", "view_count",
 ];
 
-/** The account's own public videos, newest first. Up to `max` (TikTok caps a page at 20). */
+/** How many of the account's newest videos SOCIA keeps (two of TikTok's pages). */
+export const TT_VIDEOS_KEPT = 40;
+type VideoPage = { videos: TtVideo[]; cursor: number | null };
+
+/**
+ * The account's own public videos, newest first, up to `max` (TikTok gives at most 20 a page). Null when any page can't
+ * be read: a list cut short would look like videos that were deleted.
+ */
 export async function fetchMyVideos(accessToken: string, max = 20): Promise<TtVideo[] | null> {
+  const out = new Map<string, TtVideo>();
+  let cursor: number | null = null;
+  do {
+    const page: VideoPage | null = await fetchVideoPage(accessToken, max - out.size, cursor);
+    if (!page) return null;
+    const before = out.size;
+    for (const v of page.videos) out.set(v.id, v);
+    // A page that adds nothing new ends it, so a repeated cursor can never loop.
+    cursor = out.size > before ? page.cursor : null;
+  } while (cursor != null && out.size < max);
+  return [...out.values()].slice(0, max);
+}
+
+async function fetchVideoPage(accessToken: string, max: number, cursor: number | null): Promise<VideoPage | null> {
   const u = new URL(`${TT_API}/video/list/`);
   u.searchParams.set("fields", VIDEO_FIELDS.join(","));
   const res = await fetch(u, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify({ max_count: Math.min(20, Math.max(1, max)) }),
+    body: JSON.stringify({ max_count: Math.min(20, Math.max(1, max)), ...(cursor != null ? { cursor } : {}) }),
     signal: AbortSignal.timeout(10000),
     cache: "no-store",
   }).catch(() => null);
   if (!res) return null;
-  const j = (await res.json().catch(() => null)) as TtEnvelope<{ videos?: Record<string, unknown>[] }> | null;
+  const j = (await res.json().catch(() => null)) as TtEnvelope<{ videos?: Record<string, unknown>[]; cursor?: number; has_more?: boolean }> | null;
   if (!res.ok || (j?.error?.code && j.error.code !== "ok")) {
     console.error("TikTok video.list failed:", res.status, j?.error?.code, j?.error?.message);
     return null;
   }
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const str = (v: unknown) => (typeof v === "string" && v ? v : null);
-  return (j?.data?.videos ?? [])
+  const videos = (j?.data?.videos ?? [])
     .map((v): TtVideo | null => {
       const id = str(v.id);
       if (!id) return null;
@@ -264,6 +290,7 @@ export async function fetchMyVideos(accessToken: string, max = 20): Promise<TtVi
       };
     })
     .filter((v): v is TtVideo => v != null);
+  return { videos, cursor: j?.data?.has_more === true ? num(j.data.cursor) : null };
 }
 
 /** Read the state nonce cookie off a raw request (HttpOnly; never client-visible). */

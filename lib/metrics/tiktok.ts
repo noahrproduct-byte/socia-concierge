@@ -7,6 +7,7 @@
 import { DAY_MS, fmtNum, relTime, type Series, type SeriesPoint } from "../overview";
 import type { TtVideo } from "../tiktokAuth";
 import { followerPoints as toFollowerPoints, type FollowerPoint } from "../followers";
+import { tiktokFreshness, type TikTokFreshness } from "../tiktokFreshness";
 
 export type TtConnRow = {
   display_name?: string | null;
@@ -18,7 +19,21 @@ export type TtConnRow = {
   video_count?: number | null;
   videos?: unknown;
   last_synced_at?: string | null;
+  token_expires_at?: string | null;
+  refresh_expires_at?: string | null;
 };
+
+/** How many of the newest videos the "typical" and "average" figures cover, so they describe recent work. */
+const RECENT = 20;
+/** Fewest videos a typical figure or an observation may rest on. */
+const MIN_TYPICAL = 5;
+
+const midOf = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 /** Likes + comments + shares on a video, or null unless TikTok returned all three (never a partial sum). */
 export function ttVideoEngagement(v: TtVideo): number | null {
@@ -86,7 +101,15 @@ export type TikTokAnalyticsData = {
   stats: TtStat[];
   topVideos: TtTopVideo[];
   videosInRange: number;
-  /** Every listed video (TikTok's 20 most recent), newest first, for the content table. */
+  /** How current all of this is, and whether the connection still works (lib/tiktokFreshness.ts). */
+  freshness: TikTokFreshness & { lastLabel: string; nextLabel: string | null };
+  /** Plain facts from the counts above, each checkable in the table; empty when there is too little to say. */
+  observations: string[];
+  /** Why no daily views are drawn, for this account right now. */
+  history: { title: string; note: string };
+  /** The newest videos, newest first. */
+  latestVideos: TtTopVideo[];
+  /** Every listed video (the newest SOCIA keeps, lib/tiktokAuth.ts TT_VIDEOS_KEPT), newest first, for the content table. */
   videos: TtTopVideo[];
   /** What the top list is ordered by; "recent" when no count is reported for every video. */
   rankBasis: "views" | "engagement" | "recent";
@@ -119,9 +142,15 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
   const since = now.getTime() - days * DAY_MS;
   const inRange = videos.filter((v) => v.createdAt && new Date(v.createdAt).getTime() >= since);
 
-  const engVideos = videos.filter((v) => ttVideoEngagement(v) != null);
+  const newest = [...videos].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  const recent = newest.slice(0, RECENT);
+  const engVideos = recent.filter((v) => ttVideoEngagement(v) != null);
   const engTotal = engVideos.reduce((a, v) => a + (ttVideoEngagement(v) ?? 0), 0);
   const avgEng = engVideos.length ? Math.round(engTotal / engVideos.length) : null;
+
+  // A video still in its first two days is left out: it hasn't had the time the others had.
+  const settledViews = recent.filter((v) => v.views != null && v.createdAt && now.getTime() - new Date(v.createdAt).getTime() >= SETTLE_MS);
+  const typicalViews = settledViews.length >= MIN_TYPICAL ? Math.round(midOf(settledViews.map((v) => v.views!))!) : null;
 
   // Every count below is as of the last read, not live: say how old it is.
   const syncedAt = row.last_synced_at ?? null;
@@ -150,6 +179,13 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
       status: row.video_count != null || videos.length ? "ok" : "unavailable",
     },
     {
+      key: "typical",
+      label: "Typical views / video",
+      value: typicalViews != null ? fmtNum(typicalViews) : "—",
+      note: typicalViews != null ? `middle of your last ${settledViews.length} videos, lifetime` : withheld ? "not reported by TikTok" : `needs ${MIN_TYPICAL} videos at least two days old`,
+      status: typicalViews != null ? "ok" : "unavailable",
+    },
+    {
       key: "avg",
       label: "Avg engagement / video",
       value: avgEng != null ? fmtNum(avgEng) : "—",
@@ -174,7 +210,6 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     engagement: ttVideoEngagement(v),
     published: v.createdAt,
   });
-  const newest = [...videos].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   const ranked = rankBasis === "recent" ? newest : [...videos].sort((a, b) => (rankBasis === "views" ? b.views! - a.views! : ttVideoEngagement(b)! - ttVideoEngagement(a)!));
   const topVideos = ranked.slice(0, 6).map(toRow);
 
@@ -187,6 +222,10 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
     days: followerPoints.length,
     firstDay: followerPoints[0]?.day ?? null,
   };
+
+  const fresh = tiktokFreshness(row, now);
+  const mins = fresh.nextRead ? Math.max(1, Math.round((Date.parse(fresh.nextRead) - now.getTime()) / 60000)) : null;
+  const freshness = { ...fresh, lastLabel: fresh.lastRead ? relTime(fresh.lastRead, now.getTime()) : "never", nextLabel: mins != null ? `within ${mins} min` : null };
 
   // Observed daily counts: only points the daily sync measured ("tiktok_observed"); every other day stays empty.
   const obsRows = (input.snapshots ?? []).filter((r) => r.source === "tiktok_observed");
@@ -212,7 +251,7 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
   const coverage = (curDays: number) => `${curDays} of ${days} days measured; other days are blank, never zero.`;
   const { series: viewsSeries, complete: viewsComplete } = buildSeries(
     (r) => r.views ?? null, "views", "Views",
-    (n) => `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync, from TikTok's lifetime totals. ${coverage(n)}`,
+    (n) => `Measured by SOCIA, not reported by TikTok: views your ${videos.length || 20} most recent videos gained in about the 24 hours to each day's first sync (days are UTC), from TikTok's lifetime totals. ${coverage(n)}`,
   );
   const { series: engagementSeries, complete: engagementComplete } = buildSeries(
     (r) => (r.likes != null && r.comments != null && r.shares != null ? r.likes + r.comments + r.shares : null), "engagement", "Likes, comments and shares",
@@ -222,7 +261,33 @@ export function buildTikTokAnalytics(input: { row: TtConnRow; days: number; rang
   const tot = (k: "likes" | "comments" | "shares") => { const v = inWindow.map((r) => r[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
   const engagementTotals = { likes: tot("likes"), comments: tot("comments"), shares: tot("shares"), days: engagementSeries ? engagementSeries.current.filter((p) => p.value != null).length : 0 };
 
+  // What stands out: only comparisons of the counts shown, never a reason why.
+  const observations: string[] = [];
+  const name = (v: TtVideo) => { const t = toRow(v).title; return `"${t.length > 48 ? `${t.slice(0, 47).trimEnd()}…` : t}"`; };
+  if (typicalViews != null && typicalViews > 0) {
+    const best = settledViews.reduce((a, b) => (b.views! > a.views! ? b : a));
+    const times = best.views! / typicalViews;
+    if (times >= 1.5) observations.push(`${name(best)} has ${fmtNum(best.views!)} views, ${times >= 10 ? Math.round(times) : times.toFixed(1)} times your typical video.`);
+    // Interactions per view, only where enough people watched for the share to mean something.
+    const rate = (v: TtVideo) => ttVideoEngagement(v)! / v.views!;
+    const rated = settledViews.filter((v) => v.views! >= 100 && ttVideoEngagement(v) != null);
+    const mid = midOf(rated.map(rate));
+    if (rated.length >= MIN_TYPICAL && mid) {
+      const top = rated.reduce((a, b) => (rate(b) > rate(a) ? b : a));
+      if (top.id !== best.id && rate(top) >= mid * 1.5) observations.push(`${name(top)} got the most response for its views: ${(rate(top) * 100).toFixed(1)}% liked, commented or shared, against ${(mid * 100).toFixed(1)}% typically.`);
+    }
+  }
+  const history = fresh.state === "reconnect"
+    ? { title: fresh.lastRead ? `Stopped on ${shortDay(fresh.lastRead)}` : "Stopped", note: "SOCIA measures daily views by comparing TikTok's totals from one day to the next. It can't read this account at the moment, so no new day can be measured. Days missed can't be filled in later. Reconnect TikTok to start again: the first new day shows after two days of updates." }
+    : obsRows.length
+      ? { title: "No measured days in this period", note: "SOCIA has measured other days for this account. Choose a longer period to see them." }
+      : { title: "Not measured yet", note: "TikTok gives lifetime totals, not views per day, so SOCIA compares its totals from one day to the next. The first day shows after two days in a row of updates." };
+
   return {
+    freshness,
+    observations,
+    history,
+    latestVideos: newest.slice(0, 6).map(toRow),
     viewsSeries,
     viewsComplete,
     engagementSeries,

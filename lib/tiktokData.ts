@@ -3,7 +3,7 @@
 // writes the public counts onto the connection row. Never sends tokens down.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
+import { TT_VIDEOS_KEPT, fetchMyProfile, fetchMyVideos, refreshAccessToken, type TtProfile, type TtVideo } from "./tiktokAuth";
 import { activeWorkspaceId, workspacesEnabled } from "./workspaces";
 import { ttCountsWithheld, trustedTtVideos } from "./metrics/tiktok";
 import { carryBases, observeDay, type ObservedDay, type TtVideoWithBase } from "./tiktokDaily";
@@ -12,6 +12,8 @@ export type TikTokAccess = {
   token: string;
   openId: string | null;
   scopes: string[] | null;
+  /** TikTok refused to renew this connection: the token is dead until the person connects again. */
+  refused?: boolean;
 };
 
 type ConnRow = {
@@ -44,7 +46,10 @@ async function readConnRow(supabase: SupabaseClient, userId: string, workspaceId
  * A usable access token for the user's TikTok account, or null when there is
  * no connection or it is paused by the plan. Refreshes when under 2 minutes
  * remain; TikTok rotates the refresh token on every refresh, so the new one is
- * always stored.
+ * always stored, and a write that fails is tried again and then logged: losing
+ * it would end the connection. When TikTok refuses the renewal, another run may
+ * have renewed it a moment earlier, so the row is read once more before the
+ * connection is called dead (`refused`).
  */
 export async function tiktokAccessToken(supabase: SupabaseClient, userId: string, workspaceId?: string | null): Promise<TikTokAccess | null> {
   const row = await readConnRow(supabase, userId, workspaceId);
@@ -57,11 +62,20 @@ export async function tiktokAccessToken(supabase: SupabaseClient, userId: string
   if (expMs - Date.now() > 120_000) return current;
   if (!row.refresh_token) return current;
 
-  const tok = await refreshAccessToken(row.refresh_token);
-  if (!tok) return current;
+  const res = await refreshAccessToken(row.refresh_token);
+  if (!res.tokens) {
+    if (!res.refused) return current;
+    const again = await readConnRow(supabase, userId, workspaceId).catch(() => null);
+    if (again?.access_token && again.refresh_token !== row.refresh_token) {
+      return { token: again.access_token, openId: again.open_id, scopes: Array.isArray(again.scopes) ? again.scopes : scopes };
+    }
+    return { ...current, refused: true };
+  }
+  const tok = res.tokens;
   // Scope the token write to THIS account's row (open_id), so refreshing one
   // workspace's TikTok never overwrites another workspace's token.
-  let uq = supabase
+  const save = async (): Promise<boolean> => {
+    let uq = supabase
     .from("tiktok_connections")
     .update({
       access_token: tok.access_token,
@@ -71,8 +85,10 @@ export async function tiktokAccessToken(supabase: SupabaseClient, userId: string
       ...(tok.scopes.length ? { scopes: tok.scopes } : {}),
     })
     .eq("user_id", userId);
-  if (row.open_id) uq = uq.eq("open_id", row.open_id);
-  await uq.then(() => undefined, () => undefined);
+    if (row.open_id) uq = uq.eq("open_id", row.open_id);
+    return uq.then((r) => !r.error, () => false);
+  };
+  if (!(await save()) && !(await save())) console.error("TikTok token renewed but not saved: this connection may need reconnecting");
   return { token: tok.access_token, openId: row.open_id ?? tok.open_id, scopes: tok.scopes.length ? tok.scopes : scopes };
 }
 
@@ -105,10 +121,12 @@ export async function syncTikTok(
   /** The stored list before this sync (with each video's day base), for the observed daily change. */
   previous?: TtVideoWithBase[] | null,
   now = new Date(),
-): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null; observed: ObservedDay | null }> {
+): Promise<{ profile: TtProfile | null; videos: TtVideo[] | null; observed: ObservedDay | null; refused?: boolean }> {
   const auth = await tiktokAccessToken(supabase, userId, workspaceId);
   if (!auth) return { profile: null, videos: null, observed: null };
-  const [profile, videos] = await Promise.all([fetchMyProfile(auth.token), fetchMyVideos(auth.token, 20)]);
+  // A dead connection: the reads below could only fail.
+  if (auth.refused) return { profile: null, videos: null, observed: null, refused: true };
+  const [profile, videos] = await Promise.all([fetchMyProfile(auth.token), fetchMyVideos(auth.token, TT_VIDEOS_KEPT)]);
   const patch: Record<string, unknown> = { last_synced_at: new Date().toISOString() };
   if (profile) Object.assign(patch, profileColumns(profile));
   // Each video keeps today's first-sync counts as its base (lib/tiktokDaily.ts).
