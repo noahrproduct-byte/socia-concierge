@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 21, 2026</p>
+      <p className="legal-date">Last updated: December 28, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -376,6 +376,26 @@ export default function PrivacyPage() {
           description of the scene is sent, and for image to video the start
           image you uploaded. The finished file is copied into our storage;
           Higgsfield keeps its copy of the request&apos;s files for seven days.
+        </li>
+        <li>
+          <b>Vizard</b>: cuts the short clips when you give the AI Clipper a
+          YouTube link or a link to a video file. The link and your clip
+          settings (language, clip lengths, how many clips, captions and
+          headline on or off) are sent, and Vizard fetches the video from that
+          link. A video you upload from your device is clipped by SOCIA itself
+          and is not sent to Vizard. What Vizard keeps is covered by its own
+          terms.
+        </li>
+        <li>
+          <b>Microlink</b>: takes a picture of a public web page when a video
+          SOCIA makes shows that page, for example the home page of a company
+          the video names. Only the page&apos;s address is sent.
+        </li>
+        <li>
+          <b>Google&apos;s site icon service</b>: when a video SOCIA makes
+          shows the logo of a company or product it names, the logo is fetched
+          from Google by that company&apos;s web address. Only that address is
+          sent.
         </li>
         <li>
           <b>Stripe and Link</b>: payments, sales tax and receipts.
