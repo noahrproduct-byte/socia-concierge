@@ -1,8 +1,10 @@
 // Server-side assembly of a period Report for a workspace: fetch the stored
 // Instagram snapshot and daily rows (and YouTube totals when a channel is
 // connected), then hand them to the pure builder in lib/reports.ts. Shared by
-// the Reports page, the CSV export and the print/client view so they never
-// disagree.
+// the Reports page, the CSV export and the print/client view, so they are built
+// the same way. The page and the print view may reuse a good YouTube read for
+// up to 15 minutes (lib/liveCache.ts); the CSV export always reads live, so its
+// YouTube totals can be that much newer.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getIgSnapshot, readDailySnapshots } from "./instagramSync";
@@ -50,10 +52,10 @@ export async function loadReport(
   const youtubeP = (async (): Promise<Parameters<typeof buildReport>[0]["youtube"]> => {
     if (!wantYt) return null;
     const read = () => getYouTubeAnalytics(supabase, ownerId, period.days, { workspaceId: workspaceId ?? undefined });
-    const yt = liveScope
-      // A degraded read (the live call failed) is not reused.
-      ? (await cachedLive(ownerId, ["yt", ...liveScope, period.days], read, (v) => v.note == null).catch(() => null))?.value ?? null
-      : await read().catch(() => null);
+    // A good read is reused (lib/liveCache.ts keeps it up to 15 minutes). A missing or degraded one is never
+    // taken from the cache here: the report asks YouTube again on this visit, as it did before reads were reused.
+    const cached = liveScope ? await cachedLive(ownerId, ["yt", ...liveScope, period.days], read, (v) => v.note == null).catch(() => null) : null;
+    const yt = cached && cached.value.note == null ? cached.value : (await read().catch(() => null)) ?? cached?.value ?? null;
     return yt ? { title: yt.channel.title, views: yt.range?.views ?? null, minutes: yt.range?.minutes ?? null, subs: yt.range?.subs ?? null } : null;
   })();
 
