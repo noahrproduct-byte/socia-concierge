@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 21, 2026</p>
+      <p className="legal-date">Last updated: December 28, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -324,7 +324,7 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li><b>Supabase</b>: database, sign-in and file storage.</li>
-        <li><b>Resend</b>: sends the waitlist emails (the one that confirms you joined, with your place in the line and any discount code, and the one that says SOCIA has launched), so it receives your email address and that information.</li>
+        <li><b>Resend</b>: sends the waitlist emails (the one that confirms you joined, with your place in the line and any discount code, and the one that says SOCIA has launched), so it receives your email address and that information. Where Autopilot&apos;s emails are switched on, it also sends the account owner the Autopilot notices they chose to get, with each notice&apos;s title and text.</li>
         <li><b>Vercel</b>: hosting, server logs, and Vercel Web Analytics, which counts page views and visitors (the page, the referring site, country, device and browser type) without cookies and without identifying you.</li>
         <li>
           <b>Anthropic (Claude)</b>: SOCIA&apos;s analysis and writing. The
@@ -378,6 +378,36 @@ export default function PrivacyPage() {
           Higgsfield keeps its copy of the request&apos;s files for seven days.
         </li>
         <li>
+          <b>Vizard</b>: cuts the short clips when you give the AI Clipper a
+          YouTube link or a link to a video file. The link and your clip
+          settings (language, clip lengths, how many clips, captions and
+          headline on or off) are sent, and Vizard fetches the video from that
+          link. A video you upload from your device is clipped by SOCIA itself.
+          Only if SOCIA&apos;s own clipper is unavailable does an upload go to
+          Vizard, as a private link to the file that works for 24 hours. What
+          Vizard keeps is covered by its own terms.
+        </li>
+        <li>
+          <b>Microlink</b>: takes a picture of a public web page when a video
+          SOCIA makes shows that page, for example the home page of a company
+          the video names. Only the page&apos;s address is sent.
+        </li>
+        <li>
+          <b>Google&apos;s site icon service</b>: when a video SOCIA makes
+          shows the logo of a company or product it names, the logo is fetched
+          from Google by that company&apos;s web address. Only that address is
+          sent.
+        </li>
+        <li>
+          <b>Remotion</b>: the software that renders videos and still pictures
+          in your browser. Each time one is rendered, your browser tells
+          Remotion that a render happened: SOCIA&apos;s web address,
+          SOCIA&apos;s licence key, whether it was a video or a still,
+          whether it worked, and a random number for that render. The message
+          holds nothing about you or the video; as with any service your
+          browser contacts, Remotion sees your IP address and browser type.
+        </li>
+        <li>
           <b>Stripe and Link</b>: payments, sales tax and receipts.
         </li>
         <li>
@@ -387,7 +417,11 @@ export default function PrivacyPage() {
         <li>
           <b>The platforms you connect</b> (Meta for Instagram and Facebook,
           Google for YouTube and Google sign-in, TikTok, Twitch): we exchange data with
-          them only as described above.
+          them only as described above. When you paste a TikTok or YouTube
+          link into Content Studio, SOCIA asks that platform for the
+          video&apos;s public title, creator and cover, whether or not you
+          have connected it. A YouTube video you play inside SOCIA plays
+          from YouTube in your browser.
         </li>
         <li>
           <b>AI assistants you connect</b>: when you connect an assistant, it
