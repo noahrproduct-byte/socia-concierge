@@ -18,6 +18,9 @@ import type { IgMediaItem } from "./instagramSync";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
+/** A read fetched this recently was made by this very visit, not taken from an earlier one. */
+const JUST_READ_MS = 20_000;
+
 export async function loadReport(
   supabase: Supa,
   ownerId: string,
@@ -52,10 +55,13 @@ export async function loadReport(
   const youtubeP = (async (): Promise<Parameters<typeof buildReport>[0]["youtube"]> => {
     if (!wantYt) return null;
     const read = () => getYouTubeAnalytics(supabase, ownerId, period.days, { workspaceId: workspaceId ?? undefined });
-    // A good read is reused (lib/liveCache.ts keeps it up to 15 minutes). A missing or degraded one is never
-    // taken from the cache here: the report asks YouTube again on this visit, as it did before reads were reused.
+    // A good read is reused (lib/liveCache.ts keeps it up to 15 minutes). An older missing or degraded one is not:
+    // the report asks YouTube again on this visit, as it did before reads were reused. A degraded answer that was
+    // read just now, on this visit, is used as it is (asking twice in a row would only double the wait), and is the
+    // fallback when the second ask returns nothing.
     const cached = liveScope ? await cachedLive(ownerId, ["yt", ...liveScope, period.days], read, (v) => v.note == null).catch(() => null) : null;
-    const yt = cached && cached.value.note == null ? cached.value : (await read().catch(() => null)) ?? cached?.value ?? null;
+    const justRead = cached != null && Date.now() - Date.parse(cached.fetchedAt) < JUST_READ_MS;
+    const yt = cached && (cached.value.note == null || justRead) ? cached.value : (await read().catch(() => null)) ?? cached?.value ?? null;
     return yt ? { title: yt.channel.title, views: yt.range?.views ?? null, minutes: yt.range?.minutes ?? null, subs: yt.range?.subs ?? null } : null;
   })();
 
