@@ -15,7 +15,7 @@ import { allRows } from "./supabase/allRows";
 import { getEntitlements, canUseFeature } from "./entitlements";
 import { getProfile } from "./profile";
 import { brandVoiceFrom } from "./commentBrand";
-import { AUTO_REPLY_MAX, autoSafe, sendCommentDraft, syncCommentDrafts, type CommentDraft } from "./commentDrafts";
+import { AUTO_REPLY_MAX, answeredElsewhere, autoSafe, sendCommentDraft, setAsideAnswered, syncCommentDrafts, type CommentDraft } from "./commentDrafts";
 import { SUGGEST_SKIP } from "./commentDraftFlags";
 import { workspacesByIds, isMissingColumnError } from "./workspaces";
 import { rateHit } from "./oauth/runtime";
@@ -96,13 +96,16 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
     throw error;
   }
   for (const d of pickAutoSends((data ?? []) as CommentDraft[], enabledAt, now)) {
+    // Already answered from another account: set aside before it uses one of the hour's sends (checked again at the send).
+    if (await answeredElsewhere(svc, d)) { await setAsideAnswered(svc, ownerId, d.id); continue; }
     const slot = await rateHit(`comment-auto:${ownerId}:${workspaceId ?? NONE}`, 3600, HOURLY_CAP);
     if (slot !== "ok") { out.capped = slot === "limited"; break; }
-    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId);
+    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc);
     if (r.ok) {
       await svc.from("comment_drafts").update({ sent_automatically: true }).eq("user_id", ownerId).eq("id", d.id);
       out.sent++;
-    } else {
+    } else if (!r.answered) {
+      // A comment SOCIA already answered from another account is set aside, not a failure.
       out.failed++;
     }
   }

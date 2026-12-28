@@ -14,7 +14,7 @@ import type { CommentDraft } from "@/lib/commentDrafts";
 import "./comments.css";
 
 import type { SyncProblem } from "@/lib/commentDrafts";
-import { SUGGEST_SKIP } from "@/lib/commentDraftFlags";
+import { ANSWERED_ELSEWHERE, SUGGEST_SKIP } from "@/lib/commentDraftFlags";
 
 type SyncInfo = { scanned: number; newComments: number; drafted: number; capped: boolean; facebook: boolean; instagram: boolean; problems: SyncProblem[] };
 
@@ -67,7 +67,8 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
       const res = await fetch("/api/comments/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: d.id, action, text }) });
       const j = await res.json();
       if (action === "send") {
-        if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
+        if (j?.answered) patch(d.id, { status: "skipped", error: j.error ?? ANSWERED_ELSEWHERE });
+        else if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
         else patch(d.id, { status: "sent", draft: text, sent_reply_id: j.draft?.sent_reply_id ?? null, error: null });
       } else if (action === "skip") {
         if (j.ok) patch(d.id, { status: "skipped" });
@@ -186,7 +187,7 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
                     <span className={`cm-plat ${d.platform}`}>{platformMark(d.platform, "currentColor", 12)} {d.platform === "facebook" ? "Facebook" : "Instagram"}</span>
                     <b>{d.author ?? "Someone"}</b>
                     <span>{when(d.comment_created_at)}</span>
-                    <span className={`cm-status ${d.status}`}>{d.status === "sent" ? (d.sent_automatically ? "Replied automatically" : "Replied") : "Skipped"}</span>
+                    <span className={`cm-status ${d.status}`}>{d.status === "sent" ? (d.sent_automatically ? "Replied automatically" : "Replied") : d.error === ANSWERED_ELSEWHERE ? "Already answered from SOCIA" : "Skipped"}</span>
                   </div>
                   <p className="cm-text">{d.comment_text}</p>
                   {d.status === "sent" && d.draft && <p className="cm-ok"><Check size={13} /> {d.draft}</p>}

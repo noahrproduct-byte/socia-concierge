@@ -1,3 +1,4 @@
+import { createServiceClient } from "@/lib/supabase/service";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, brandWorkspace, can, forbiddenCopy } from "@/lib/context";
@@ -39,7 +40,8 @@ export async function POST(req: Request) {
     const text = (body.text ?? "").trim();
     if (!text) return NextResponse.json({ error: "The reply is empty." }, { status: 400 });
     if (text.length > 2000) return NextResponse.json({ error: "The reply is too long." }, { status: 400 });
-    const r = await sendCommentDraft(ctx.client, ctx.ownerId, body.id, text, wsId);
+    // The service client only looks for a reply SOCIA already sent to this comment from another account or workspace.
+    const r = await sendCommentDraft(ctx.client, ctx.ownerId, body.id, text, wsId, createServiceClient());
     return NextResponse.json(r, { status: r.ok ? 200 : 422 });
   }
   if (body.action === "skip") {
