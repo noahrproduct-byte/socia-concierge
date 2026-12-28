@@ -67,7 +67,8 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
       const res = await fetch("/api/comments/act", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: d.id, action, text }) });
       const j = await res.json();
       if (action === "send") {
-        if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
+        if (j?.answered) { patch(d.id, { status: "skipped" }); setErrors((m) => ({ ...m, [d.id]: j.error })); }
+        else if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
         else patch(d.id, { status: "sent", draft: text, sent_reply_id: j.draft?.sent_reply_id ?? null, error: null });
       } else if (action === "skip") {
         if (j.ok) patch(d.id, { status: "skipped" });

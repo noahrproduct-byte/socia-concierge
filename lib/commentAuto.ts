@@ -98,11 +98,12 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
   for (const d of pickAutoSends((data ?? []) as CommentDraft[], enabledAt, now)) {
     const slot = await rateHit(`comment-auto:${ownerId}:${workspaceId ?? NONE}`, 3600, HOURLY_CAP);
     if (slot !== "ok") { out.capped = slot === "limited"; break; }
-    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId);
+    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc);
     if (r.ok) {
       await svc.from("comment_drafts").update({ sent_automatically: true }).eq("user_id", ownerId).eq("id", d.id);
       out.sent++;
-    } else {
+    } else if (!r.answered) {
+      // A comment SOCIA already answered from another account is set aside, not a failure.
       out.failed++;
     }
   }

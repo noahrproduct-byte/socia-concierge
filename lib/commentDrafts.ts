@@ -293,11 +293,35 @@ async function loadDraft(supabase: Supa, ownerId: string, id: string, workspaceI
   return (data as CommentDraft | null) ?? null;
 }
 
-/** Approve + send. `text` is the final reply (the draft, possibly edited). */
-export async function sendCommentDraft(supabase: Supa, ownerId: string, id: string, text: string, workspaceId?: string | null): Promise<{ ok: boolean; error?: string; draft?: CommentDraft }> {
+export const ANSWERED_ELSEWHERE = "This comment already has a reply sent from SOCIA, so a second one was not sent.";
+
+/**
+ * True when a reply to this comment has already gone out through SOCIA from any account or workspace. One Instagram
+ * account can be connected under two SOCIA accounts, each with its own inbox and its own automatic-replies switch;
+ * on 2026-11-08 five comments were answered twice that way. `svc` must be the service client: another account's
+ * rows are invisible to a signed-in one. A failed read answers false, so a database fault never blocks a reply.
+ */
+export async function answeredElsewhere(svc: Supa, d: Pick<CommentDraft, "id" | "platform" | "comment_id">): Promise<boolean> {
+  try {
+    const { data, error } = await svc.from("comment_drafts").select("id").eq("platform", d.platform).eq("comment_id", d.comment_id).eq("status", "sent").neq("id", d.id).limit(1);
+    return !error && (data?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Approve + send. `text` is the final reply (the draft, possibly edited). With `svc` (the service client) a comment
+ * SOCIA has already answered from another account or workspace is set aside as skipped, never answered twice.
+ */
+export async function sendCommentDraft(supabase: Supa, ownerId: string, id: string, text: string, workspaceId?: string | null, svc?: Supa | null): Promise<{ ok: boolean; error?: string; draft?: CommentDraft; answered?: boolean }> {
   const d = await loadDraft(supabase, ownerId, id, workspaceId);
   if (!d) return { ok: false, error: "That comment is no longer in your inbox." };
   if (d.status === "sent") return { ok: false, error: "This reply was already sent." };
+  if (svc && (await answeredElsewhere(svc, d))) {
+    await supabase.from("comment_drafts").update({ status: "skipped", updated_at: new Date().toISOString() }).eq("user_id", ownerId).eq("id", id);
+    return { ok: false, answered: true, error: ANSWERED_ELSEWHERE, draft: { ...d, status: "skipped" } };
+  }
   const now = new Date().toISOString();
   await supabase.from("comment_drafts").update({ status: "approved", draft: text, updated_at: now }).eq("user_id", ownerId).eq("id", id);
   const r = await replyToComment(supabase, ownerId, d.platform, d.comment_id, text, (d as { workspace_id?: string | null }).workspace_id ?? null);
