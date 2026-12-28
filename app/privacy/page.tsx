@@ -403,8 +403,9 @@ export default function PrivacyPage() {
           in your browser. Each time one is rendered, your browser tells
           Remotion that a render happened: SOCIA&apos;s web address,
           SOCIA&apos;s licence key, whether it was a video or a still,
-          whether it worked, and a random number for that render. Nothing
-          about you or the video is sent.
+          whether it worked, and a random number for that render. The message
+          holds nothing about you or the video; as with any service your
+          browser contacts, Remotion sees your IP address and browser type.
         </li>
         <li>
           <b>Stripe and Link</b>: payments, sales tax and receipts.
