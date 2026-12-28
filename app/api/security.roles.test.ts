@@ -61,7 +61,8 @@ describe("comment replies", () => {
     role = "admin";
     const { POST } = await import("./comments/act/route");
     expect((await POST(json({ id: "d1", action: "send", text: "hi" }))).status).toBe(200);
-    expect(sendCommentDraft).toHaveBeenCalledWith(expect.anything(), "owner-1", "d1", "hi", "ws-1");
+    // The sixth argument is the service client for the answered-once check (null here: the test has no service key).
+    expect(sendCommentDraft).toHaveBeenCalledWith(expect.anything(), "owner-1", "d1", "hi", "ws-1", null);
   });
 });
 
