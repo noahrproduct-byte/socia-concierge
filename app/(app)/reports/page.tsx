@@ -131,13 +131,18 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   }
   period = { ...period, days: clampDays(ent, period.days) };
 
-  const report = await loadReport(ctx.client, ctx.ownerId, wsName, period, platform, ctx.workspace?.id ?? undefined);
+  // The report and what SOCIA learned are read together; the YouTube read is reused for a few minutes per person
+  // and range, and shared with the Dashboard's (lib/liveCache.ts).
+  const reportP = loadReport(ctx.client, ctx.ownerId, wsName, period, platform, ctx.workspace?.id ?? undefined, [ctx.workspace?.id ?? null, ctx.isOwner ? "owner" : `guest:${ctx.viewerId}`]);
   // What SOCIA learned (lib/experiments.ts, lib/planOutcomes.ts): brand-wide, not limited to the period.
-  const strategy = await readStrategy(ctx).catch(() => null);
-  const [experiments, lastPlan] = await Promise.all([
-    experimentResults(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, now).catch(() => []),
-    recentPlanOutcomes(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, 1, now).catch(() => []),
-  ]);
+  const learnedP = (async () => {
+    const strategy = await readStrategy(ctx).catch(() => null);
+    return Promise.all([
+      experimentResults(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, strategy, now).catch(() => []),
+      recentPlanOutcomes(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, 1, now).catch(() => []),
+    ]);
+  })();
+  const [report, [experiments, lastPlan]] = await Promise.all([reportP, learnedP]);
   const learned: Learned = { experiments, planLine: lastPlan[0]?.summary.line ?? null };
 
   // ---- Client-ready print view (Pro): a clean, branded document, no shell ----
