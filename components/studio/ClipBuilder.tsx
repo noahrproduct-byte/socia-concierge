@@ -180,7 +180,7 @@ type ExportPhase = "idle" | "checking" | "music" | "rendering" | "inspecting" | 
 /** The longest Export waits for the cut's music to load again before refusing (cannot_verify). */
 const MUSIC_RELOAD_MS = 10_000;
 /** `report`: what SOCIA saw when it watched the finished video (lib/studioClips/renderCheck.ts). */
-type ExportState = { phase: ExportPhase; progress: number; message: string | null; postId: string | null; report?: RenderReport | null; /** the finished file, for Download video (an object URL, freed when the editor closes) */ url?: string | null };
+type ExportState = { phase: ExportPhase; progress: number; message: string | null; postId: string | null; /** what is being done between the browser check and the render, so the wait is never unnamed */ step?: string | null; report?: RenderReport | null; /** the finished file, for Download video (an object URL, freed when the editor closes) */ url?: string | null };
 
 /** How many times a layer song's link is read before the audio panel says it couldn't be loaded. */
 const TRACK_TRIES = 3;
@@ -899,6 +899,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (artNeedingConfirmation(edl.scenes).length) { setMarksAsk(true); requestAnimationFrame(() => marksRef.current?.focus()); return; }
     const ctrl = new AbortController(); abort.current = ctrl;
     held.current = null;
+    // Each wait before the render says what it is (saving, links, the export's place, the sound).
+    const step = (name: string) => setExp((e) => (e.phase === "checking" ? { ...e, step: name } : e));
     setExp({ phase: "checking", progress: 0, message: resume ? "An export was interrupted by a reload, so SOCIA is making the video again." : null, postId: null });
     let path: string | null = resume?.path ?? null;
     try {
@@ -931,6 +933,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
         if (edl.soundtrack) snappedFor.current = `${edl.soundtrack.trackId}@${musicStart}`;
         setExp({ phase: "checking", progress: 0, message: null, postId: null });
         renderMusicUrl = freshUrl;
+        step("Reading the music's beat");
         const measured = freshUrl ? await beatOfTrack(freshUrl).catch(() => null) : null;
         renderBeat = measured && edl.soundtrack ? beatFromStart({ ...measured, trackId: edl.soundtrack.trackId }, musicStart) : null;
         if (ctrl.signal.aborted) { cancelled(); return; }
@@ -939,6 +942,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       let layerUrls = trackUrls;
       const unlinked = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
       if (unlinked.length && !fixture) {
+        step("Loading the songs on the audio layers");
         layerUrls = { ...(await trackLinks(unlinked.map((t) => t.trackId))), ...layerUrls };
         const still = mixTrackIds(edl.audioMix).filter((t) => !layerUrls[t.trackId]);
         if (still.length) { setExp({ phase: "error", progress: 0, message: `${still.length === 1 ? "A song" : `${still.length} songs`} on the audio layers couldn't be loaded, so the video wasn't made without ${still.length === 1 ? "it" : "them"}. Make the video again in a moment, or remove ${still.length === 1 ? "it" : "them"} in the Audio section.`, postId: null }); return; }
@@ -949,13 +953,16 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       // Flags this browser can't draw are left out of the video (the notice above says so), never shown as two letters.
       let toRender: Edl = flagsOff ? { ...edl, scenes: withoutFlags(edl.scenes ?? []) } : edl;
       if (dirty && !fixture) {
+        step("Saving your edit");
         const saved = await save();
         if (!saved) { setExp({ phase: "error", progress: 0, message: "The edit couldn't be saved, so the video wasn't made. Save it first, then try again.", postId: null }); return; }
         toRender = flagsOff ? { ...saved, scenes: withoutFlags(saved.scenes ?? []) } : saved;
       }
       // Links signed over 50 minutes ago are signed again first (they last an hour).
+      if (!fixture && Date.now() - signedAt.current > SOURCE_REFRESH_MS) step("Refreshing the clips' links");
       if (!fixture && Date.now() - signedAt.current > SOURCE_REFRESH_MS && !(await refreshSources())) { setExp({ phase: "error", progress: 0, message: "Couldn't refresh the clips' links. Check your connection and try again.", postId: null }); return; }
       if (!fixture && !path) {
+        step("Starting the export");
         const res = await fetch(`/api/studio/builds/${buildId}/export`, { method: "POST" }).catch(() => null);
         const j = res ? await res.json().catch(() => null) : null;
         if (!res?.ok) { if (isPlanError(j)) setPlanError(j); setExp({ phase: "error", progress: 0, message: isPlanError(j) ? null : (j?.error ?? "Couldn't start the export: SOCIA couldn't be reached."), postId: null }); return; }
@@ -965,6 +972,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!fixture && path) writeLocalExport(buildId, { path, quality });
       const renderTl = timeline(toRender);
       // The export waits for the cleaned sound, so the video sounds like the preview.
+      if (cleanOn) step("Cleaning the sound");
       const cleaned = cleanOn ? { ...cleanAudio, ...(await cleanFor()) } : {};
       const props = exportProps({ edl: toRender, sources, musicUrl: renderMusicUrl, voiceUrls, cleanAudio: cleaned, watermarkUrl, beat: renderBeat });
       const withTracks = { ...props, trackUrls: layerUrls };
@@ -1450,7 +1458,8 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
             ) : (
               <>
                 <ul className="st-progress">
-                  <li className={exp.phase === "checking" ? "on" : "done"}><i />Checking this browser can render</li>
+                  <li className={exp.phase === "checking" && !exp.step ? "on" : "done"}><i />Checking this browser can render</li>
+                  {exp.phase === "checking" && exp.step && <li className="on"><i />{exp.step}{cleaning && exp.step === "Cleaning the sound" ? `, clip ${Math.min(cleaning.total, cleaning.done + 1)} of ${cleaning.total}` : ""}</li>}
                   {exp.phase === "music" && <li className="on"><i />Loading this video&apos;s music</li>}
                   <li className={exp.phase === "rendering" ? "on" : exp.phase === "checking" || exp.phase === "music" ? "" : "done"}><i />Rendering {exp.phase === "rendering" ? `${Math.round(exp.progress * 100)}%` : ""}</li>
                   <li className={exp.phase === "inspecting" ? "on" : exp.phase === "uploading" || exp.phase === "saving" ? "done" : ""}><i />Watching the finished video</li>
