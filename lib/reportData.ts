@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getIgSnapshot, readDailySnapshots } from "./instagramSync";
 import { getYouTubeAnalytics } from "./youtubeData";
+import { cachedLive } from "./liveCache";
 import { engagementOf, median } from "./metrics";
 import { buildReport, type Report, type ReportPeriod, type ReportPlatform } from "./reports";
 import type { DailySnapshot } from "./dashboardMetrics";
@@ -23,29 +24,40 @@ export async function loadReport(
   platform: ReportPlatform | "all" = "all",
   /** The workspace being reported on (undefined: the person's active one). */
   workspaceId?: string | null,
+  /**
+   * Who is looking, as the Dashboard keys its live reads (lib/dashboardLoad.ts): given, the YouTube read is reused
+   * for a few minutes (lib/liveCache.ts) and shared with the Dashboard's; a guest's is kept apart from the owner's.
+   */
+  liveScope?: Array<string | null>,
 ): Promise<Report> {
   const wantIg = platform === "all" || platform === "instagram";
   const wantYt = platform === "all" || platform === "youtube";
 
-  let instagram: Parameters<typeof buildReport>[0]["instagram"] = null;
-  if (wantIg) {
+  // Instagram's stored snapshot and YouTube's live numbers are read together: neither waits for the other.
+  const instagramP = (async (): Promise<Parameters<typeof buildReport>[0]["instagram"]> => {
+    if (!wantIg) return null;
     const snap = await getIgSnapshot(supabase, ownerId, workspaceId ?? undefined).catch(() => null);
-    if (snap) {
-      let daily: DailySnapshot[] = [];
-      try {
-        daily = await readDailySnapshots<DailySnapshot>(supabase, ownerId, snap.ig_user_id ?? null, "day, followers, reach, views, followers_gained, source");
-      } catch { /* report still builds from posts */ }
-      const media = (Array.isArray(snap.media) ? snap.media : []) as IgMediaItem[];
-      const baseline = median(media.map(engagementOf).filter((v) => v > 0)) ?? null;
-      instagram = { handle: snap.username ?? null, media, daily, followers: snap.followers_count ?? null, baseline };
-    }
-  }
+    if (!snap) return null;
+    let daily: DailySnapshot[] = [];
+    try {
+      daily = await readDailySnapshots<DailySnapshot>(supabase, ownerId, snap.ig_user_id ?? null, "day, followers, reach, views, followers_gained, source");
+    } catch { /* report still builds from posts */ }
+    const media = (Array.isArray(snap.media) ? snap.media : []) as IgMediaItem[];
+    const baseline = median(media.map(engagementOf).filter((v) => v > 0)) ?? null;
+    return { handle: snap.username ?? null, media, daily, followers: snap.followers_count ?? null, baseline };
+  })();
 
-  let youtube: Parameters<typeof buildReport>[0]["youtube"] = null;
-  if (wantYt) {
-    const yt = await getYouTubeAnalytics(supabase, ownerId, period.days, { workspaceId: workspaceId ?? undefined }).catch(() => null);
-    if (yt) youtube = { title: yt.channel.title, views: yt.range?.views ?? null, minutes: yt.range?.minutes ?? null, subs: yt.range?.subs ?? null };
-  }
+  const youtubeP = (async (): Promise<Parameters<typeof buildReport>[0]["youtube"]> => {
+    if (!wantYt) return null;
+    const read = () => getYouTubeAnalytics(supabase, ownerId, period.days, { workspaceId: workspaceId ?? undefined });
+    const yt = liveScope
+      // A degraded read (the live call failed) is not reused.
+      ? (await cachedLive(ownerId, ["yt", ...liveScope, period.days], read, (v) => v.note == null).catch(() => null))?.value ?? null
+      : await read().catch(() => null);
+    return yt ? { title: yt.channel.title, views: yt.range?.views ?? null, minutes: yt.range?.minutes ?? null, subs: yt.range?.subs ?? null } : null;
+  })();
+
+  const [instagram, youtube] = await Promise.all([instagramP, youtubeP]);
 
   return buildReport({ workspaceName, now: period.now, days: period.days, instagram, youtube, platform });
 }
