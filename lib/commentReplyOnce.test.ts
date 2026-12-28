@@ -68,7 +68,7 @@ describe("sendCommentDraft: a comment is answered once", () => {
     const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows));
     expect(r).toMatchObject({ ok: false, answered: true, error: ANSWERED_ELSEWHERE });
     expect(replyToComment).not.toHaveBeenCalled();
-    expect(rows[0].status).toBe("skipped");
+    expect(rows[0]).toMatchObject({ status: "skipped", error: ANSWERED_ELSEWHERE });
     expect(rows[1].status).toBe("sent");
   });
   it("sends as before when nobody has replied", async () => {
@@ -81,7 +81,7 @@ describe("sendCommentDraft: a comment is answered once", () => {
   });
   it("sends as before when no service client is given (the check is skipped, not failed)", async () => {
     const rows = [row({}), row({ id: "d2", user_id: "owner-b", status: "sent" })];
-    const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a");
+    const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", null);
     expect(r.ok).toBe(true);
     expect(replyToComment).toHaveBeenCalledTimes(1);
   });
