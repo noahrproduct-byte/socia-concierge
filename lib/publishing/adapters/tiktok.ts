@@ -5,8 +5,9 @@
 //            The video lands in the creator's TikTok inbox as a draft; they add
 //            the caption/settings and post from the TikTok app.
 //   direct : POST /v2/post/publish/video/init/         (scope video.publish)
-//            Posts straight to the profile with post_info. Unaudited apps may
-//            only post SELF_ONLY (private) until TikTok's audit completes.
+//            Posts straight to the profile with post_info. Until TikTok's audit
+//            completes, an app may only post SELF_ONLY (private), and only from a
+//            TikTok account that is itself set to private.
 //   status : POST /v2/post/publish/status/fetch/       { publish_id }
 //   creator: POST /v2/post/publish/creator_info/query/ (privacy options, max duration)
 //
@@ -169,7 +170,9 @@ function describeError(status: number, code: string | undefined, message: string
     spam_risk_too_many_posts: "TikTok's daily posting limit for this account was reached.",
     spam_risk_user_banned_from_posting: "TikTok is not allowing this account to post right now.",
     reached_active_user_cap: "SOCIA has reached TikTok's cap of creators for an unaudited app. Try again later.",
-    unaudited_client_can_only_post_to_private_accounts: "Until TikTok completes its audit of SOCIA, direct posts must be private (Only me). Change the visibility or use inbox upload.",
+    // TikTok's wording: the app "can post only to private accounts". It is about the TikTok account's own privacy
+    // setting, not the post's visibility (developers.tiktok.com/doc/content-sharing-guidelines, read 2026-12-27).
+    unaudited_client_can_only_post_to_private_accounts: "Until TikTok finishes its audit of SOCIA, it only takes direct posts from a TikTok account that is set to private. Set the account to private in the TikTok app, choose Only me here, and try again.",
     privacy_level_option_mismatch: "That visibility is not available for this TikTok account.",
     url_ownership_unverified: "TikTok could not verify the video's source.",
   };
