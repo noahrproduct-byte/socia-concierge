@@ -12,11 +12,19 @@ const others = ["a", "b", "c", "d", "e"].map((id) => post(id));
 
 describe("standout", () => {
   it("names only posts well off the usual", () => {
-    expect(standout(post("x", { multiplier: 2.4 }))?.word).toBe("Breakout");
-    expect(standout(post("x", { multiplier: 1.4 }))?.word).toBe("Above usual");
-    expect(standout(post("x", { multiplier: 0.4 }))?.tone).toBe("bad");
-    expect(standout(post("x", { multiplier: 1 }))).toBeNull();
-    expect(standout(post("x", { multiplier: null }))).toBeNull();
+    expect(standout(post("x", { multiplier: 2.4 }), READ)?.word).toBe("Breakout");
+    expect(standout(post("x", { multiplier: 1.4 }), READ)?.word).toBe("Above usual");
+    expect(standout(post("x", { multiplier: 0.4 }), READ)).toEqual({ word: "Below usual", tone: "bad" });
+    expect(standout(post("x", { multiplier: 1 }), READ)).toBeNull();
+    expect(standout(post("x", { multiplier: null }), READ)).toBeNull();
+  });
+  it("never calls a post under a week old behind, but still says when it is ahead", () => {
+    const young = { published: "2026-11-28T12:00:00Z" };
+    expect(standout(post("y", { multiplier: 0.2, ...young }), READ)).toBeNull();
+    expect(standout(post("y", { multiplier: 2.4, ...young }), READ)?.word).toBe("Breakout");
+    // Exactly a week old when read counts as settled; without a read time the age is unknown.
+    expect(standout(post("w", { multiplier: 0.2, published: "2026-11-24T00:00:00Z" }), READ)?.word).toBe("Below usual");
+    expect(standout(post("x", { multiplier: 0.2 }), null)).toBeNull();
   });
 });
 

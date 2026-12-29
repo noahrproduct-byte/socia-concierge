@@ -59,7 +59,7 @@ function why(p: PostCard, baseline: number | null, usualViews: number | null) {
 export default function ContentDrawer({ post, posts, pool, baseline, readAt, onClose }: { post: PostCard | null; posts?: PostCard[]; pool?: PostCard[]; baseline: number | null; readAt: string | null; onClose: () => void }) {
   const p = post;
   const verdicts = p && posts ? postVerdicts(p, posts, readAt) : null;
-  const tag = p ? standout(p) : null;
+  const tag = p ? standout(p, readAt) : null;
   const among = posts ?? pool;
   const w = p ? why(p, baseline, among ? usualViewsFor(p, among, readAt) : null) : null;
   const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts, readAt) : null;

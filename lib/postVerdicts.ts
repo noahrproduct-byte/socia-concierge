@@ -3,7 +3,7 @@
 // second-by-second watch data, so nothing here claims where in the video
 // people left: each line names the total it comes from.
 import type { PostCard } from "@/lib/overview";
-import { MIN_OTHERS, usualViewsFor, viewsVerdict } from "@/lib/reelPace";
+import { MIN_OTHERS, SETTLED_DAYS, usualViewsFor, viewsVerdict } from "@/lib/reelPace";
 
 export type VerdictTone = "good" | "ok" | "bad" | "none";
 export type Verdict = { id: "reach" | "reaction" | "spread" | "ask"; label: string; tone: VerdictTone; share: number; line: string };
@@ -31,12 +31,19 @@ const times = (ratio: number) => `${ratio >= 10 ? Math.round(ratio) : ratio.toFi
 const ASK = /\?|\b(comment|reply|follow|share|save|tag|dm|message|link in bio|click|sign up|book|order|visit|subscribe|tell me|let me know)\b/i;
 export const captionAsks = (caption: string): boolean => ASK.test(caption);
 
-/** The one word a post earns on its card, or null when it did about as usual. */
-export function standout(p: PostCard): Standout | null {
+/**
+ * The one word a post earns on its card, or null when it did about as usual. `readIso` is when Instagram's numbers
+ * were read. Like the views reading (lib/reelPace.ts), a post under a week old then can read as ahead, never as
+ * behind: its likes and comments are still arriving (Noah, 2026-12-29). Without a read time its age is unknown, so
+ * it is not called behind either.
+ */
+export function standout(p: PostCard, readIso: string | null): Standout | null {
   if (p.multiplier == null) return null;
   if (p.multiplier >= 2) return { word: "Breakout", tone: "good" };
   if (p.multiplier >= 1.3) return { word: "Above usual", tone: "good" };
-  if (p.multiplier < 0.6) return { word: "Below usual", tone: "bad" };
+  const age = readIso ? Date.parse(readIso) - Date.parse(p.published) : NaN;
+  const settled = Number.isFinite(age) && age >= SETTLED_DAYS * 86_400_000;
+  if (p.multiplier < 0.6 && settled) return { word: "Below usual", tone: "bad" };
   return null;
 }
 
