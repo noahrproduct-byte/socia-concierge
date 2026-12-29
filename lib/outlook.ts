@@ -23,10 +23,12 @@
 // because past Reels were not rated. Pure and browser-safe.
 
 import { detectTrendTags, tagGroup } from "./discovery";
+import { SETTLED_DAYS } from "./reelPace";
 import { hookLine, hookStructures } from "./trendSignals";
 
-/** Days a Reel must be out before its views count: the same three days SOCIA treats a post as settled everywhere else (lib/postResults.ts). */
-export const SETTLE_DAYS = 3;
+/** Days a Reel must be out before its views count toward the usual: the one rule for "your usual views"
+ *  (lib/reelPace.ts SETTLED_DAYS; docs/team/decisions.md 2026-12-29). The account's own Reels only, as there. */
+export const SETTLE_DAYS = SETTLED_DAYS;
 /** The baseline is the most recent settled Reels, up to this many. */
 export const BASELINE_MAX = 30;
 /** Fewer settled Reels than this and no baseline is stated. */

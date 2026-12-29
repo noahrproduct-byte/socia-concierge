@@ -66,6 +66,9 @@ export async function loadOutlook(ctx: Ctx, now: Date = new Date()): Promise<Out
     loadNiche(ctx, now).catch(() => null),
   ]);
   if (!snap) return { connected: false, handle: null, insightsOk: null, model: buildModel([], 0), followers: null, niche };
-  const { reels, pending } = reelsFrom(snap.media, now);
+  // A Reel's age is measured when Instagram's views were read, never from today, so a stale sync can't count a
+  // Reel as settled on numbers taken in its first days (lib/reelPace.ts).
+  const readMs = snap.media_read_at ? Date.parse(snap.media_read_at) : NaN;
+  const { reels, pending } = reelsFrom(snap.media, Number.isFinite(readMs) ? new Date(readMs) : now);
   return { connected: true, handle: snap.username, insightsOk: snap.insights_ok, model: buildModel(reels, pending), followers: snap.followers_count ?? null, niche };
 }

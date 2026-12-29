@@ -27,6 +27,7 @@ import type { Candidate } from "@/lib/repurpose";
 import type { RepostPick } from "@/lib/smartRepost";
 import type { PlatformSummary } from "@/lib/metrics/allPlatforms";
 import { fmtNum, type Kpi, type Series, type Insight, type PostCard, type Focus, type Upcoming, type GoalTracker } from "@/lib/overview";
+import type { UsualTile } from "@/lib/reelPace";
 import type { CalPost } from "@/lib/audience";
 import type { CalendarItem, Competitors, PlanDayItem, WeekCover } from "@/lib/overviewVisual";
 import type { IntelData } from "./IntelSections";
@@ -68,7 +69,8 @@ export type DashboardData = {
   /** When Instagram last answered the posts read, so the posts' views are as of then; null when unknown. */
   mediaReadAt?: string | null;
   baseline: number | null;
-  medianViews: number | null;
+  /** The account's usual views, by the one rule (lib/reelPace.ts usualViewsTile); null when there is too little to say. */
+  usualViews: UsualTile | null;
   focus: Focus | null;
   upcoming: Upcoming[];
   goals: string[];
@@ -389,7 +391,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
   const best = d.top[0]?.views ?? null;
   const numbers = [
     followers && { label: followers.label, value: fmtNum(followers.value) },
-    d.medianViews != null && { label: "Usual views per post", value: fmtNum(Math.round(d.medianViews)) },
+    d.usualViews != null && { label: `Usual views per ${d.usualViews.kind}`, value: fmtNum(Math.round(d.usualViews.value)) },
     best != null && { label: "Best post views", value: fmtNum(best) },
     streak != null && streak > 0 && { label: streak === 1 ? "Week posting in a row" : "Weeks posting in a row", value: String(streak) },
   ].filter(Boolean) as { label: string; value: string }[];
@@ -678,7 +680,7 @@ export default function Dashboard({ d, look = "auto" }: { d: DashboardData; look
         <Link href="/dashboard/goals" className="s-hm-card"><Target aria-hidden /><b>Goals and platforms</b><span>Your goals, accounts, streak and ideas.</span></Link>
       </nav>
 
-      <ContentDrawer post={open} posts={d.posts} baseline={d.baseline} medianViews={d.medianViews} onClose={() => setOpen(null)} />
+      <ContentDrawer post={open} posts={d.posts} baseline={d.baseline} readAt={d.mediaReadAt ?? null} onClose={() => setOpen(null)} />
     </div>
   );
 }

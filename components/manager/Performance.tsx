@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { ArrowUpRight, Check, Undo2 } from "lucide-react";
 import type { CountsView, PerformanceView, PostView } from "@/lib/manager/overview";
+import { MIN_OTHERS } from "@/lib/reelPace";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "Undated");
@@ -32,9 +33,10 @@ export function CountsRow({ c }: { c: CountsView }) {
 export type SaveLike = (post: PostView) => Promise<{ error: string | null; entryId?: string }>;
 
 export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullable<PerformanceView>; canEdit: boolean; onMore?: SaveLike; onUndo?: (id: string) => Promise<string | null> }) {
-  const max = Math.max(...p.posts.map((x) => x.value ?? 0), p.median, 1);
+  const max = Math.max(...p.posts.map((x) => x.value ?? 0), p.median ?? 0, 1);
   const pct = (v: number) => `${Math.max(2, (v / max) * 100)}%`;
-  const best = p.best, times = p.median > 0 && best.value != null ? best.value / p.median : null;
+  const best = p.best, times = p.bestTimes;
+  const kind = p.kind === "video" ? "videos" : "posts";
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,10 +57,10 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
   return (
     <figure className="mg-perf">
       <figcaption>
-        <b>Your last {p.posts.length} {p.platform} posts</b>, {p.metricName} each. The line is your usual, {fmt(p.median)}.
+        <b>Your last {p.posts.length} {p.platform} {kind}</b>, {p.metricName} each. {p.median != null ? `The line is your usual, ${fmt(p.median)}.` : `Your usual shows once ${MIN_OTHERS} of them are a week old.`}
       </figcaption>
       <div className="mg-bars" role="list" aria-label={`${p.metricName} per post, oldest first`}>
-        <span className="mg-median" style={{ bottom: pct(p.median) }} aria-hidden><span>Usual {fmt(p.median)}</span></span>
+        {p.median != null && <span className="mg-median" style={{ bottom: pct(p.median) }} aria-hidden><span>Usual {fmt(p.median)}</span></span>}
         {p.posts.map((x) => (
           <div
             key={`${x.platform}:${x.id}`} role="listitem" tabIndex={0}
@@ -73,7 +75,7 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
       <div className="mg-best">
         <p>
           Best lately: {best.url ? <a href={best.url} target="_blank" rel="noreferrer">{best.title}<ArrowUpRight size={12} aria-hidden /><span className="mg-visually-hidden"> (opens the post)</span></a> : <b>{best.title}</b>}
-          {" "}({day(best.date)}), {fmt(best.value ?? 0)} {p.metricName}{times != null && times >= 1.2 ? `, ${times.toFixed(1)}x your usual` : ""}.
+          {" "}({day(best.date)}), {fmt(best.value ?? 0)} {p.metricName}{times != null && times >= 1.25 ? `, ${times.toFixed(1)}x your usual` : ""}.
         </p>
         {canEdit && onMore && (saved == null ? (
           <button type="button" className="s-btn s-btn--secondary s-btn--sm" disabled={busy} onClick={() => void more()}>More like this</button>

@@ -13,6 +13,7 @@ import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/D
 import { deletedLine } from "@/lib/platformDelete/types";
 import { postVerdicts, standout } from "@/lib/postVerdicts";
 import { postDiagnosis } from "@/lib/postDiagnosis";
+import { usualViewsFor } from "@/lib/reelPace";
 import "@/app/(app)/dashboard/dashboard-week.css";
 import ReuseVideo from "@/components/ReuseVideo";
 
@@ -28,11 +29,11 @@ const IG = (
   </svg>
 );
 
-function why(p: PostCard, baseline: number | null, medianViews: number | null) {
+function why(p: PostCard, baseline: number | null, usualViews: number | null) {
   const observed: string[] = [];
   const parts = [p.likes != null ? `${p.likes} likes` : "likes hidden", p.comments != null ? `${p.comments} comments` : null].filter(Boolean);
   observed.push(`${p.engagements.toLocaleString("en-US")} engagements (${parts.join(", ")})`);
-  if (p.views != null) observed.push(`${p.views.toLocaleString("en-US")} views${medianViews ? ` vs. a median of ${fmtNum(medianViews)}` : ""}`);
+  if (p.views != null) observed.push(`${p.views.toLocaleString("en-US")} views${usualViews ? ` vs. your usual ${fmtNum(Math.round(usualViews))}` : ""}`);
   if (p.reach != null) observed.push(`${p.reach.toLocaleString("en-US")} accounts reached`);
   if (p.saves != null) observed.push(`${p.saves.toLocaleString("en-US")} saves`);
   if (p.shares != null) observed.push(`${p.shares.toLocaleString("en-US")} shares`);
@@ -53,12 +54,15 @@ function why(p: PostCard, baseline: number | null, medianViews: number | null) {
   return { observed, interpretation, recommendation };
 }
 
-export default function ContentDrawer({ post, posts, baseline, medianViews, onClose }: { post: PostCard | null; posts?: PostCard[]; baseline: number | null; medianViews: number | null; onClose: () => void }) {
+/** `posts` turns on the readings and the diagnosis. `pool` only gives the usual views to compare with (Analytics).
+ *  `readAt` is when Instagram's numbers were read: the usual is worked out as of then (lib/reelPace.ts). */
+export default function ContentDrawer({ post, posts, pool, baseline, readAt, onClose }: { post: PostCard | null; posts?: PostCard[]; pool?: PostCard[]; baseline: number | null; readAt: string | null; onClose: () => void }) {
   const p = post;
-  const verdicts = p && posts ? postVerdicts(p, posts) : null;
+  const verdicts = p && posts ? postVerdicts(p, posts, readAt) : null;
   const tag = p ? standout(p) : null;
-  const w = p ? why(p, baseline, medianViews) : null;
-  const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts) : null;
+  const among = posts ?? pool;
+  const w = p ? why(p, baseline, among ? usualViewsFor(p, among, readAt) : null) : null;
+  const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts, readAt) : null;
   // A post this account posted can be deleted from its platform here: an
   // Instagram post or Reel, a Facebook Page post, a YouTube video or Short (a
   // collab post another account posted cannot). Asked only while open.

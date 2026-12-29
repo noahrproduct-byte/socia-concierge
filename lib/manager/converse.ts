@@ -131,9 +131,9 @@ export function managerFacts(data: ManagerData, state: BrandState, account: stri
     p.goal ? `Main goal: ${p.goal.label}, target ${p.goal.target}${p.goal.current ? `, now ${p.goal.current}` : ""}${p.goal.note ? ` (${p.goal.note})` : ""}.` : "",
     p.planLine ? `Last plan so far: ${p.planLine}` : "",
     ...p.learning.map((l) => `- ${l.text}`),
-    perf ? `# Latest ${perf.platform} posts by ${perf.metricName} (oldest first; their usual, the median, is ${Math.round(perf.median)})\n${perf.posts.map((x) => `- ${x.date?.slice(0, 10) ?? "undated"} ${x.format} "${x.title}": ${x.value}`).join("\n")}` : "",
+    perf ? `# Latest ${perf.platform} posts by ${perf.metricName} (oldest first; ${perf.median != null ? `their usual, the middle of the ones a week or older, is ${Math.round(perf.median)}` : "too few are a week old to state a usual, so do not state one"})\n${perf.posts.map((x) => `- ${x.date?.slice(0, 10) ?? "undated"} ${x.format} "${x.title}": ${x.value}`).join("\n")}` : "",
     growthLines(data.growth),
-    post ? `# The post they are pointing at\n${refLine(refOf(post))}${perf && post.value != null && post.metricName === perf.metricName ? `, against their usual ${Math.round(perf.median)} ${perf.metricName}` : ""}` : "",
+    post ? `# The post they are pointing at\n${refLine(refOf(post))}${perf && perf.median != null && post.value != null && post.metricName === perf.metricName ? `, against their usual ${Math.round(perf.median)} ${perf.metricName}` : ""}` : "",
     data.recommendations.length ? `# What SOCIA already recommends\n${data.recommendations.map((r) => `- ${r.title}: ${r.why}`).join("\n")}` : "",
     account,
   ].filter(Boolean).join("\n");

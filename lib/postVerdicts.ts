@@ -3,6 +3,7 @@
 // second-by-second watch data, so nothing here claims where in the video
 // people left: each line names the total it comes from.
 import type { PostCard } from "@/lib/overview";
+import { MIN_OTHERS, usualViewsFor, viewsVerdict } from "@/lib/reelPace";
 
 export type VerdictTone = "good" | "ok" | "bad" | "none";
 export type Verdict = { id: "reach" | "reaction" | "spread" | "ask"; label: string; tone: VerdictTone; share: number; line: string };
@@ -47,11 +48,30 @@ function against(id: Verdict["id"], label: string, mine: number | null, others: 
   return { id, label, tone: toneOf(ratio), share: Math.min(1, ratio / 2), line: `${times(ratio)} your usual ${what}` };
 }
 
-/** Four readings of one post against the account's other posts. */
-export function postVerdicts(p: PostCard, posts: PostCard[]): Verdict[] {
+/**
+ * Views against the account's usual, by the one rule SOCIA uses everywhere (lib/reelPace.ts): the post's own kind,
+ * the account's own posts, a week or older when the numbers were read, this post left out. A post under a week old
+ * can read as ahead, never as behind.
+ */
+function reachVerdict(p: PostCard, posts: PostCard[], readIso: string | null): Verdict {
+  const none = (line: string): Verdict => ({ id: "reach", label: "Reach", tone: "none", share: 0, line });
+  const kind = p.isVideo ? "Reels" : "posts";
+  if (p.views == null) return none("The platform returned no views for this post.");
+  if (p.collabWith) return none("Another account published this one, so it isn't compared with your usual views.");
+  if (!readIso) return none("Sync Instagram to compare its views with your usual.");
+  const v = viewsVerdict(p, posts, readIso);
+  if (!v) return none(`Needs ${MIN_OTHERS} other ${kind} a week or older to compare against.`);
+  if (v.tone === "early") return none("Under a week old, too early to compare its views.");
+  const usual = usualViewsFor(p, posts, readIso);
+  const ratio = usual != null && usual > 0 ? p.views / usual : 1;
+  return { id: "reach", label: "Reach", tone: v.tone === "up" ? "good" : v.tone === "down" ? "bad" : "ok", share: Math.min(1, ratio / 2), line: v.label.replace("your usual", "your usual views") };
+}
+
+/** Four readings of one post against the account's other posts. `readIso` is when Instagram's numbers were read. */
+export function postVerdicts(p: PostCard, posts: PostCard[], readIso: string | null): Verdict[] {
   const rest = posts.filter((o) => o.id !== p.id);
   const nums = (f: (o: PostCard) => number | null) => rest.map(f).filter((v): v is number => v != null);
-  const reach = against("reach", "Reach", p.views ?? p.reach, nums((o) => o.views ?? o.reach), "views", "The platform returned no views for this post.");
+  const reach = reachVerdict(p, posts, readIso);
   const reaction = against("reaction", "Reaction", rate(p, p.engagements), nums((o) => rate(o, o.engagements)), "likes, comments, saves and shares per viewer", "Needs views to work out.");
   const spread = against("spread", "Shares and saves", rate(p, passedOn(p)), nums((o) => rate(o, passedOn(o))), "shares and saves per viewer", "The platform returned no shares or saves for this post.");
   const comments = against("ask", "Call to action", rate(p, p.comments), nums((o) => rate(o, o.comments)), "comments per viewer", "The platform returned no comments count for this post.");

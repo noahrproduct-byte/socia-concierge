@@ -140,7 +140,7 @@ function overview(s: BrandState, fresh: boolean, canEdit: boolean): ManagerData 
     knows: knowsFrom(s),
     growth: growth(s, fresh, unreadLessons()),
     ...(() => {
-      const ps = posts(fresh), performance = performanceFrom(ps);
+      const ps = posts(fresh), performance = performanceFrom(ps, new Date());
       const week = fresh ? null : { waiting: { team: 1, plan: 1 } };
       return {
         posts: ps, performance,

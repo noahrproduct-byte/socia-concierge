@@ -105,7 +105,8 @@ export type AnalyticsData = {
   posts: PostCard[];
   library: LibraryPost[];
   baseline: number | null;
-  medianViews: number | null;
+  /** When Instagram's numbers were read: the drawer works out the usual views as of then. */
+  mediaReadAt: string | null;
   breakdown: { slices: Slice[]; metric: "views" | "engagement"; total: number };
   platforms: PlatformRow[];
   demo: Demographics;
@@ -667,7 +668,7 @@ export default function AnalyticsV3({ d }: { d: AnalyticsData }) {
         </>
       )}
 
-      <ContentDrawer post={open} baseline={d.baseline} medianViews={d.medianViews} onClose={() => setOpen(null)} />
+      <ContentDrawer post={open} pool={d.posts} baseline={d.baseline} readAt={d.mediaReadAt} onClose={() => setOpen(null)} />
       <PointDrawer bucket={point?.b ?? null} isOutlier={point?.outlier ?? false} granularity={tab === "growth" ? (d.rangeDays > 31 ? "week" : "day") : gran} series={series} baseline={baseline} posts={d.posts} onClose={() => setPoint(null)} onAnalyze={(p) => { setPoint(null); setOpen(p); }} />
     </div>
   );

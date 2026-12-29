@@ -48,6 +48,7 @@ import { anglesGap, nicheToTry, worksByAngle } from "@/lib/intel/angles";
 import { locationTokens } from "@/lib/competitorPatterns";
 import { isOwnAccount, ownAccounts } from "@/lib/ownAccounts";
 import { buildAccountSample } from "@/lib/intel/accountSample";
+import { usualViewsTile, type UsualTile } from "@/lib/reelPace";
 import { growthBriefing, goalLine, nextActions, recentLearning, whatWorks, worksGap } from "@/lib/intel/overview";
 import { listInsights } from "@/lib/intel/insightStore";
 import { postsUsingFinding } from "@/lib/intel/findingUse";
@@ -250,7 +251,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
   let posts: DashboardData["posts"] = [];
   let insights: DashboardData["insights"] = [];
   let baseline: number | null = null;
-  let medianViews: number | null = null;
+  let usualViews: UsualTile | null = null;
   let igSummary = instagramSummary(null);
   if (live) {
     baseline = median(media.map(interactionsTotal));
@@ -259,7 +260,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     const trials = await trialReelsByMedia(ctx.client, ctx.ownerId, posts.map((p) => p.id));
     for (const p of posts) p.trial = trials.get(p.id) ?? null;
     top = rankPosts(posts, "views", 8);
-    medianViews = median(posts.map((p) => p.views).filter((v): v is number => v != null));
+    usualViews = usualViewsTile(posts, snap!.media_read_at ?? null);
     const kpisAll = buildKpis({ media, daily: dailyRows, followers: snap!.followers_count ?? null, days });
     kpis = (["views", "reach", "engagement_rate", "followers", "posts"] as const).map((id) => kpisAll.find((k) => k.id === id)!);
     // Posts count on the day they went out where the brand is: its own time zone, else the owner's.
@@ -427,7 +428,7 @@ export async function loadDashboard(searchParams: Promise<{ ig?: string; range?:
     connectHref: igConfigured() ? "/api/auth/instagram/start" : "/settings#accounts",
     kpis, series,
     summaries: [igSummary, fbSummary, ytSummary, ttSummary],
-    insights, top, posts, baseline, medianViews,
+    insights, top, posts, baseline, usualViews,
     // When Instagram last answered the posts read: the views above are as of then (null when unknown).
     mediaReadAt: live ? snap!.media_read_at ?? null : null,
     focus, upcoming, goals, trackers,

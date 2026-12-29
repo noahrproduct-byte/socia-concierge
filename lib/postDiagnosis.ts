@@ -9,6 +9,7 @@
 // video people left. Pure.
 import type { PostCard } from "@/lib/overview";
 import { captionAsks, postVerdicts, type Verdict } from "@/lib/postVerdicts";
+import { sameKind, usualViewsFor } from "@/lib/reelPace";
 
 export type DiagnosisKind = "distribution" | "reach" | "reaction" | "spread" | "ask" | "strong" | "usual" | "unknown";
 
@@ -30,20 +31,14 @@ const LOW = 0.6;
 /** At or above this, the post did well enough to copy. */
 const STRONG = 1.3;
 
-const median = (xs: number[]): number | null => {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 const x = (r: number) => `${r >= 10 ? Math.round(r) : r.toFixed(1)}x`;
 const seen = (p: PostCard) => p.views ?? p.reach;
 const ratioOf = (v: Verdict) => v.share * 2;
 const quote = (t: string) => `"${t.replace(/\s+/g, " ").trim().slice(0, 60)}"`;
 
 /** The diagnosis of `p` among `posts` (the account's posts, newest first or in any order). */
-export function postDiagnosis(p: PostCard, posts: PostCard[]): Diagnosis {
-  const v = postVerdicts(p, posts);
+export function postDiagnosis(p: PostCard, posts: PostCard[], readIso: string | null): Diagnosis {
+  const v = postVerdicts(p, posts, readIso);
   const [reach, reaction, spread, ask] = v;
   const name = quote(p.title || p.caption || "this post");
   const what = p.isVideo ? "video" : "post";
@@ -64,8 +59,9 @@ export function postDiagnosis(p: PostCard, posts: PostCard[]): Diagnosis {
   }
 
   // 1. Is the account being shown less lately? This post and most of the last three before it got under 60% of the usual views.
-  const others = posts.filter((o) => o.id !== p.id);
-  const usualViews = median(others.map(seen).filter((n): n is number => n != null && n > 0));
+  // The same usual as the reach reading (lib/reelPace.ts), and only the account's own posts of this post's kind.
+  const others = sameKind(p, posts).filter((o) => o.id !== p.id);
+  const usualViews = usualViewsFor(p, posts, readIso);
   const before = others.filter((o) => new Date(o.published).getTime() < new Date(p.published).getTime()).sort((a, b) => b.published.localeCompare(a.published)).slice(0, 3);
   const lowRun = usualViews ? before.filter((o) => (seen(o) ?? Infinity) < usualViews * LOW).length : 0;
   if (reach.tone === "bad" && ratioOf(reach) < LOW && before.length === 3 && lowRun >= 2) {
@@ -91,7 +87,7 @@ export function postDiagnosis(p: PostCard, posts: PostCard[]): Diagnosis {
   if (reaction.tone === "bad") {
     return {
       kind: "reaction", heading: "Biggest thing to fix", title: "People saw it but didn't react",
-      evidence: [`Views were ${reach.tone === "good" ? "above" : "about"} your usual: ${reach.line}`, reaction.line],
+      evidence: [reach.tone === "good" ? `Views were above your usual: ${reach.line}` : reach.tone === "ok" ? "Views were about your usual" : reach.line, reaction.line],
       fix: "Give people something to answer. End on a choice or a question they have an opinion on, and say it on screen as well as in the caption.",
       action: { label: "Rewrite the ending", kind: "ask", prompt: `My post ${name} was seen as usual but got ${reaction.line}. Write 3 new endings for it, each a question or a choice people would want to answer, with the words to put on screen.` },
     };

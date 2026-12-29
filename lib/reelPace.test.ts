@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PostCard } from "./overview";
-import { ownReels, reelVerdict, usualFor } from "./reelPace";
+import { ownReels, reelVerdict, usualFor, usualViewsTile } from "./reelPace";
 
 const read = "2026-12-24T12:00:00.000Z";
 const readMs = Date.parse(read);
@@ -66,5 +66,19 @@ describe("reelVerdict", () => {
   });
   it("gives no verdict with too few Reels to compare", () => {
     expect(reelVerdict(reel("n", 8, 2300), settled.slice(0, 3), read)).toBeNull();
+  });
+});
+
+describe("usualViewsTile", () => {
+  const photo = (id: string, days: number, views: number) => reel(id, days, views, { isVideo: false, format: "Photo" });
+  it("is the middle views of the account's own Reels a week or older, never the young or collab ones", () => {
+    const list = [...settled, reel("young", 2, 90_000), reel("collab", 30, 90_000, { collabWith: "partner" }), photo("ph", 30, 5)];
+    expect(usualViewsTile(list, read)).toEqual({ value: 1000, kind: "Reel" });
+  });
+  it("falls back to photo posts with too few Reels, and says nothing with too few of either or no read time", () => {
+    const photos = [1, 2, 3, 4, 5].map((k) => photo(`p${k}`, 10 + k, k * 100));
+    expect(usualViewsTile([...settled.slice(0, 4), ...photos], read)).toEqual({ value: 300, kind: "post" });
+    expect(usualViewsTile(settled.slice(0, 4), read)).toBeNull();
+    expect(usualViewsTile(settled, null)).toBeNull();
   });
 });

@@ -55,3 +55,44 @@ export function reelVerdict(reel: PostCard, reels: PostCard[], readIso: string |
   if (r < 0.1) return { label: "Well below your usual", spoken: "Well below your usual", tone: "down" };
   return { label: `${times(r)}× your usual`, spoken: `${times(r)} times your usual`, tone: "down" };
 }
+
+// ---- the same rule for any post, and for one number on a tile ----
+// "Your usual views" is worked out this way everywhere (docs/team/decisions.md, 2026-12-29): the post drawer, the
+// Home tile and Analytics call these; lib/outlook.ts and lib/manager/overview.ts follow the same week and the same
+// minimum for their own shapes of post.
+
+/** The account's own posts of the same kind as `p`: Reels with Reels, photo posts with photo posts. */
+export const sameKind = (p: PostCard, posts: PostCard[]): PostCard[] => posts.filter((o) => o.isVideo === p.isVideo && !o.collabWith);
+
+const readMsOf = (readIso: string | null): number | null => {
+  const ms = readIso ? Date.parse(readIso) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** The usual views for `p`: the middle views of the account's other posts of its kind (usualFor). Null without a read time. */
+export function usualViewsFor(p: PostCard, posts: PostCard[], readIso: string | null): number | null {
+  const readMs = readMsOf(readIso);
+  return readMs == null || p.collabWith ? null : usualFor(p, sameKind(p, posts), readMs);
+}
+
+/** reelVerdict for any post, against its own kind. A collab post another account published has no verdict. */
+export function viewsVerdict(p: PostCard, posts: PostCard[], readIso: string | null): ReelVerdict | null {
+  return p.collabWith ? null : reelVerdict(p, sameKind(p, posts), readIso);
+}
+
+export type UsualTile = { value: number; kind: "Reel" | "post" };
+
+/** One number for a tile: the middle views of the account's own Reels a week or older when read; of its photo posts
+ *  when it has too few Reels. Null with fewer than MIN_OTHERS of either, or no read time. */
+export function usualViewsTile(posts: PostCard[], readIso: string | null): UsualTile | null {
+  const readMs = readMsOf(readIso);
+  if (readMs == null) return null;
+  for (const video of [true, false]) {
+    const settled = posts
+      .filter((p) => p.isVideo === video && !p.collabWith && p.views != null && ageAt(p, readMs) >= SETTLED_DAYS * DAY_MS)
+      .map((p) => p.views as number);
+    const m = settled.length >= MIN_OTHERS ? median(settled) : null;
+    if (m != null) return { value: m, kind: video ? "Reel" : "post" };
+  }
+  return null;
+}
