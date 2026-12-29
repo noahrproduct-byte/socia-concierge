@@ -57,7 +57,7 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
   return (
     <figure className="mg-perf">
       <figcaption>
-        <b>Your last {p.posts.length} {p.platform} {kind}</b>, {p.metricName} each. {p.median != null ? `The line is your usual, ${fmt(p.median)}.` : p.readAt == null ? "Your usual shows after the next sync." : `Your usual shows once ${MIN_OTHERS} of them are a week old.`}
+        <b>Your last {p.posts.length} {p.platform} {kind}</b>, {p.metricName} each. {p.median != null ? `The line is your usual, ${fmt(p.median)}.` : p.readAt == null ? "SOCIA can't state your usual until it reads these numbers again." : `Your usual shows once ${MIN_OTHERS} of them are a week old.`}
       </figcaption>
       <div className="mg-bars" role="list" aria-label={`${p.metricName} per post, oldest first`}>
         {p.median != null && <span className="mg-median" style={{ bottom: pct(p.median) }} aria-hidden><span>Usual {fmt(p.median)}</span></span>}
