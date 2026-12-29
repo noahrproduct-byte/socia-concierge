@@ -36,7 +36,7 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
   const max = Math.max(...p.posts.map((x) => x.value ?? 0), p.median ?? 0, 1);
   const pct = (v: number) => `${Math.max(2, (v / max) * 100)}%`;
   const best = p.best, times = p.bestTimes;
-  const kind = p.kind === "video" ? "videos" : "photo posts";
+  const kind = p.kind === "video" ? "videos" : "photo and text posts";
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
   return (
     <figure className="mg-perf">
       <figcaption>
-        <b>Your last {p.posts.length} {p.platform} {kind}</b>, {p.metricName} each. {p.median != null ? `The line is your usual, ${fmt(p.median)}.` : `Your usual shows once ${MIN_OTHERS} of them are a week old.`}
+        <b>Your last {p.posts.length} {p.platform} {kind}</b>, {p.metricName} each. {p.median != null ? `The line is your usual, ${fmt(p.median)}.` : p.readAt == null ? "Your usual shows after the next sync." : `Your usual shows once ${MIN_OTHERS} of them are a week old.`}
       </figcaption>
       <div className="mg-bars" role="list" aria-label={`${p.metricName} per post, oldest first`}>
         {p.median != null && <span className="mg-median" style={{ bottom: pct(p.median) }} aria-hidden><span>Usual {fmt(p.median)}</span></span>}

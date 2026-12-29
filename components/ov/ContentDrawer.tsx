@@ -13,7 +13,7 @@ import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/D
 import { deletedLine } from "@/lib/platformDelete/types";
 import { postVerdicts, standout } from "@/lib/postVerdicts";
 import { postDiagnosis } from "@/lib/postDiagnosis";
-import { sameKind, timesUsual } from "@/lib/reelPace";
+import { SETTLED_DAYS, sameKind, timesUsual } from "@/lib/reelPace";
 import "@/app/(app)/dashboard/dashboard-week.css";
 import ReuseVideo from "@/components/ReuseVideo";
 
@@ -29,7 +29,7 @@ const IG = (
   </svg>
 );
 
-function why(p: PostCard, baseline: number | null, usualViews: number | null) {
+function why(p: PostCard, baseline: number | null, usualViews: number | null, settled: boolean) {
   const observed: string[] = [];
   const parts = [p.likes != null ? `${p.likes} likes` : "likes hidden", p.comments != null ? `${p.comments} comments` : null].filter(Boolean);
   observed.push(`${p.engagements.toLocaleString("en-US")} engagements (${parts.join(", ")})`);
@@ -43,6 +43,8 @@ function why(p: PostCard, baseline: number | null, usualViews: number | null) {
   const viewsButLowEng = p.views != null && p.reach != null && p.reach > 0 && p.engagements / p.reach < 0.01;
   const interpretation = strong
     ? `Well above your median. The ${p.format === "Reel" ? "format, the opening" : "opening"} or the subject may explain it; one post can't show which, so test it again.`
+    : weak && !settled
+      ? "Under a week old: its likes and comments are still arriving, so it is too early to compare."
     : weak
       ? "Below your own median. A weaker opening or a subject your audience has seen before are possible reasons; the numbers alone can't say which."
       : "Around your median: solid, not a breakout. Useful as a control when you test a bolder version.";
@@ -63,7 +65,7 @@ export default function ContentDrawer({ post, posts, pool, baseline, readAt, onC
   const among = posts ?? pool;
   // The usual is stated only when the post can be compared with it: a post under a week old is not set beside a
   // number it has had no time to reach (lib/reelPace.ts timesUsual).
-  const w = p ? why(p, baseline, among && !p.collabWith ? timesUsual(p, sameKind(p, among), readAt)?.usual ?? null : null) : null;
+  const w = p ? why(p, baseline, among && !p.collabWith ? timesUsual(p, sameKind(p, among), readAt)?.usual ?? null : null, readAt != null && Date.parse(readAt) - Date.parse(p.published) >= SETTLED_DAYS * 86_400_000) : null;
   const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts, readAt) : null;
   // A post this account posted can be deleted from its platform here: an
   // Instagram post or Reel, a Facebook Page post, a YouTube video or Short (a

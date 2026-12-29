@@ -77,11 +77,13 @@ const median = (xs: number[]) => {
 
 /** The account's own Reels to read: its best against its own median (animated first when it makes them), then its newest. */
 function ownCandidates(media: IgMediaItem[], animatedIds: Set<string>, handle: string, readIso: string | null): Candidate[] {
-  const reels = media.filter((m) => m.id && !m.collab_owner && (m.media_product_type === "REELS" || m.media_type === "VIDEO") && readableVideo(m.media_url));
+  const ownReels = media.filter((m) => m.id && !m.collab_owner && (m.media_product_type === "REELS" || m.media_type === "VIDEO"));
+  const reels = ownReels.filter((m) => readableVideo(m.media_url));
   const val = (m: IgMediaItem) => m.insights?.views ?? (m.like_count ?? 0) + (m.comments_count ?? 0);
   // "x your usual views" by the one rule (lib/reelPace.ts): views only, against the other own Reels a week or older
   // when the numbers were read, this Reel left out; no multiple when that can't be said.
-  const viewed: Viewed[] = reels.map((m) => ({ id: m.id!, views: m.insights?.views ?? null, published: m.timestamp ?? "" }));
+  // Every own Reel counts toward the usual, as on Home, whether or not its video file can be read here.
+  const viewed: Viewed[] = ownReels.map((m) => ({ id: m.id!, views: m.insights?.views ?? null, published: m.timestamp ?? "" }));
   const multipleOf = (m: IgMediaItem) => {
     const t = timesUsual(viewed.find((v) => v.id === m.id)!, viewed, readIso);
     return t ? Math.round(t.times * 10) / 10 : null;

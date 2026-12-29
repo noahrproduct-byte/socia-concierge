@@ -323,7 +323,7 @@ export function sinceFrom(lastSeen: string | null, posts: PostView[], perf: Perf
       // left out; a post under a week old can read as ahead, never as behind.
       const a = againstUsual(top, posts, perf);
       const vs = !a ? "" : a.times >= 1.25 ? `, above your usual ${fmt(a.usual)}` : a.times > 0.8 ? ", about your usual" : `, below your usual ${fmt(a.usual)}`;
-      lines.push(`"${top.title}" has ${fmt(top.value!)} ${perf.metricName}${settledAt(top, readMsOf(perf.readAt)) ? "" : " so far"}${vs}.`);
+      lines.push(`"${top.title}" has ${fmt(top.value!)} ${perf.metricName}${perf.readAt == null || settledAt(top, readMsOf(perf.readAt)) ? "" : " so far"}${vs}.`);
     }
   }
   return { at: lastSeen, posts: after.slice(0, 4), lines };
