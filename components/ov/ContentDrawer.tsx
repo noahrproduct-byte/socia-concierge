@@ -13,7 +13,7 @@ import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/D
 import { deletedLine } from "@/lib/platformDelete/types";
 import { postVerdicts, standout } from "@/lib/postVerdicts";
 import { postDiagnosis } from "@/lib/postDiagnosis";
-import { usualViewsFor } from "@/lib/reelPace";
+import { sameKind, timesUsual } from "@/lib/reelPace";
 import "@/app/(app)/dashboard/dashboard-week.css";
 import ReuseVideo from "@/components/ReuseVideo";
 
@@ -61,7 +61,9 @@ export default function ContentDrawer({ post, posts, pool, baseline, readAt, onC
   const verdicts = p && posts ? postVerdicts(p, posts, readAt) : null;
   const tag = p ? standout(p, readAt) : null;
   const among = posts ?? pool;
-  const w = p ? why(p, baseline, among ? usualViewsFor(p, among, readAt) : null) : null;
+  // The usual is stated only when the post can be compared with it: a post under a week old is not set beside a
+  // number it has had no time to reach (lib/reelPace.ts timesUsual).
+  const w = p ? why(p, baseline, among && !p.collabWith ? timesUsual(p, sameKind(p, among), readAt)?.usual ?? null : null) : null;
   const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts, readAt) : null;
   // A post this account posted can be deleted from its platform here: an
   // Instagram post or Reel, a Facebook Page post, a YouTube video or Short (a

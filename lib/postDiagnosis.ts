@@ -89,7 +89,7 @@ export function postDiagnosis(p: PostCard, posts: PostCard[], readIso: string | 
       kind: "reaction", heading: "Biggest thing to fix", title: "People saw it but didn't react",
       evidence: [reach.tone === "good" ? `Views were above your usual: ${reach.line}` : reach.tone === "ok" ? "Views were about your usual" : reach.line, reaction.line],
       fix: "Give people something to answer. End on a choice or a question they have an opinion on, and say it on screen as well as in the caption.",
-      action: { label: "Rewrite the ending", kind: "ask", prompt: `My post ${name} was seen as usual but got ${reaction.line}. Write 3 new endings for it, each a question or a choice people would want to answer, with the words to put on screen.` },
+      action: { label: "Rewrite the ending", kind: "ask", prompt: `My post ${name} ${reach.tone === "good" ? "got more views than usual but got" : reach.tone === "ok" ? "was seen as usual but got" : "got"} ${reaction.line}. Write 3 new endings for it, each a question or a choice people would want to answer, with the words to put on screen.` },
     };
   }
 

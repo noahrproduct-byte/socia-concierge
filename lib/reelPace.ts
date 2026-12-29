@@ -16,7 +16,10 @@ export const MIN_OTHERS = 5;
 /** The account's own Reels, newest first (posts arrive newest first from lib/overview.ts postCards). */
 export const ownReels = (posts: PostCard[]): PostCard[] => posts.filter((p) => p.isVideo && !p.collabWith);
 
-const ageAt = (p: PostCard, readMs: number) => readMs - Date.parse(p.published);
+/** What the rule needs of a post. */
+export type Viewed = Pick<PostCard, "id" | "views" | "published">;
+
+const ageAt = (p: Viewed, readMs: number) => readMs - Date.parse(p.published);
 
 function median(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -26,7 +29,7 @@ function median(xs: number[]): number | null {
 }
 
 /** The middle views of the other own Reels that were a week or older when read; null with fewer than MIN_OTHERS. */
-export function usualFor(reel: PostCard, reels: PostCard[], readMs: number): number | null {
+export function usualFor(reel: Viewed, reels: Viewed[], readMs: number): number | null {
   const others = reels
     .filter((r) => r.id !== reel.id && r.views != null && ageAt(r, readMs) >= SETTLED_DAYS * DAY_MS)
     .map((r) => r.views as number);
@@ -95,4 +98,19 @@ export function usualViewsTile(posts: PostCard[], readIso: string | null): Usual
     if (m != null) return { value: m, kind: video ? "Reel" : "post" };
   }
   return null;
+}
+
+/**
+ * How many times its usual views `p` got, among `pool` (posts of its own kind), or null when that can't be said: no
+ * views, no read time, fewer than MIN_OTHERS to compare with, or a post under a week old that is not already ahead
+ * (it can read as ahead, never as behind).
+ */
+export function timesUsual(p: Viewed, pool: Viewed[], readIso: string | null): { usual: number; times: number } | null {
+  const readMs = readMsOf(readIso);
+  if (readMs == null || p.views == null) return null;
+  const age = ageAt(p, readMs);
+  const usual = usualFor(p, pool, readMs);
+  if (!Number.isFinite(age) || age < 0 || usual == null || !(usual > 0)) return null;
+  const times = p.views / usual;
+  return age >= SETTLED_DAYS * DAY_MS || times >= 1.25 ? { usual, times } : null;
 }

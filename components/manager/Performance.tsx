@@ -36,7 +36,7 @@ export function PerformanceChart({ p, canEdit, onMore, onUndo }: { p: NonNullabl
   const max = Math.max(...p.posts.map((x) => x.value ?? 0), p.median ?? 0, 1);
   const pct = (v: number) => `${Math.max(2, (v / max) * 100)}%`;
   const best = p.best, times = p.bestTimes;
-  const kind = p.kind === "video" ? "videos" : "posts";
+  const kind = p.kind === "video" ? "videos" : "photo posts";
   const [saved, setSaved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

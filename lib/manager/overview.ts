@@ -70,7 +70,10 @@ export type PostView = { platform: GoalPlatform; id: string; title: string; date
  * kind's posts a week or older, null with fewer than MIN_OTHERS of them. `bestTimes` is the best post against the
  * usual of the others (its own number left out); null when that can't be said.
  */
-export type PerformanceView = { platform: string; metricName: string; kind: "video" | "post"; posts: PostView[]; median: number | null; best: PostView; bestTimes: number | null } | null;
+export type PerformanceView = { platform: string; metricName: string; kind: "video" | "post"; posts: PostView[]; median: number | null; best: PostView; bestTimes: number | null; /** When the platform's numbers were read: ages are measured then. Null when unknown, and then no usual is stated. */ readAt: string | null } | null;
+/** When each platform's numbers were read (Instagram: its snapshot's media_read_at). A platform with no entry is
+ *  measured from now, because SOCIA holds no read time for it; an entry that is null means unknown. */
+export type ReadTimes = Partial<Record<string, string | null>>;
 /** The work in hand, every one a count of real rows; null where it can't be read. */
 /** `waiting` is null when the brand has no approval step (the workflow is off or not in the plan). */
 export type CountsView = { drafts: number | null; waiting: number | null; scheduled: number; posted: number | null; postedRange: string };
@@ -261,29 +264,49 @@ const middle = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y), m = 
 /** Videos are compared with videos and other posts with other posts, as on Home (lib/reelPace.ts sameKind). */
 const kindOf = (p: PostView): "video" | "post" => (/reel|video|short|clip/i.test(p.format) ? "video" : "post");
 const groupOf = (p: PostView) => `${p.platform}|${p.metricName}|${kindOf(p)}`;
-const settledAt = (p: PostView, now: Date) => !!p.date && now.getTime() - Date.parse(p.date) >= SETTLED_DAYS * DAY;
+const settledAt = (p: PostView, readMs: number | null) => readMs != null && !!p.date && readMs - Date.parse(p.date) >= SETTLED_DAYS * DAY;
+const same = (a: PostView, b: PostView) => a.id === b.id && a.platform === b.platform;
+const readMsOf = (iso: string | null) => { const ms = iso ? Date.parse(iso) : NaN; return Number.isFinite(ms) ? ms : null; };
 
-/** The usual for `p` among `group` (posts of its platform, number and kind): the middle of the others that are a week
- *  or older; null with fewer than MIN_OTHERS. Pass `p` null for one number for the whole group. */
-function usualAmong(p: PostView | null, group: PostView[], now: Date): number | null {
-  const others = group.filter((o) => o !== p && o.value != null && settledAt(o, now)).map((o) => o.value!);
+/** The usual for `p` among `group` (posts of its platform, number and kind): the middle of the others that were a
+ *  week or older when read; null with fewer than MIN_OTHERS. Pass `p` null for one number for the whole group. */
+function usualAmong(p: PostView | null, group: PostView[], readMs: number | null): number | null {
+  const others = group.filter((o) => !(p && same(o, p)) && o.value != null && settledAt(o, readMs)).map((o) => o.value!);
   return others.length >= MIN_OTHERS ? middle(others) : null;
 }
 
 /** The busiest platform's last twelve posts of one kind that report the same number, oldest first, against the usual. */
-export function performanceFrom(posts: PostView[], now: Date): PerformanceView {
+export function performanceFrom(posts: PostView[], now: Date, read?: ReadTimes): PerformanceView {
   const by = new Map<string, PostView[]>();
   for (const p of posts) if (p.value != null && p.metricName) by.set(groupOf(p), [...(by.get(groupOf(p)) ?? []), p]);
   const [key, list] = [...by.entries()].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
   if (!key || !list || list.length < 3) return null;
   const [platform, metricName, kind] = key.split("|");
+  const readAt = read && platform in read ? (readMsOf(read[platform] ?? null) != null ? read[platform]! : null) : now.toISOString();
+  const readMs = readMsOf(readAt);
   const last = list.slice(0, 12).reverse();
   const best = [...last].sort((a, b) => b.value! - a.value!)[0];
-  const bestUsual = usualAmong(best, list, now);
+  const bestUsual = usualAmong(best, list, readMs);
   return {
     platform: GOAL_PLATFORM_NAME[platform as GoalPlatform] ?? platform, metricName, kind: kind as "video" | "post", posts: last,
-    median: usualAmong(null, list, now), best, bestTimes: bestUsual != null && bestUsual > 0 ? best.value! / bestUsual : null,
+    median: usualAmong(null, list, readMs), best, bestTimes: bestUsual != null && bestUsual > 0 ? best.value! / bestUsual : null, readAt,
   };
+}
+
+const inChart = (p: PostView, perf: NonNullable<PerformanceView>) => p.value != null && p.metricName === perf.metricName && GOAL_PLATFORM_NAME[p.platform] === perf.platform && kindOf(p) === perf.kind;
+
+/**
+ * `p` against its usual by the one rule (lib/reelPace.ts), or null when that can't be said: it is not the chart's
+ * platform, number and kind; fewer than MIN_OTHERS others a week or older; no read time; or it was under a week old
+ * when read and is not already ahead (it can read as ahead, never as behind).
+ */
+export function againstUsual(p: PostView, posts: PostView[], perf: PerformanceView): { usual: number; times: number; settled: boolean } | null {
+  if (!perf || !inChart(p, perf)) return null;
+  const readMs = readMsOf(perf.readAt);
+  const usual = usualAmong(p, posts.filter((o) => inChart(o, perf)), readMs);
+  if (usual == null || !(usual > 0)) return null;
+  const times = p.value! / usual, settled = settledAt(p, readMs);
+  return settled || times >= 1.25 ? { usual, times, settled } : null;
 }
 
 /** Posts that went out after `lastSeen`, and one line on how the best of them is doing against the usual. */
@@ -294,16 +317,13 @@ export function sinceFrom(lastSeen: string | null, posts: PostView[], perf: Perf
   if (!after.length) lines.push("Nothing new has gone out since then.");
   else {
     lines.push(`${plural(after.length, "post")} went out.`);
-    const inChart = (p: PostView) => !!perf && p.value != null && p.metricName === perf.metricName && GOAL_PLATFORM_NAME[p.platform] === perf.platform && kindOf(p) === perf.kind;
-    const top = after.filter(inChart).sort((a, b) => b.value! - a.value!)[0];
+    const top = perf ? after.filter((p) => inChart(p, perf)).sort((a, b) => b.value! - a.value!)[0] : undefined;
     if (top && perf) {
       // The same reading as Home's latest Reels (lib/reelPace.ts): against the others a week or older, its own number
       // left out; a post under a week old can read as ahead, never as behind.
-      const settled = settledAt(top, now);
-      const usual = usualAmong(top, posts.filter(inChart), now);
-      const r = usual != null && usual > 0 ? top.value! / usual : null;
-      const vs = r == null ? "" : r >= 1.25 ? `, above your usual ${fmt(usual!)}` : !settled ? "" : r > 0.8 ? ", about your usual" : `, below your usual ${fmt(usual!)}`;
-      lines.push(`"${top.title}" has ${fmt(top.value!)} ${perf.metricName}${settled ? "" : " so far"}${vs}.`);
+      const a = againstUsual(top, posts, perf);
+      const vs = !a ? "" : a.times >= 1.25 ? `, above your usual ${fmt(a.usual)}` : a.times > 0.8 ? ", about your usual" : `, below your usual ${fmt(a.usual)}`;
+      lines.push(`"${top.title}" has ${fmt(top.value!)} ${perf.metricName}${settledAt(top, readMsOf(perf.readAt)) ? "" : " so far"}${vs}.`);
     }
   }
   return { at: lastSeen, posts: after.slice(0, 4), lines };

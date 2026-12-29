@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PostCard } from "./overview";
-import { ownReels, reelVerdict, usualFor, usualViewsTile } from "./reelPace";
+import { ownReels, reelVerdict, timesUsual, usualFor, usualViewsTile } from "./reelPace";
 
 const read = "2026-12-24T12:00:00.000Z";
 const readMs = Date.parse(read);
@@ -80,5 +80,19 @@ describe("usualViewsTile", () => {
     expect(usualViewsTile([...settled.slice(0, 4), ...photos], read)).toEqual({ value: 300, kind: "post" });
     expect(usualViewsTile(settled.slice(0, 4), read)).toBeNull();
     expect(usualViewsTile(settled, null)).toBeNull();
+  });
+});
+
+describe("timesUsual", () => {
+  it("gives the multiple for a settled post, and for a young one only when it is already ahead", () => {
+    const six = [...settled, reel("s6", 30, 1300)];
+    expect(timesUsual(reel("old", 9, 500), six, read)).toEqual({ usual: 1050, times: 500 / 1050 });
+    expect(timesUsual(reel("young", 2, 500), six, read)).toBeNull();
+    expect(timesUsual(reel("young", 2, 2100), six, read)).toEqual({ usual: 1050, times: 2 });
+  });
+  it("says nothing without views, a read time or five others", () => {
+    expect(timesUsual(reel("x", 9, null), settled, read)).toBeNull();
+    expect(timesUsual(reel("x", 9, 500), settled, null)).toBeNull();
+    expect(timesUsual(reel("x", 9, 500), settled.slice(0, 4), read)).toBeNull();
   });
 });

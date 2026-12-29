@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, strategyFrom, type PostView, type ProgressView, type WeekView } from "./overview";
+import { againstUsual, countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, strategyFrom, type PostView, type ProgressView, type WeekView } from "./overview";
 import { commit, makeChange, undo, type BrandState } from "./changes";
 import { managerLines, readMemory, readRef } from "./memory";
 import { readChanges } from "./converse";
@@ -60,6 +60,16 @@ describe("performanceFrom", () => {
     expect(settledBest.bestTimes).toBeCloseTo(5_000 / 300);
   });
 
+  it("measures Instagram's ages when its numbers were read, and states no usual without a read time", () => {
+    const ps = [post(1, 9_000), post(4, 100), post(5, 200), post(6, 300), post(7, 400), post(8, 500)];
+    // Read five days ago: only the posts 12 or more days old today were a week old then (p6, p7, p8).
+    expect(performanceFrom(ps, NOW, { instagram: at(5) })!).toMatchObject({ median: null, readAt: at(5) });
+    expect(performanceFrom(ps, NOW, { instagram: at(0) })!.median).toBe(300);
+    expect(performanceFrom(ps, NOW, { instagram: null })!).toMatchObject({ median: null, bestTimes: null, readAt: null });
+    // A platform SOCIA holds no read time for is measured from now.
+    expect(performanceFrom(ps, NOW, {})!.median).toBe(300);
+  });
+
   it("never mixes views with interactions", () => {
     const ps = [post(1, 300), post(2, 100), post(3, 5, { metricName: "interactions" }), post(4, 6, { metricName: "interactions" })];
     expect(performanceFrom(ps, NOW)).toBeNull();
@@ -88,6 +98,16 @@ describe("sinceFrom", () => {
     expect(sinceFrom(at(3), slow, performanceFrom(slow, NOW), NOW)!.lines[1]).toBe('"Post 1" has 10 views so far.');
     const few = [post(1, 9_000), post(2, 10), post(3, 20)];
     expect(sinceFrom(at(3), few, performanceFrom(few, NOW), NOW)!.lines[1]).toBe('"Post 1" has 9,000 views so far.');
+  });
+
+  it("compares a pointed-at post only with its own platform, number and kind", () => {
+    const all = [...ps, post(9, 600), post(20, 9, { format: "Photo" }), post(21, 50_000, { platform: "tiktok" })];
+    expect(againstUsual(post(20, 9, { format: "Photo" }), all, perf)).toBeNull();
+    expect(againstUsual(post(21, 50_000, { platform: "tiktok" }), all, perf)).toBeNull();
+    // A week-old post is read against the others, its own number left out; a young one is never read as behind.
+    expect(againstUsual(old[0], all, perf)).toMatchObject({ usual: 450, settled: true });
+    expect(againstUsual(post(1, 300), all, perf)).toBeNull();
+    expect(againstUsual(post(0.5, 2_000, { date: at(0.5) }), all, perf)).toMatchObject({ usual: 425, settled: false });
   });
 
   it("says when nothing went out", () => {
