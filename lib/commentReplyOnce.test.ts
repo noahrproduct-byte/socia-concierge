@@ -9,7 +9,7 @@ vi.mock("./facebookSync", () => ({ getFbSnapshot: async () => null }));
 vi.mock("./instagramSync", () => ({ getIgSnapshot: async () => null, getActiveConnection: async () => null }));
 vi.mock("./comments", () => ({ fetchFacebookComments: async () => ({ comments: [] }), fetchInstagramComments: async () => ({ comments: [] }), replyToComment: (...a: unknown[]) => replyToComment(...(a as [])) }));
 
-import { ANSWERED_ELSEWHERE, BEING_SENT, NOT_SAVED, SEND_LEASE_MS, answeredElsewhere, sendCommentDraft } from "./commentDrafts";
+import { ANSWERED_ELSEWHERE, BEING_SENT, CHANGED, NOT_SAVED, SEND_LEASE_MS, answeredElsewhere, redraftComment, sendCommentDraft } from "./commentDrafts";
 
 type Row = { id: string; user_id: string; workspace_id: string | null; platform: "instagram" | "facebook"; comment_id: string; status: string; draft: string | null; sent_reply_id?: string | null; error?: string | null };
 
@@ -26,7 +26,8 @@ function table(rows: Row[], as?: string, opts: { failReads?: boolean; failWrites
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       // As the database does: the rows are matched as they stand, then changed; `select` after `update` hands them back.
       if (patch) { hit.forEach((r) => Object.assign(r, patch)); return { data: returning ? hit.map((r) => ({ id: r.id })) : null, error: null }; }
-      return { data: hit.slice(0, cap), error: null };
+      // Copies, as a real read gives: what a caller read does not change when the row is written later.
+      return { data: hit.slice(0, cap).map((r) => ({ ...r })), error: null };
     };
     const q = {
       select: () => { if (patch) returning = true; return q; },
@@ -101,7 +102,7 @@ describe("sendCommentDraft: one send per comment, however many start at once", (
     ]);
     expect(replyToComment).toHaveBeenCalledTimes(1);
     expect(both.filter((r) => r.ok)).toHaveLength(1);
-    expect(both.find((r) => !r.ok)).toMatchObject({ ok: false, sending: true, error: BEING_SENT });
+    expect(both.find((r) => !r.ok)).toMatchObject({ ok: false, sending: true, error: CHANGED });
     expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "reply-1" });
   });
 
@@ -138,5 +139,71 @@ describe("sendCommentDraft: one send per comment, however many start at once", (
     expect(r).toEqual({ ok: false, error: NOT_SAVED });
     expect(replyToComment).not.toHaveBeenCalled();
     expect(rows[0].status).toBe("drafted");
+  });
+});
+
+/** A service client whose "already answered?" read waits until `open()` is called: holds one send between its read and its claim. */
+function gated() {
+  let open = () => {};
+  const gate = new Promise<void>((r) => { open = r; });
+  const q: Record<string, unknown> = {};
+  for (const k of ["select", "eq", "neq", "limit"]) q[k] = () => q;
+  q.then = (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => gate.then(() => ({ data: [], error: null })).then(ok, no);
+  return { svc: { from: () => q } as never, open };
+}
+
+describe("sendCommentDraft: a row touched since it was read is not sent", () => {
+  it("two retries of a failed reply: the slow one does not send after the fast one tried and failed again", async () => {
+    const rows = [row({ status: "failed", error: "Timed out." })];
+    const slow = gated();
+    const a = sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", slow.svc);
+    replyToComment.mockResolvedValueOnce({ ok: false, error: "Timed out." } as never);
+    const b = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", null);
+    expect(b).toMatchObject({ ok: false, error: "Timed out." });
+    expect(rows[0].status).toBe("failed");
+    slow.open();
+    expect(await a).toMatchObject({ ok: false, sending: true, error: CHANGED });
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reply skipped while a send was starting is not sent", async () => {
+    const rows = [row({})];
+    const slow = gated();
+    const a = sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", slow.svc);
+    Object.assign(rows[0], { status: "skipped", updated_at: new Date().toISOString() });
+    slow.open();
+    expect(await a).toMatchObject({ ok: false, sending: true });
+    expect(replyToComment).not.toHaveBeenCalled();
+    expect(rows[0].status).toBe("skipped");
+  });
+
+  it("the timer's send (onlyDrafted) leaves a row that has since failed, been skipped or been held", async () => {
+    for (const status of ["failed", "skipped", "approved"]) {
+      const rows = [row({ status })];
+      const r = await sendCommentDraft(table(rows), "owner-a", "d1", "Thank you!", "ws-a", table(rows), { onlyDrafted: true });
+      expect([status, r.ok, r.sending]).toEqual([status, false, true]);
+      expect(rows[0].status).toBe(status);
+    }
+    expect(replyToComment).not.toHaveBeenCalled();
+  });
+
+  it("a reply that already went out is named as sent, with the row, so the inbox can show it as sent", async () => {
+    const rows = [row({ status: "sent", sent_reply_id: "r9" })];
+    const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", null);
+    expect(r).toMatchObject({ ok: false, alreadySent: true, draft: { status: "sent", sent_reply_id: "r9" } });
+    expect(replyToComment).not.toHaveBeenCalled();
+  });
+});
+
+describe("redraftComment: a new suggestion never reopens a reply that went out meanwhile", () => {
+  it("leaves the row as sent when the reply was sent while the suggestion was being written", async () => {
+    const { anthropic } = await import("./anthropic");
+    const rows = [{ ...row({}), comment_text: "Love this!", author: "@mia", account_id: "ig1", post_id: "m1", post_caption: null, comment_created_at: "2026-11-01T00:00:00Z" } as Row];
+    (anthropic.messages.create as unknown as { mockImplementationOnce: (f: () => unknown) => void }).mockImplementationOnce(async () => {
+      Object.assign(rows[0], { status: "sent", sent_reply_id: "r1", updated_at: new Date().toISOString() });
+      return { content: [{ type: "text", text: "Thanks so much, Mia!" }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" };
+    });
+    await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "r1", draft: "Thank you!" });
   });
 });

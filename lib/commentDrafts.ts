@@ -318,6 +318,7 @@ export async function setAsideAnswered(supabase: Supa, ownerId: string, id: stri
 /** How long one send may hold a comment before another may take it over. The reply call itself gives up well inside this. */
 export const SEND_LEASE_MS = 120_000;
 export const BEING_SENT = "This reply is already being sent.";
+export const CHANGED = "This comment was changed or answered a moment ago, so nothing was sent. Reload to see it.";
 export const NOT_SAVED = "SOCIA couldn't save this reply, so it was not sent. Try again.";
 
 /**
@@ -325,27 +326,28 @@ export const NOT_SAVED = "SOCIA couldn't save this reply, so it was not sent. Tr
  * server has none): with it, a comment SOCIA has already answered from another account or workspace is set aside as
  * skipped with the reason, and no second reply is sent.
  *
- * Only one send goes out per comment: the row is moved to "approved" from the exact state it was read in, and a send
- * that finds the row already moved stops (`sending`). So the timer and a person, two taps, or two runs of the timer
- * at the same moment answer a comment once. A row left "approved" by a send that died may be sent again by a person
- * once SEND_LEASE_MS has passed; the timer never picks one up (it reads only "drafted" rows).
+ * Only one send goes out per read of the row: the row is moved to "approved" only if its status and its updated_at
+ * are still the ones this call read, so a send that finds the row touched since (sent, failed, skipped, redrafted
+ * or held by another send) stops with `sending`. `onlyDrafted` is for the timer, which works from a list that can be
+ * minutes old: it sends a row only while it is still "drafted", never one that has since failed or been skipped.
+ * A row left "approved" by a send that died can be sent again once SEND_LEASE_MS has passed.
  */
-export async function sendCommentDraft(supabase: Supa, ownerId: string, id: string, text: string, workspaceId: string | null | undefined, svc: Supa | null): Promise<{ ok: boolean; error?: string; draft?: CommentDraft; answered?: boolean; sending?: boolean }> {
+export async function sendCommentDraft(supabase: Supa, ownerId: string, id: string, text: string, workspaceId: string | null | undefined, svc: Supa | null, opts: { onlyDrafted?: boolean } = {}): Promise<{ ok: boolean; error?: string; draft?: CommentDraft; answered?: boolean; sending?: boolean; alreadySent?: boolean }> {
   const d = await loadDraft(supabase, ownerId, id, workspaceId);
   if (!d) return { ok: false, error: "That comment is no longer in your inbox." };
-  if (d.status === "sent") return { ok: false, error: "This reply was already sent." };
+  if (d.status === "sent") return { ok: false, alreadySent: true, error: "This reply was already sent.", draft: d };
+  if (opts.onlyDrafted && d.status !== "drafted") return { ok: false, sending: true, error: CHANGED };
   if (d.status === "approved" && Date.now() - Date.parse(d.updated_at) < SEND_LEASE_MS) return { ok: false, sending: true, error: BEING_SENT };
   if (svc && (await answeredElsewhere(svc, d))) {
     await setAsideAnswered(supabase, ownerId, id);
     return { ok: false, answered: true, error: ANSWERED_ELSEWHERE, draft: { ...d, status: "skipped", error: ANSWERED_ELSEWHERE } };
   }
   const now = new Date().toISOString();
-  let claim = supabase.from("comment_drafts").update({ status: "approved", draft: text, updated_at: now }).eq("user_id", ownerId).eq("id", id).eq("status", d.status);
-  // A stale "approved" row is taken over by one sender only: the one that still sees the time it read.
-  if (d.status === "approved") claim = claim.eq("updated_at", d.updated_at);
-  const { data: claimed, error: claimError } = await claim.select("id");
+  // The claim: one sender moves the row, and only from exactly what it read (the status and the time of the last write).
+  const { data: claimed, error: claimError } = await supabase.from("comment_drafts").update({ status: "approved", draft: text, updated_at: now })
+    .eq("user_id", ownerId).eq("id", id).eq("status", d.status).eq("updated_at", d.updated_at).select("id");
   if (claimError) return { ok: false, error: NOT_SAVED };
-  if (!claimed?.length) return { ok: false, sending: true, error: BEING_SENT };
+  if (!claimed?.length) return { ok: false, sending: true, error: CHANGED };
   const r = await replyToComment(supabase, ownerId, d.platform, d.comment_id, text, (d as { workspace_id?: string | null }).workspace_id ?? null);
   if (r.ok) {
     await supabase.from("comment_drafts").update({ status: "sent", sent_reply_id: r.replyId, error: null, updated_at: new Date().toISOString() }).eq("user_id", ownerId).eq("id", id);
@@ -370,6 +372,8 @@ export async function redraftComment(supabase: Supa, ownerId: string, id: string
     brand,
     ownerId,
   });
-  if (d2.text || d2.skip) await supabase.from("comment_drafts").update({ draft: d2.text, status: "drafted", error: d2.skip ? SUGGEST_SKIP : null, updated_at: new Date().toISOString() }).eq("user_id", ownerId).eq("id", id);
+  // Written only if the row is still as it was read: a reply sent (or being sent) while the suggestion was drafted
+  // is not reopened, which would let the comment be answered a second time.
+  if (d2.text || d2.skip) await supabase.from("comment_drafts").update({ draft: d2.text, status: "drafted", error: d2.skip ? SUGGEST_SKIP : null, updated_at: new Date().toISOString() }).eq("user_id", ownerId).eq("id", id).eq("status", d.status).eq("updated_at", d.updated_at);
   return d2;
 }

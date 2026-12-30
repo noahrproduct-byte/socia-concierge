@@ -68,7 +68,9 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
       const j = await res.json();
       if (action === "send") {
         if (j?.answered) patch(d.id, { status: "skipped", error: j.error ?? ANSWERED_ELSEWHERE });
-        // Another send holds this comment (the automatic replies, or a second tap): say so and leave the row as it is.
+        // The reply already went out (the automatic replies, or another tab): show it as sent, with the text that was sent.
+        else if (j?.alreadySent) patch(d.id, { status: "sent", draft: j.draft?.draft ?? d.draft, sent_reply_id: j.draft?.sent_reply_id ?? null, sent_automatically: j.draft?.sent_automatically ?? null, error: null });
+        // Another send holds this comment, or it changed a moment ago: say so and leave the row as it is.
         else if (j?.sending) setErrors((m) => ({ ...m, [d.id]: j.error ?? "This reply is already being sent." }));
         else if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
         else patch(d.id, { status: "sent", draft: text, sent_reply_id: j.draft?.sent_reply_id ?? null, error: null });

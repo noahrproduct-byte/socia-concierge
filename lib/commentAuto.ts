@@ -100,13 +100,14 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
     if (await answeredElsewhere(svc, d)) { await setAsideAnswered(svc, ownerId, d.id); continue; }
     const slot = await rateHit(`comment-auto:${ownerId}:${workspaceId ?? NONE}`, 3600, HOURLY_CAP);
     if (slot !== "ok") { out.capped = slot === "limited"; break; }
-    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc);
+    // The list above can be minutes old by now: a row is sent only while it is still "drafted".
+    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc, { onlyDrafted: true });
     if (r.ok) {
       await svc.from("comment_drafts").update({ sent_automatically: true }).eq("user_id", ownerId).eq("id", d.id);
       out.sent++;
-    } else if (!r.answered && !r.sending) {
-      // A comment SOCIA already answered from another account is set aside, and one another send holds is that
-      // send's to report: neither is a failure.
+    } else if (!r.answered && !r.sending && !r.alreadySent) {
+      // A comment SOCIA already answered from another account is set aside; one that another send holds, has sent,
+      // or that changed since the list was read is that other writer's to report. None of those is a failure.
       out.failed++;
     }
   }
