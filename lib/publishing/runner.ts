@@ -11,6 +11,7 @@ import { CAPABILITIES } from "./capabilities";
 import type { ContentItem, Destination, DestinationStatus, Platform } from "./types";
 import { claimDestination, listDue, loadItem, refreshParent, updateDestination, MissingTableError, type DueDestination } from "./db";
 import { getEntitlements, checkFeature, type Entitlements } from "../entitlements";
+import { INTERRUPTED_MESSAGE, UNCONFIRMED_CODE } from "./unconfirmed";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -147,6 +148,18 @@ export function claimPlan(d: Pick<Destination, "platform" | "status" | "external
   const t = d.updatedAt ? new Date(d.updatedAt).getTime() : NaN;
   if (Number.isFinite(t) && now.getTime() - t < CLAIM_LEASE_MS) return "busy";
   return "resume";
+}
+
+/**
+ * The least time a run must have left before it starts a Facebook post. Facebook takes a post in one call, and a call
+ * cut short leaves SOCIA unable to tell whether the post went out (lib/publishing/adapters/facebook.ts). A row passed
+ * over here is untouched and is picked up by the next run.
+ */
+export const FACEBOOK_MIN_START_MS = 20_000;
+
+/** Whether this run should leave a Facebook post that has not been started for the next run. Pure. */
+export function tooLateToStart(d: Pick<Destination, "platform" | "status" | "externalPostId">, budgetMs: number): boolean {
+  return d.platform === "facebook" && !d.externalPostId && !IN_FLIGHT.includes(d.status) && budgetMs < FACEBOOK_MIN_START_MS;
 }
 
 export type SweepDecision = "demote" | "missed" | "stale_upload" | "run";
@@ -392,12 +405,15 @@ export async function runDueDestinations(svc: Supa, opts: { now: Date; budgetMs:
         continue;
       }
       if (decision === "stale_upload") {
-        await updateDestination(svc, d.id, { status: "failed", errorCode: "upload_stale", errorMessage: STALE_UPLOAD_MESSAGE, nextRetryAt: null });
+        // A Facebook row this old was sent, or not, by a run that stopped: "retry to upload again" could post it twice.
+        const fb = d.platform === "facebook";
+        await updateDestination(svc, d.id, { status: "failed", errorCode: fb ? UNCONFIRMED_CODE : "upload_stale", errorMessage: fb ? INTERRUPTED_MESSAGE : STALE_UPLOAD_MESSAGE, nextRetryAt: null });
         await refreshParent(svc, d.postId);
         row.result = "failed: upload stale";
         continue;
       }
       if (awaitingBrowser(d, now)) { row.result = "waiting: browser upload"; continue; }
+      if (tooLateToStart(d, Math.min(STEP_BUDGET_MS, deadline - Date.now() - 1_000))) { row.result = "waiting: not enough time left in this run"; continue; }
       // The post must belong to the destination's owner: a destination planted
       // on someone else's post is never published (and never touches it).
       const item = await loadItem(svc, d.postId, d.userId);
