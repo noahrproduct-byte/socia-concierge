@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL_FAILED_MIN, allFailed } from "./jobHealth";
-import { autoRepliesFailed, autopilotFailed, dailyInsightsFailed, dailySnapshotFailed, platformSyncFailed, repostFailed, weeklyPlansFailed } from "./jobVerdicts";
+import { autoRepliesFailed, dailyInsightsFailed, dailySnapshotFailed, platformSyncFailed, repostFailed, weeklyPlansFailed } from "./jobVerdicts";
 import { notDueCount } from "./igSyncJob";
 
 describe("allFailed", () => {
@@ -79,6 +79,8 @@ describe("each job's own result", () => {
     expect(autoRepliesFailed({ ...run, notEntitled: 1, errors: 3 })).toBeNull();
     expect(autoRepliesFailed({ ...run, overBudget: 1, errors: 2 })).toBeNull();
     expect(autoRepliesFailed({ ...run, errors: 3, outOfTime: 1 })).toBeNull();
+    // Two opted-in brands throw while thirty other inboxes sync in the same run: the job works.
+    expect(autoRepliesFailed({ ...run, errors: 2, inboxesSynced: 30 })).toBeNull();
   });
 
   it("daily insights: a brand that was not due was refreshed lately", () => {
@@ -87,6 +89,8 @@ describe("each job's own result", () => {
     expect(dailyInsightsFailed({ ...run, brands: 2 })).toBe("Nothing got through: 2 brands failed.");
     expect(dailyInsightsFailed({ ...run, brands: 2, refreshed: 1, errors: 1 })).toBeNull();
     expect(dailyInsightsFailed({ ...run, brands: 4, due: 4, outOfTime: 2 })).toBeNull();
+    // A YouTube brand put off to a later run was due and not reached.
+    expect(dailyInsightsFailed({ ...run, brands: 3, due: 3, deferredYouTube: 1 })).toBeNull();
   });
 
   it("weekly plans: the timer's run only reminds, so a reminder or a skip got through", () => {
@@ -107,18 +111,8 @@ describe("each job's own result", () => {
     expect(repostFailed({ brands: 3, drafts: 0, skipped: { error: 2, time_budget: 1 } })).toBeNull();
   });
 
-  it("Autopilot: a brand looked at or passed over, or a video made or held, got through", () => {
-    const run = { analysed: 0, looked: 0, skipped: 0, errors: 2, recovered: 0, made: null as string | null };
-    expect(autopilotFailed(run)).toBe("Nothing got through: 2 brands failed.");
-    expect(autopilotFailed({ ...run, made: "failed" })).toBe("Nothing got through: 2 brands failed.");
-    expect(autopilotFailed({ ...run, made: "created" })).toBeNull();
-    expect(autopilotFailed({ ...run, made: "held:limit" })).toBeNull();
-    expect(autopilotFailed({ ...run, skipped: 1 })).toBeNull();
-    expect(autopilotFailed({ ...run, looked: 3, errors: 0 })).toBeNull();
-  });
-
   it("a run stopped by its budget, or a result of another shape, stays a good run", () => {
-    for (const f of [platformSyncFailed, dailySnapshotFailed, autoRepliesFailed, dailyInsightsFailed, weeklyPlansFailed, repostFailed, autopilotFailed]) {
+    for (const f of [platformSyncFailed, dailySnapshotFailed, autoRepliesFailed, dailyInsightsFailed, weeklyPlansFailed, repostFailed]) {
       expect(f({ stopped: "job_budget" })).toBeNull();
       expect(f(null)).toBeNull();
       expect(f("done")).toBeNull();

@@ -11,6 +11,8 @@
 //   one health row, so failing it would hide the working platforms. It needs a row per platform.
 // - The AI poll: a stuck job is polled again every minute while finished ones drop out, and its error count also holds
 //   upload clean-up, so its counts cannot tell a dead poll from two stuck jobs.
+// - Autopilot: it only looks at brands with new footage, so its result cannot count the healthy brands that had
+//   nothing to do, and a brand whose look fails is tried again every run.
 // - Trend watch, niche scan and the studio clean-up: they report no failure counts.
 import { allFailed, type Tally } from "./jobHealth";
 
@@ -42,15 +44,18 @@ export const dailySnapshotFailed = (r: unknown): string | null => {
     unreached(r) + unreached(facebook) + unreached(youtube) + tiktokUnreached(tiktok));
 };
 
-/** Automatic replies (lib/commentAuto.ts AutoRun): brands, not single replies; one brand's lost permission is its own. */
+/**
+ * Automatic replies (lib/commentAuto.ts AutoRun): brands, not single replies; one brand's lost permission is its own.
+ * The same run then syncs every other brand's inbox, and an inbox that synced shows the job's machinery works.
+ */
 export const autoRepliesFailed = (r: unknown): string | null => allFailed([
-  { what: "brands", passed: sum(r, ["ran", "notEntitled", "overBudget"]), failed: num(r, "errors") },
+  { what: "brands", passed: sum(r, ["ran", "notEntitled", "overBudget", "inboxesSynced"]), failed: num(r, "errors") },
 ], num(r, "outOfTime"));
 
 /** Daily insights (lib/intel/dailyRun.ts DailyIntelRun). A brand that is not due was refreshed lately. */
 export const dailyInsightsFailed = (r: unknown): string | null => allFailed([
   { what: "brands", passed: num(r, "refreshed") + Math.max(0, num(r, "brands") - num(r, "due")), failed: num(r, "errors") },
-], num(r, "outOfTime"));
+], sum(r, ["outOfTime", "deferredYouTube"]));
 
 /** Weekly plans (lib/weeklyPlanJob.ts WeeklyPlanRun): the timer's run reminds, a forced run makes plans; a skip passed. */
 export const weeklyPlansFailed = (r: unknown): string | null => allFailed([
@@ -63,10 +68,4 @@ export const repostFailed = (r: unknown): string | null => {
   if (num(skipped, "settings_unreadable")) return "The repost settings could not be read.";
   const bad = sum(skipped, ["error", "draft_failed"]);
   return allFailed([{ what: "brands", passed: num(r, "drafts") + Math.max(0, total(skipped) - bad - num(skipped, "time_budget")), failed: bad }], num(skipped, "time_budget"));
-};
-
-/** Autopilot (app/api/jobs/autopilot): brands looked at or passed over, and the one video it may make or hold. */
-export const autopilotFailed = (r: unknown): string | null => {
-  const made = obj(r).made;
-  return allFailed([{ what: "brands", passed: sum(r, ["looked", "skipped"]) + (typeof made === "string" && made !== "failed" ? 1 : 0), failed: num(r, "errors") }]);
 };
