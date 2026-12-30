@@ -1,7 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { trackJob } from "@/lib/jobHealth";
-import { aiPollFailed } from "@/lib/jobVerdicts";
 import { notifyJobHealth } from "@/lib/jobHealthNotify";
 import { isCronRequest } from "@/lib/cronAuth";
 import { runOpenJobs } from "@/lib/aiStudio/runner";
@@ -16,7 +15,7 @@ export const maxDuration = 300;
 async function run(req: Request) {
   if (!isCronRequest(req)) return NextResponse.json({ error: "Not authorized." }, { status: 401 });
   const svc = createServiceClient();
-  const result = svc ? await trackJob(svc, "ai-poll", () => runOpenJobs(), { failed: aiPollFailed }) : await runOpenJobs();
+  const result = svc ? await trackJob(svc, "ai-poll", () => runOpenJobs()) : await runOpenJobs();
   console.log("[ai-poll]", JSON.stringify(result));
   // After the response: the cost ledger's overdue and uncertain reservations (lib/costLedger/sweep.ts), held to
   // SWEEP_BUDGET_MS, well under this route's limit. It never delays the poll's own answer.
