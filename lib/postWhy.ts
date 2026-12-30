@@ -8,8 +8,8 @@ import { ageWhenRead } from "./reelPace";
 
 export const TOO_YOUNG = "Under a week old when these numbers were read, so it is too early to compare it with your median.";
 export const AGE_UNKNOWN = "SOCIA doesn't know how old this post was when its numbers were read, so it isn't compared with your median yet.";
-export const LOOK_LATER = "Look again once it is a week old. Its likes and comments are still arriving.";
-export const LOOK_AFTER_SYNC = "Look again after the next sync.";
+// One line for both: it promises nothing about this post (a stale sync or a deleted post never gets new numbers).
+export const WAIT_A_WEEK = "Nothing to change yet. SOCIA compares a post with your median once its numbers are read at a week old or more.";
 
 export function postWhy(p: PostCard, baseline: number | null, usualViews: number | null, readIso: string | null) {
   const observed: string[] = [];
@@ -36,7 +36,7 @@ export function postWhy(p: PostCard, baseline: number | null, usualViews: number
   const recommendation = strong
     ? `Make a second post with the same format and hook structure as "${p.title.slice(0, 40)}" and compare it against the ${baseline ? Math.round(baseline) : "median"} baseline.`
     : tooSoon
-      ? (age === "young" ? LOOK_LATER : LOOK_AFTER_SYNC)
+      ? WAIT_A_WEEK
       : viewsButLowEng
         ? "Reach is there but people aren't reacting; add a question or a clear ask in the first line next time."
         : "Re-shoot the strongest idea in this post with a spoken or on-screen hook in the first two seconds.";

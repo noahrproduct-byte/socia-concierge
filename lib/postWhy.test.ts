@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PostCard } from "./overview";
-import { AGE_UNKNOWN, LOOK_AFTER_SYNC, LOOK_LATER, TOO_YOUNG, postWhy } from "./postWhy";
+import { AGE_UNKNOWN, TOO_YOUNG, WAIT_A_WEEK, postWhy } from "./postWhy";
 import { ageWhenRead } from "./reelPace";
 
 const READ = "2026-12-30T12:00:00.000Z";
@@ -35,19 +35,19 @@ describe("postWhy", () => {
   it("never calls a post under a week old below the median", () => {
     const w = postWhy(post({ published: daysBefore(2) }), 35, null, READ);
     expect(w.interpretation).toBe(TOO_YOUNG);
-    expect(w.recommendation).toBe(LOOK_LATER);
+    expect(w.recommendation).toBe(WAIT_A_WEEK);
     expect(w.interpretation).not.toMatch(/Below/);
   });
 
   it("does not tell a young low post that people aren't reacting", () => {
     const w = postWhy(post({ published: daysBefore(1), reach: 100_000, engagements: 5 }), 35, null, READ);
-    expect(w.recommendation).toBe(LOOK_LATER);
+    expect(w.recommendation).toBe(WAIT_A_WEEK);
   });
 
   it("does not call a post behind when the read time is missing", () => {
     const w = postWhy(post({ published: daysBefore(40) }), 35, null, null);
     expect(w.interpretation).toBe(AGE_UNKNOWN);
-    expect(w.recommendation).toBe(LOOK_AFTER_SYNC);
+    expect(w.recommendation).toBe(WAIT_A_WEEK);
   });
 
   it("still calls a young post well above the median, and a middling one around it", () => {
@@ -61,12 +61,16 @@ describe("postWhy", () => {
     expect(w.observed.some((o) => o.includes("vs. your usual"))).toBe(true);
   });
 
-  it("says nothing about the median for a post with no baseline", () => {
+  it("reads a post with no baseline as before, at any age", () => {
     const w = postWhy(post({ multiplier: null, published: daysBefore(1) }), null, null, READ);
     expect(w.interpretation).toMatch(/^Around your median/);
   });
 
+  it("promises nothing about new numbers for this post (a stale sync or a deleted post gets none)", () => {
+    expect(WAIT_A_WEEK).not.toMatch(/look again|still arriving|will/i);
+  });
+
   it("has no em dashes in the new lines", () => {
-    for (const s of [TOO_YOUNG, AGE_UNKNOWN, LOOK_LATER, LOOK_AFTER_SYNC]) expect(s).not.toMatch(/—/);
+    for (const s of [TOO_YOUNG, AGE_UNKNOWN, WAIT_A_WEEK]) expect(s).not.toMatch(/—/);
   });
 });
