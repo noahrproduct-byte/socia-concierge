@@ -52,7 +52,26 @@ function fbFail(httpStatus: number, body: any): PublishOutcome {
 
 type PostResult = { ok: true; data: Record<string, unknown> } | { ok: false; out: PublishOutcome };
 
-async function fbPost(path: string, params: Record<string, string>, budgetMs: number): Promise<PostResult> {
+/** Shown when SOCIA can't tell whether Facebook took the post. Never retried by itself: a second send could be a second post. */
+export const UNCONFIRMED_CODE = "unconfirmed";
+export const UNCONFIRMED_MESSAGE = "Facebook did not answer in time, so SOCIA can't tell whether this post went out. Check your Page before posting it again.";
+export const INTERRUPTED_MESSAGE = "SOCIA was interrupted while sending this to Facebook and can't tell whether it went out. Check your Page before posting it again.";
+
+/** The request never reached Facebook (the name did not resolve, or the connection was refused), so sending again is safe. */
+const neverSent = (err: unknown): boolean => ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(String((err as { cause?: { code?: unknown } } | null)?.cause?.code ?? ""));
+
+/**
+ * What a call that got no answer turns into. A call that creates the post (`creates`) may have been accepted before
+ * the answer was lost, and Facebook has no way to send the same post twice safely, so it is not retried: the person
+ * is told to check the Page. A call that only prepares (an unpublished photo) is retried as before. Pure.
+ */
+export function noAnswer(err: unknown, creates: boolean): PublishOutcome {
+  if (creates && !neverSent(err)) return fail(UNCONFIRMED_MESSAGE, UNCONFIRMED_CODE, false);
+  return fail(`Facebook did not respond: ${(err as Error)?.message ?? "no answer"}`, "network", true);
+}
+
+/** `creates`: this call makes the post people see (see noAnswer). Exported for tests. */
+export async function fbPost(path: string, params: Record<string, string>, budgetMs: number, creates: boolean): Promise<PostResult> {
   const timeout = Math.max(1, Math.min(CALL_TIMEOUT_MS, budgetMs));
   try {
     const res = await fetch(`${BASE}/${path}`, { method: "POST", body: new URLSearchParams(params), signal: AbortSignal.timeout(timeout) });
@@ -61,7 +80,7 @@ async function fbPost(path: string, params: Record<string, string>, budgetMs: nu
     if (!res.ok || data.error) return { ok: false, out: fbFail(res.status, data) };
     return { ok: true, data };
   } catch (err) {
-    return { ok: false, out: fail(`Facebook did not respond: ${(err as Error).message}`, "network", true) };
+    return { ok: false, out: noAnswer(err, creates) };
   }
 }
 
@@ -106,7 +125,7 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
 
   // A single video post.
   if (videos.length) {
-    const r = await fbPost(`${page}/videos`, { file_url: videos[0].url!, description: caption, access_token: token }, budget);
+    const r = await fbPost(`${page}/videos`, { file_url: videos[0].url!, description: caption, access_token: token }, budget, true);
     if (!r.ok) return r.out;
     // Facebook returns the video id; the post appears once Facebook finishes
     // transcoding. Accepted-with-an-id is our published signal.
@@ -115,7 +134,7 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
 
   // A single photo.
   if (images.length === 1) {
-    const r = await fbPost(`${page}/photos`, { url: images[0].url!, caption, published: "true", access_token: token }, budget);
+    const r = await fbPost(`${page}/photos`, { url: images[0].url!, caption, published: "true", access_token: token }, budget, true);
     if (!r.ok) return r.out;
     return published(String((r.data.post_id as string) ?? (r.data.id as string) ?? ""));
   }
@@ -124,32 +143,35 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if (images.length > 1) {
     const ids: string[] = [];
     for (const img of images) {
-      const r = await fbPost(`${page}/photos`, { url: img.url!, published: "false", access_token: token }, budget);
+      const r = await fbPost(`${page}/photos`, { url: img.url!, published: "false", access_token: token }, budget, false);
       if (!r.ok) return r.out;
       if (r.data.id) ids.push(String(r.data.id));
     }
     const params: Record<string, string> = { access_token: token };
     if (caption) params.message = caption;
     ids.forEach((id, i) => { params[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id }); });
-    const r = await fbPost(`${page}/feed`, params, budget);
+    const r = await fbPost(`${page}/feed`, params, budget, true);
     if (!r.ok) return r.out;
     return published(String(r.data.id ?? ""));
   }
 
   // Text only.
   if (!caption.trim()) return fail("Add a caption or media before publishing to Facebook.", "empty_post");
-  const r = await fbPost(`${page}/feed`, { message: caption, access_token: token }, budget);
+  const r = await fbPost(`${page}/feed`, { message: caption, access_token: token }, budget, true);
   if (!r.ok) return r.out;
   return published(String(r.data.id ?? ""));
 }
 
-/** Facebook publishes synchronously, so there is nothing to poll. If a prior
- *  pass left the destination short of a post id, run the publish again. */
+/**
+ * Facebook publishes in one call, so there is nothing to poll. A destination that is in flight with no post id means
+ * an earlier run stopped part-way (the publisher picks such a row up again after its lease). That run may have sent
+ * the post before it stopped, so it is not sent again: the person is told to check the Page.
+ */
 async function poll(ctx: PublishContext): Promise<PublishOutcome> {
   if (ctx.destination.externalPostId) {
     return { status: "published", externalPostId: ctx.destination.externalPostId, permalink: ctx.destination.permalink ?? permalinkFor(ctx.destination.externalPostId), errorCode: null, errorMessage: null };
   }
-  return publish(ctx);
+  return fail(INTERRUPTED_MESSAGE, UNCONFIRMED_CODE, false);
 }
 
 export const facebookAdapter: PublishAdapter = { platform: "facebook", publish, poll };
