@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { trackJob } from "@/lib/jobHealth";
+import { autopilotFailed } from "@/lib/jobVerdicts";
 import { isCronRequest } from "@/lib/cronAuth";
 import { budgetedJob } from "@/lib/jobBudget";
 import { brandFromRow, refreshResults, discoverBrand, dueBrands, finishOrphanFootage, lockBrand, unlockBrand } from "@/lib/autopilot/run";
@@ -65,7 +66,7 @@ async function run(req: Request) {
       }
     }
     return summary;
-  }));
+  }), { failed: autopilotFailed });
   console.log("[autopilot]", JSON.stringify(out));
   return NextResponse.json(out);
 }

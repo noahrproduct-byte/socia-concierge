@@ -87,6 +87,29 @@ export function resultError(result: unknown): string | null {
   return errorLine(err);
 }
 
+/** One part of a job's work: how many units it tried (an account, a brand, a reply) and how many of those failed. */
+export type Tally = { what: string; tried: number; failed: number };
+
+/** A single part must have tried this many before its own total failure fails the run. */
+export const PART_FAILED_MIN = 3;
+
+/**
+ * A reason when the run did its work and none of it succeeded; null otherwise. Two cases:
+ * - nothing succeeded anywhere, across two or more tries (every account, every brand);
+ * - one part tried PART_FAILED_MIN or more and all of them failed (a whole platform), even when other parts went well.
+ * One or two failures in a small part are left alone: a single expired connection is that customer's to fix, and it
+ * already raises their own alert. A run with nothing to do is a good run. Pure.
+ */
+export function allFailed(parts: (Tally | null | undefined)[]): string | null {
+  const whole = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
+  const real = parts.filter((p): p is Tally => !!p).map((p) => ({ what: p.what, tried: whole(p.tried), failed: Math.min(whole(p.failed), whole(p.tried)) })).filter((p) => p.tried > 0);
+  const tried = real.reduce((n, p) => n + p.tried, 0), failed = real.reduce((n, p) => n + p.failed, 0);
+  const say = (ps: typeof real) => ps.map((p) => `${p.failed} of ${p.tried} ${p.what}`).join(", ");
+  if (tried >= 2 && failed >= tried) return `Nothing succeeded: ${say(real)} failed.`;
+  const dead = real.filter((p) => p.tried >= PART_FAILED_MIN && p.failed >= p.tried);
+  return dead.length ? `All failed: ${say(dead)}.` : null;
+}
+
 async function write(svc: Supa, row: Record<string, unknown>): Promise<void> {
   try {
     const { error } = await svc.from("job_health").upsert(row, { onConflict: "job" });
@@ -211,7 +234,9 @@ export function jobNotices(statuses: JobStatus[], now: Date): JobNotice[] {
       out.push({ fingerprint: `job-late:${s.job}:${day}`, title: `${s.label}: stopped running`, body: `${last} It should run ${s.schedule}. ${s.affects}` });
     } else if (s.state === "failing" && (s.consecutiveFailures >= 3 || overdue)) {
       const count = s.consecutiveFailures >= 2 ? `It has failed ${s.consecutiveFailures} times in a row.` : "Its latest run failed.";
-      out.push({ fingerprint: `job-failing:${s.job}:${day}`, title: `${s.label}: ${s.consecutiveFailures >= 3 ? "keeps failing" : "failed"}`, body: `${count} ${last} ${s.affects}` });
+      // The stored reason is already one safe line (errorLine); the admin page shows the same text.
+      const why = s.lastError ? ` Reason: ${s.lastError}` : "";
+      out.push({ fingerprint: `job-failing:${s.job}:${day}`, title: `${s.label}: ${s.consecutiveFailures >= 3 ? "keeps failing" : "failed"}`, body: `${count}${why} ${last} ${s.affects}` });
     }
   }
   return out;

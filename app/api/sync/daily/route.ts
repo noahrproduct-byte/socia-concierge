@@ -7,6 +7,7 @@ import { runAlertDetection } from "@/lib/alertRun";
 import { recordCompetitorSnapshots } from "@/lib/competitorHistory";
 import { runTikTokDailySync } from "@/lib/tiktokSync";
 import { trackJob } from "@/lib/jobHealth";
+import { dailySnapshotFailed } from "@/lib/jobVerdicts";
 import { isCronRequest } from "@/lib/cronAuth";
 
 export const runtime = "nodejs";
@@ -22,7 +23,7 @@ async function run(req: Request) {
   const svc = createServiceClient();
   if (!svc) return NextResponse.json({ error: "SUPABASE_SERVICE_ROLE_KEY is not set." }, { status: 503 });
   const now = new Date();
-  return NextResponse.json(await trackJob(svc, "daily-snapshot", () => dailyWork(svc, now)));
+  return NextResponse.json(await trackJob(svc, "daily-snapshot", () => dailyWork(svc, now), { failed: dailySnapshotFailed }));
 }
 
 async function dailyWork(svc: NonNullable<ReturnType<typeof createServiceClient>>, now: Date) {
