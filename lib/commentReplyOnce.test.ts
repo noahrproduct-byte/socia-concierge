@@ -9,24 +9,27 @@ vi.mock("./facebookSync", () => ({ getFbSnapshot: async () => null }));
 vi.mock("./instagramSync", () => ({ getIgSnapshot: async () => null, getActiveConnection: async () => null }));
 vi.mock("./comments", () => ({ fetchFacebookComments: async () => ({ comments: [] }), fetchInstagramComments: async () => ({ comments: [] }), replyToComment: (...a: unknown[]) => replyToComment(...(a as [])) }));
 
-import { ANSWERED_ELSEWHERE, answeredElsewhere, sendCommentDraft } from "./commentDrafts";
+import { ANSWERED_ELSEWHERE, BEING_SENT, NOT_SAVED, SEND_LEASE_MS, answeredElsewhere, sendCommentDraft } from "./commentDrafts";
 
 type Row = { id: string; user_id: string; workspace_id: string | null; platform: "instagram" | "facebook"; comment_id: string; status: string; draft: string | null; sent_reply_id?: string | null; error?: string | null };
 
 /** A small stand-in for the comment_drafts table: `as` limits reads and writes to one owner, as the signed-in client does. */
-function table(rows: Row[], as?: string, opts: { failReads?: boolean } = {}) {
+function table(rows: Row[], as?: string, opts: { failReads?: boolean; failWrites?: boolean } = {}) {
   const from = () => {
     const filters: ((r: Row) => boolean)[] = as ? [(r) => r.user_id === as] : [];
     let patch: Partial<Row> | null = null;
+    let returning = false;
     let cap = Infinity;
     const run = () => {
       if (opts.failReads && !patch) return { data: null, error: { message: "down" } };
+      if (opts.failWrites && patch) return { data: null, error: { message: "down" } };
       const hit = rows.filter((r) => filters.every((f) => f(r)));
-      if (patch) { hit.forEach((r) => Object.assign(r, patch)); return { data: null, error: null }; }
+      // As the database does: the rows are matched as they stand, then changed; `select` after `update` hands them back.
+      if (patch) { hit.forEach((r) => Object.assign(r, patch)); return { data: returning ? hit.map((r) => ({ id: r.id })) : null, error: null }; }
       return { data: hit.slice(0, cap), error: null };
     };
     const q = {
-      select: () => q,
+      select: () => { if (patch) returning = true; return q; },
       update: (p: Partial<Row>) => { patch = p; return q; },
       eq: (k: keyof Row, v: unknown) => { filters.push((r) => r[k] === v); return q; },
       neq: (k: keyof Row, v: unknown) => { filters.push((r) => r[k] !== v); return q; },
@@ -39,7 +42,7 @@ function table(rows: Row[], as?: string, opts: { failReads?: boolean } = {}) {
   return { from } as never;
 }
 
-const row = (o: Partial<Row>): Row => ({ id: "d1", user_id: "owner-a", workspace_id: "ws-a", platform: "instagram", comment_id: "c1", status: "drafted", draft: "Thank you!", ...o });
+const row = (o: Partial<Row> & { updated_at?: string }): Row => ({ id: "d1", user_id: "owner-a", workspace_id: "ws-a", platform: "instagram", comment_id: "c1", status: "drafted", draft: "Thank you!", updated_at: "2026-11-01T00:00:00.000Z", ...o } as Row);
 
 beforeEach(() => replyToComment.mockClear());
 
@@ -84,5 +87,56 @@ describe("sendCommentDraft: a comment is answered once", () => {
     const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", null);
     expect(r.ok).toBe(true);
     expect(replyToComment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("sendCommentDraft: one send per comment, however many start at once", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+  it("two sends of one draft at the same moment reply once; the other is told it is being sent", async () => {
+    const rows = [row({})];
+    const both = await Promise.all([
+      sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows)),
+      sendCommentDraft(table(rows), "owner-a", "d1", "Thank you!", "ws-a", table(rows)),
+    ]);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toMatchObject({ ok: false, sending: true, error: BEING_SENT });
+    expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "reply-1" });
+  });
+
+  it("a draft another send holds is left alone: nothing is sent and the row is not touched", async () => {
+    const held = ago(5_000);
+    const rows = [row({ status: "approved", updated_at: held })];
+    const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows));
+    expect(r).toMatchObject({ ok: false, sending: true, error: BEING_SENT });
+    expect(replyToComment).not.toHaveBeenCalled();
+    expect(rows[0]).toMatchObject({ status: "approved", updated_at: held });
+  });
+
+  it("a draft left held by a send that died can be sent once the hold has run out, by one sender only", async () => {
+    const rows = [row({ status: "approved", updated_at: ago(SEND_LEASE_MS + 1_000) })];
+    const both = await Promise.all([
+      sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows)),
+      sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows)),
+    ]);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toMatchObject({ sending: true });
+  });
+
+  it("a failed reply can be sent again", async () => {
+    const rows = [row({ status: "failed", error: "The platform rejected the reply." })];
+    const r = await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Thank you!", "ws-a", table(rows));
+    expect(r.ok).toBe(true);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the hold cannot be saved, nothing is sent", async () => {
+    const rows = [row({})];
+    const r = await sendCommentDraft(table(rows, "owner-a", { failWrites: true }), "owner-a", "d1", "Thank you!", "ws-a", null);
+    expect(r).toEqual({ ok: false, error: NOT_SAVED });
+    expect(replyToComment).not.toHaveBeenCalled();
+    expect(rows[0].status).toBe("drafted");
   });
 });

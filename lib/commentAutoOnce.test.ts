@@ -25,14 +25,16 @@ function table(rows: Row[]) {
   const from = () => {
     const filters: ((r: Row) => boolean)[] = [];
     let patch: Record<string, unknown> | null = null;
+    let returning = false;
     let cap = Infinity;
     const run = () => {
       const hit = rows.filter((r) => filters.every((f) => f(r)));
-      if (patch) { hit.forEach((r) => Object.assign(r, patch)); return { data: null, error: null }; }
+      // As the database does: the rows are matched as they stand, then changed; `select` after `update` hands them back.
+      if (patch) { hit.forEach((r) => Object.assign(r, patch)); return { data: returning ? hit.map((r) => ({ id: r.id })) : null, error: null }; }
       return { data: hit.slice(0, cap), error: null };
     };
     const q = {
-      select: () => q,
+      select: () => { if (patch) returning = true; return q; },
       update: (p: Record<string, unknown>) => { patch = p; return q; },
       eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return q; },
       neq: (k: string, v: unknown) => { filters.push((r) => r[k] !== v); return q; },
@@ -73,5 +75,17 @@ describe("autoReplyBrand: a comment already answered from another SOCIA account"
     expect(replyToComment).toHaveBeenCalledTimes(1);
     expect(rows[0]).toMatchObject({ status: "sent", sent_automatically: true });
     expect(rows[1].status).toBe("drafted");
+  });
+});
+
+describe("autoReplyBrand: two runs at the same moment", () => {
+  it("answer each comment once, and the run that lost the comment does not count it as a failure", async () => {
+    const rows = [row({ updated_at: "2026-11-08T23:30:00.000Z" })];
+    const db = table(rows);
+    const [a, b] = await Promise.all([autoReplyBrand(db, "owner-b", "ws-b", on, now), autoReplyBrand(db, "owner-b", "ws-b", on, now)]);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
+    expect(a.sent + b.sent).toBe(1);
+    expect(a.failed + b.failed).toBe(0);
+    expect(rows[0]).toMatchObject({ status: "sent", sent_automatically: true });
   });
 });

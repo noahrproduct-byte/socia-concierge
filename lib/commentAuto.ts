@@ -104,8 +104,9 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
     if (r.ok) {
       await svc.from("comment_drafts").update({ sent_automatically: true }).eq("user_id", ownerId).eq("id", d.id);
       out.sent++;
-    } else if (!r.answered) {
-      // A comment SOCIA already answered from another account is set aside, not a failure.
+    } else if (!r.answered && !r.sending) {
+      // A comment SOCIA already answered from another account is set aside, and one another send holds is that
+      // send's to report: neither is a failure.
       out.failed++;
     }
   }
