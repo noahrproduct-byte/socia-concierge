@@ -72,7 +72,7 @@ const d = {
     followers: series("followers", "Followers", (i) => 3200 + i * 7),
   },
   summaries: [{ platform: "instagram", connected: true, label: "Instagram", audience: 3412, audienceLabel: "followers", views: 84200, viewsNote: null, engagement: 5230, contentPublished: 8 }],
-  insights: [], top: [...posts].sort((a, b) => (b.views ?? 0) - (a.views ?? 0)), posts, baseline: 400, medianViews: 5150, mediaReadAt: iso(0.2),
+  insights: [], top: [...posts].sort((a, b) => (b.views ?? 0) - (a.views ?? 0)), posts, baseline: 400, usualViews: { value: 5150, kind: "Reel" }, mediaReadAt: iso(0.2),
   // The old Home's plan line, and Calendar posts no plan post stands for (made up): they join the week's days.
   focus: { planId: "lab-plan", headline: "Show the kitchen more: your behind-the-scenes Reels beat everything else.", createdAt: iso(1), outcomeLine: "1 of 6 posted · best: Monday at 2.1x your median",
     tiles: [{ icon: "video", label: "Format", title: "More kitchen Reels.", detail: "They got 2.1x your usual views." }, { icon: "users", label: "People", title: "Put the team on camera.", detail: "Faces got more comments." }] },

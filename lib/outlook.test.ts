@@ -83,10 +83,10 @@ describe("the estimate", () => {
 
 describe("the replay that decides how much to trust the score", () => {
   it("forecasts each Reel only from Reels that had already settled when it went out", () => {
-    // Posted daily: the two Reels before each are still settling, so they can't inform it.
-    expect(backtest(run(BASELINE_MIN + 6, () => ({ views: 1000 }), 1))!.n).toBe(4);
-    // Every 4 days: all the Reels before each have settled.
-    expect(backtest(run(BASELINE_MIN + 6, () => ({ views: 1000 }), 4))!.n).toBe(6);
+    // Posted daily: the six Reels before each are still inside their first week, so they can't inform it.
+    expect(backtest(run(BASELINE_MIN + 10, () => ({ views: 1000 }), 1))!.n).toBe(4);
+    // Every 7 days: all the Reels before each have settled.
+    expect(backtest(run(BASELINE_MIN + 6, () => ({ views: 1000 }), 7))!.n).toBe(6);
   });
   it("is low confidence when there are too few replays, with the count in the reason", () => {
     const m = buildModel(run(BASELINE_MIN + 5, (i) => ({ views: 900 + (i % 5) * 60 })), 0);

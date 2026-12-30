@@ -206,7 +206,6 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     // Trial Reels SOCIA published are labelled from its own record.
     const trials = await trialReelsByMedia(ctx.client, ctx.ownerId, posts.map((p) => p.id));
     for (const p of posts) p.trial = trials.get(p.id) ?? null;
-    const medianViews = median(posts.map((p) => p.views).filter((v): v is number => v != null));
 
     const kpisAll = buildKpis({ media, daily: dailyRows, followers, days, now });
     const kpis = (["views", "engagement_rate", "followers", "reach"] as const).map((id) => kpisAll.find((k) => k.id === id)!);
@@ -304,7 +303,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
     const nextStep = gaps[0]?.action ?? insights[0]?.recommendation ?? null;
 
     const d: AnalyticsData = {
-      handle: snap!.username ?? null, rangeLabel, rangeDays: days, maxDays, today, firstDataDay, kpis, series, gains, insights, gaps, lockedGaps, posts, library, baseline, medianViews, breakdown, platforms, demo,
+      handle: snap!.username ?? null, rangeLabel, rangeDays: days, maxDays, today, firstDataDay, kpis, series, gains, insights, gaps, lockedGaps, posts, library, baseline, mediaReadAt: snap!.media_read_at ?? null, breakdown, platforms, demo,
       timed, followers, followerPoints: fPoints, engagement, formats, graphAccounts, gate, changes, nextStep,
     };
     // A locked comparison is removed from the payload, not just hidden.

@@ -118,7 +118,8 @@ export async function loadManager(ctx: Ctx, ent: Entitlements, opts: { firstName
     .map((p) => ({ id: p.id, at: p.scheduled_at, status: p.status, title: displayTitle(p.caption) === "(no caption)" ? labels.get(p.id) ?? "Untitled post" : displayTitle(p.caption) }));
 
   const sample = sampleOf(read.src), works = whatWorks(sample);
-  const posts = postsFrom(sample, pictures(read.src)), performance = performanceFrom(posts);
+  // Instagram's ages are measured when its numbers were read, never from today (lib/reelPace.ts).
+  const posts = postsFrom(sample, pictures(read.src)), performance = performanceFrom(posts, now, read.src.ig ? { instagram: read.src.ig.snap.media_read_at ?? null } : undefined);
   const connected = read.rows.filter((r) => r.connected).map((r) => r.platform as GoalPlatform);
   const week = weekFrom({ plan, outcome, upcoming, teamWaiting: waitingTeam, now, tz });
   const strategy = strategyFrom(state, works, connected.length ? worksGap(sample) : null);

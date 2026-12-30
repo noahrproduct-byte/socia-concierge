@@ -14,6 +14,7 @@ import { anthropic, modelFor, effortFor } from "./anthropic";
 import { TASKS } from "./ai/tasks";
 import { recordAiUsage } from "./aiUsage";
 import { getIgSnapshot, type IgMediaItem } from "./instagramSync";
+import { timesUsual, type Viewed } from "./reelPace";
 import { listTracked } from "./trackedCompetitors";
 import { competitorScopeId, updateWorkspace } from "./workspaces";
 import { igCompetitorRows } from "./igCompetitorData";
@@ -75,12 +76,20 @@ const median = (xs: number[]) => {
 };
 
 /** The account's own Reels to read: its best against its own median (animated first when it makes them), then its newest. */
-function ownCandidates(media: IgMediaItem[], animatedIds: Set<string>, handle: string): Candidate[] {
-  const reels = media.filter((m) => m.id && !m.collab_owner && (m.media_product_type === "REELS" || m.media_type === "VIDEO") && readableVideo(m.media_url));
+function ownCandidates(media: IgMediaItem[], animatedIds: Set<string>, handle: string, readIso: string | null): Candidate[] {
+  const ownReels = media.filter((m) => m.id && !m.collab_owner && (m.media_product_type === "REELS" || m.media_type === "VIDEO"));
+  const reels = ownReels.filter((m) => readableVideo(m.media_url));
   const val = (m: IgMediaItem) => m.insights?.views ?? (m.like_count ?? 0) + (m.comments_count ?? 0);
-  const usual = median(reels.map(val)) ?? 0;
+  // "x your usual views" by the one rule (lib/reelPace.ts): views only, against the other own Reels a week or older
+  // when the numbers were read, this Reel left out; no multiple when that can't be said.
+  // Every own Reel counts toward the usual, as on Home, whether or not its video file can be read here.
+  const viewed: Viewed[] = ownReels.map((m) => ({ id: m.id!, views: m.insights?.views ?? null, published: m.timestamp ?? "" }));
+  const multipleOf = (m: IgMediaItem) => {
+    const t = timesUsual(viewed.find((v) => v.id === m.id)!, viewed, readIso);
+    return t ? Math.round(t.times * 10) / 10 : null;
+  };
   const toSource = (m: IgMediaItem): Candidate => ({
-    source: { id: m.id!, from: "own", account: `@${handle}`, permalink: m.permalink ?? null, thumb: m.thumbnail_url ?? null, views: m.insights?.views ?? null, multiple: usual > 0 ? Math.round((val(m) / usual) * 10) / 10 : null, seconds: null },
+    source: { id: m.id!, from: "own", account: `@${handle}`, permalink: m.permalink ?? null, thumb: m.thumbnail_url ?? null, views: m.insights?.views ?? null, multiple: multipleOf(m), seconds: null },
     video: m.media_url!, frames: OWN_FRAMES, own: true,
   });
   const best = [...reels].sort((a, b) => Number(animatedIds.has(b.id!)) - Number(animatedIds.has(a.id!)) || val(b) - val(a)).slice(0, OWN_REELS - 2);
@@ -249,7 +258,7 @@ export async function readVideoStyle(ctx: Ctx, opts: { now?: Date; fresh?: boole
   const animatedIds = new Set((detail.growth?.understanding?.visual?.formats ?? []).filter((f) => f.made === "animated").flatMap((f) => f.ids));
   const memory = await readStyleMemory(ctx).catch(() => null);
   const ownStyle = memory?.own?.style ?? (animatedIds.size ? "animated" : null);
-  const own = ownCandidates(snap.media, animatedIds, snap.username);
+  const own = ownCandidates(snap.media, animatedIds, snap.username, snap.media_read_at ?? null);
   if (own.length < 2) return { style: null, reason: "SOCIA needs at least two of your Reels to read your style." };
   const comp = await competitorCandidates(ctx, ownStyle && ownStyle !== "mixed" ? ownStyle : null);
 

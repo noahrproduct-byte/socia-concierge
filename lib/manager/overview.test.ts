@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, strategyFrom, type PostView, type ProgressView, type WeekView } from "./overview";
+import { againstUsual, countsFrom, likeTextFor, performanceFrom, postsFrom, refOf, sinceFrom, strategyFrom, type PostView, type ProgressView, type WeekView } from "./overview";
 import { commit, makeChange, undo, type BrandState } from "./changes";
 import { managerLines, readMemory, readRef } from "./memory";
 import { readChanges } from "./converse";
@@ -33,28 +33,53 @@ describe("postsFrom", () => {
 
 describe("performanceFrom", () => {
   it("is null with fewer than three comparable posts", () => {
-    expect(performanceFrom([post(1, 100), post(2, 200), post(3, null)])).toBeNull();
+    expect(performanceFrom([post(1, 100), post(2, 200), post(3, null)], NOW)).toBeNull();
   });
 
-  it("keeps one platform and one number, oldest first, against their median", () => {
-    const ps = [post(1, 300), post(2, 100), post(3, 900), post(4, 200), post(5, 50, { platform: "youtube" })];
-    const p = performanceFrom(ps)!;
-    expect(p.platform).toBe("Instagram");
-    expect(p.metricName).toBe("views");
+  it("keeps one platform, one number and one kind, oldest first", () => {
+    const ps = [post(1, 300), post(2, 100), post(3, 900), post(4, 200), post(5, 50, { platform: "youtube" }), post(6, 7, { format: "Photo" })];
+    const p = performanceFrom(ps, NOW)!;
+    expect(p).toMatchObject({ platform: "Instagram", metricName: "views", kind: "video" });
     expect(p.posts.map((x) => x.id)).toEqual(["p4", "p3", "p2", "p1"]);
-    expect(p.median).toBe(250);
     expect(p.best.id).toBe("p3");
+  });
+
+  // One rule for "your usual" everywhere (lib/reelPace.ts; docs/team/decisions.md 2026-12-29).
+  it("states the usual only from posts a week or older, and needs five of them", () => {
+    // p1 to p3 are 2, 4 and 6 days old; p4 to p8 are 8 to 16 days old.
+    const young = [post(1, 9_000), post(2, 8_000), post(3, 7_000)];
+    const old = [post(4, 100), post(5, 200), post(6, 300), post(7, 400), post(8, 500)];
+    expect(performanceFrom([...young, ...old.slice(0, 4)], NOW)!.median).toBeNull();
+    const p = performanceFrom([...young, ...old], NOW)!;
+    expect(p.median).toBe(300);
+    // The best post is read against the others: its own number is left out.
+    expect(p.best.id).toBe("p1");
+    expect(p.bestTimes).toBe(30);
+    const settledBest = performanceFrom([...old, post(9, 5_000)], NOW)!;
+    expect(settledBest.median).toBe(350);
+    expect(settledBest.bestTimes).toBeCloseTo(5_000 / 300);
+  });
+
+  it("measures Instagram's ages when its numbers were read, and states no usual without a read time", () => {
+    const ps = [post(1, 9_000), post(4, 100), post(5, 200), post(6, 300), post(7, 400), post(8, 500)];
+    // Read five days ago: only the posts 12 or more days old today were a week old then (p6, p7, p8).
+    expect(performanceFrom(ps, NOW, { instagram: at(5) })!).toMatchObject({ median: null, readAt: at(5) });
+    expect(performanceFrom(ps, NOW, { instagram: at(0) })!.median).toBe(300);
+    expect(performanceFrom(ps, NOW, { instagram: null })!).toMatchObject({ median: null, bestTimes: null, readAt: null });
+    // A platform SOCIA holds no read time for is measured from now.
+    expect(performanceFrom(ps, NOW, {})!.median).toBe(300);
   });
 
   it("never mixes views with interactions", () => {
     const ps = [post(1, 300), post(2, 100), post(3, 5, { metricName: "interactions" }), post(4, 6, { metricName: "interactions" })];
-    expect(performanceFrom(ps)).toBeNull();
+    expect(performanceFrom(ps, NOW)).toBeNull();
   });
 });
 
 describe("sinceFrom", () => {
-  const ps = [post(0.5, 2_000, { date: at(0.5) }), post(1, 300), post(3, 400), post(4, 500), post(5, 450)];
-  const perf = performanceFrom(ps);
+  const old = [post(4, 300), post(5, 400), post(6, 500), post(7, 450), post(8, 350)];
+  const ps = [post(0.5, 2_000, { date: at(0.5) }), post(1, 300), ...old];
+  const perf = performanceFrom(ps, NOW);
 
   it("says nothing without a last visit or within six hours of it", () => {
     expect(sinceFrom(null, ps, perf, NOW)).toBeNull();
@@ -65,7 +90,24 @@ describe("sinceFrom", () => {
     const s = sinceFrom(at(2.5), ps, perf, NOW)!;
     expect(s.posts.map((p) => p.id)).toEqual(["p0.5", "p1"]);
     expect(s.lines[0]).toBe("2 posts went out.");
-    expect(s.lines[1]).toBe('"Post 0.5" has 2,000 views so far, above your usual 450.');
+    expect(s.lines[1]).toBe('"Post 0.5" has 2,000 views so far, above your usual 400.');
+  });
+
+  it("never calls a post under a week old behind, and states no usual without five older posts", () => {
+    const slow = [post(1, 10), ...old];
+    expect(sinceFrom(at(3), slow, performanceFrom(slow, NOW), NOW)!.lines[1]).toBe('"Post 1" has 10 views so far.');
+    const few = [post(1, 9_000), post(2, 10), post(3, 20)];
+    expect(sinceFrom(at(3), few, performanceFrom(few, NOW), NOW)!.lines[1]).toBe('"Post 1" has 9,000 views so far.');
+  });
+
+  it("compares a pointed-at post only with its own platform, number and kind", () => {
+    const all = [...ps, post(9, 600), post(20, 9, { format: "Photo" }), post(21, 50_000, { platform: "tiktok" })];
+    expect(againstUsual(post(20, 9, { format: "Photo" }), all, perf)).toBeNull();
+    expect(againstUsual(post(21, 50_000, { platform: "tiktok" }), all, perf)).toBeNull();
+    // A week-old post is read against the others, its own number left out; a young one is never read as behind.
+    expect(againstUsual(old[0], all, perf)).toMatchObject({ usual: 450, settled: true });
+    expect(againstUsual(post(1, 300), all, perf)).toBeNull();
+    expect(againstUsual(post(0.5, 2_000, { date: at(0.5) }), all, perf)).toMatchObject({ usual: 425, settled: false });
   });
 
   it("says when nothing went out", () => {

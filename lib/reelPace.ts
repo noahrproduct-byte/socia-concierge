@@ -16,7 +16,10 @@ export const MIN_OTHERS = 5;
 /** The account's own Reels, newest first (posts arrive newest first from lib/overview.ts postCards). */
 export const ownReels = (posts: PostCard[]): PostCard[] => posts.filter((p) => p.isVideo && !p.collabWith);
 
-const ageAt = (p: PostCard, readMs: number) => readMs - Date.parse(p.published);
+/** What the rule needs of a post. */
+export type Viewed = Pick<PostCard, "id" | "views" | "published">;
+
+const ageAt = (p: Viewed, readMs: number) => readMs - Date.parse(p.published);
 
 function median(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -26,7 +29,7 @@ function median(xs: number[]): number | null {
 }
 
 /** The middle views of the other own Reels that were a week or older when read; null with fewer than MIN_OTHERS. */
-export function usualFor(reel: PostCard, reels: PostCard[], readMs: number): number | null {
+export function usualFor(reel: Viewed, reels: Viewed[], readMs: number): number | null {
   const others = reels
     .filter((r) => r.id !== reel.id && r.views != null && ageAt(r, readMs) >= SETTLED_DAYS * DAY_MS)
     .map((r) => r.views as number);
@@ -54,4 +57,60 @@ export function reelVerdict(reel: PostCard, reels: PostCard[], readIso: string |
   if (r > 0.8) return { label: "About your usual", spoken: "About your usual", tone: "even" };
   if (r < 0.1) return { label: "Well below your usual", spoken: "Well below your usual", tone: "down" };
   return { label: `${times(r)}× your usual`, spoken: `${times(r)} times your usual`, tone: "down" };
+}
+
+// ---- the same rule for any post, and for one number on a tile ----
+// "Your usual views" is worked out this way everywhere (docs/team/decisions.md, 2026-12-29): the post drawer, the
+// Home tile and Analytics call these; lib/outlook.ts and lib/manager/overview.ts follow the same week and the same
+// minimum for their own shapes of post.
+
+/** The account's own posts of the same kind as `p`: Reels with Reels, photo posts with photo posts. */
+export const sameKind = (p: PostCard, posts: PostCard[]): PostCard[] => posts.filter((o) => o.isVideo === p.isVideo && !o.collabWith);
+
+const readMsOf = (readIso: string | null): number | null => {
+  const ms = readIso ? Date.parse(readIso) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** The usual views for `p`: the middle views of the account's other posts of its kind (usualFor). Null without a read time. */
+export function usualViewsFor(p: PostCard, posts: PostCard[], readIso: string | null): number | null {
+  const readMs = readMsOf(readIso);
+  return readMs == null || p.collabWith ? null : usualFor(p, sameKind(p, posts), readMs);
+}
+
+/** reelVerdict for any post, against its own kind. A collab post another account published has no verdict. */
+export function viewsVerdict(p: PostCard, posts: PostCard[], readIso: string | null): ReelVerdict | null {
+  return p.collabWith ? null : reelVerdict(p, sameKind(p, posts), readIso);
+}
+
+export type UsualTile = { value: number; kind: "Reel" | "post" };
+
+/** One number for a tile: the middle views of the account's own Reels a week or older when read; of its photo posts
+ *  when it has too few Reels. Null with fewer than MIN_OTHERS of either, or no read time. */
+export function usualViewsTile(posts: PostCard[], readIso: string | null): UsualTile | null {
+  const readMs = readMsOf(readIso);
+  if (readMs == null) return null;
+  for (const video of [true, false]) {
+    const settled = posts
+      .filter((p) => p.isVideo === video && !p.collabWith && p.views != null && ageAt(p, readMs) >= SETTLED_DAYS * DAY_MS)
+      .map((p) => p.views as number);
+    const m = settled.length >= MIN_OTHERS ? median(settled) : null;
+    if (m != null) return { value: m, kind: video ? "Reel" : "post" };
+  }
+  return null;
+}
+
+/**
+ * How many times its usual views `p` got, among `pool` (posts of its own kind), or null when that can't be said: no
+ * views, no read time, fewer than MIN_OTHERS to compare with, or a post under a week old that is not already ahead
+ * (it can read as ahead, never as behind).
+ */
+export function timesUsual(p: Viewed, pool: Viewed[], readIso: string | null): { usual: number; times: number } | null {
+  const readMs = readMsOf(readIso);
+  if (readMs == null || p.views == null) return null;
+  const age = ageAt(p, readMs);
+  const usual = usualFor(p, pool, readMs);
+  if (!Number.isFinite(age) || age < 0 || usual == null || !(usual > 0)) return null;
+  const times = p.views / usual;
+  return age >= SETTLED_DAYS * DAY_MS || times >= 1.25 ? { usual, times } : null;
 }
