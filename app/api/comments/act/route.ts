@@ -45,8 +45,8 @@ export async function POST(req: Request) {
     return NextResponse.json(r, { status: r.ok ? 200 : 422 });
   }
   if (body.action === "skip") {
-    const ok = await skipCommentDraft(ctx.client, ctx.ownerId, body.id, wsId);
-    return NextResponse.json({ ok });
+    // Refused for a reply that went out or is being sent: the answer says which, so the inbox can show it.
+    return NextResponse.json(await skipCommentDraft(ctx.client, ctx.ownerId, body.id, wsId));
   }
   // redraft
   const profile = await getProfile(ctx.client, ctx.ownerId, brandWorkspace(ctx));
@@ -54,5 +54,7 @@ export async function POST(req: Request) {
   const limited = await perUserLimit(ctx.ownerId, "comment_redraft", 20, "new reply suggestions");
   if (limited) return limited;
   const r = await redraftComment(ctx.client, ctx.ownerId, body.id, brandVoiceFrom(profile, ctx.workspace?.name ?? null), wsId);
+  // A refusal (the reply went out, is being sent, or the row changed) carries the row under `row`: `draft` here is the suggestion's text.
+  if (r && "ok" in r) return NextResponse.json({ ok: false, error: r.error, alreadySent: r.alreadySent ?? false, sending: r.sending ?? false, row: r.draft ?? null, draft: null, skip: false });
   return NextResponse.json({ ok: Boolean(r && (r.text || r.skip)), draft: r?.text ?? null, skip: r?.skip ?? false });
 }

@@ -100,8 +100,9 @@ export async function autoReplyBrand(svc: Supa, ownerId: string, workspaceId: st
     if (await answeredElsewhere(svc, d)) { await setAsideAnswered(svc, ownerId, d.id); continue; }
     const slot = await rateHit(`comment-auto:${ownerId}:${workspaceId ?? NONE}`, 3600, HOURLY_CAP);
     if (slot !== "ok") { out.capped = slot === "limited"; break; }
-    // The list above can be minutes old by now: a row is sent only while it is still "drafted".
-    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc, { onlyDrafted: true });
+    // The list above can be minutes old by now: a row is sent only if nothing has written to it since (a failed
+    // send, a skip, a new suggestion), so the text sent is the text the row holds.
+    const r = await sendCommentDraft(svc, ownerId, d.id, d.draft!.trim(), workspaceId, svc, { listed: d });
     if (r.ok) {
       await svc.from("comment_drafts").update({ sent_automatically: true }).eq("user_id", ownerId).eq("id", d.id);
       out.sent++;

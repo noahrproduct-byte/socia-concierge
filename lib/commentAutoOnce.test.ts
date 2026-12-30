@@ -99,6 +99,17 @@ describe("autoReplyBrand: two runs at the same moment", () => {
     expect(replyToComment).not.toHaveBeenCalled();
   });
 
+  it("a suggestion replaced after the list was read is not sent: neither the old text nor the new", async () => {
+    for (const change of [{ draft: "A new suggestion" }, { draft: null, error: "suggest_skip" }]) {
+      const rows = [row({})];
+      rateHit.mockImplementationOnce(async () => { Object.assign(rows[0], { ...change, status: "drafted", updated_at: "2026-11-09T00:29:00.000Z" }); return "ok" as const; });
+      const out = await autoReplyBrand(table(rows), "owner-b", "ws-b", on, now);
+      expect(out).toMatchObject({ sent: 0, failed: 0 });
+      expect(rows[0]).toMatchObject({ status: "drafted", sent_automatically: false });
+    }
+    expect(replyToComment).not.toHaveBeenCalled();
+  });
+
   it("a row that failed or was skipped after the list was read is not sent by the timer", async () => {
     for (const status of ["failed", "skipped"]) {
       const rows = [row({})];

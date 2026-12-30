@@ -9,12 +9,12 @@ vi.mock("./facebookSync", () => ({ getFbSnapshot: async () => null }));
 vi.mock("./instagramSync", () => ({ getIgSnapshot: async () => null, getActiveConnection: async () => null }));
 vi.mock("./comments", () => ({ fetchFacebookComments: async () => ({ comments: [] }), fetchInstagramComments: async () => ({ comments: [] }), replyToComment: (...a: unknown[]) => replyToComment(...(a as [])) }));
 
-import { ANSWERED_ELSEWHERE, BEING_SENT, CHANGED, NOT_SAVED, SEND_LEASE_MS, answeredElsewhere, redraftComment, sendCommentDraft } from "./commentDrafts";
+import { ALREADY_SENT, ANSWERED_ELSEWHERE, BEING_SENT, CHANGED, NOT_SAVED, SEND_LEASE_MS, answeredElsewhere, redraftComment, sendCommentDraft, setAsideAnswered, skipCommentDraft } from "./commentDrafts";
 
 type Row = { id: string; user_id: string; workspace_id: string | null; platform: "instagram" | "facebook"; comment_id: string; status: string; draft: string | null; sent_reply_id?: string | null; error?: string | null };
 
 /** A small stand-in for the comment_drafts table: `as` limits reads and writes to one owner, as the signed-in client does. */
-function table(rows: Row[], as?: string, opts: { failReads?: boolean; failWrites?: boolean } = {}) {
+function table(rows: Row[], as?: string, opts: { failReads?: boolean; failWrites?: boolean; afterRead?: () => void } = {}) {
   const from = () => {
     const filters: ((r: Row) => boolean)[] = as ? [(r) => r.user_id === as] : [];
     let patch: Partial<Row> | null = null;
@@ -35,7 +35,8 @@ function table(rows: Row[], as?: string, opts: { failReads?: boolean; failWrites
       eq: (k: keyof Row, v: unknown) => { filters.push((r) => r[k] === v); return q; },
       neq: (k: keyof Row, v: unknown) => { filters.push((r) => r[k] !== v); return q; },
       limit: (n: number) => { cap = n; return q; },
-      maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
+      // `afterRead` runs once, after the first single-row read: something else writes the row before the caller goes on.
+      maybeSingle: async () => { const data = run().data?.[0] ?? null; const hook = opts.afterRead; opts.afterRead = undefined; hook?.(); return { data, error: null }; },
       then: (ok: (v: unknown) => unknown, no?: (e: unknown) => unknown) => Promise.resolve(run()).then(ok, no),
     };
     return q;
@@ -102,7 +103,10 @@ describe("sendCommentDraft: one send per comment, however many start at once", (
     ]);
     expect(replyToComment).toHaveBeenCalledTimes(1);
     expect(both.filter((r) => r.ok)).toHaveLength(1);
-    expect(both.find((r) => !r.ok)).toMatchObject({ ok: false, sending: true, error: CHANGED });
+    // The one that lost is told the reply is being sent, or already went out, whichever is true when it looks again.
+    const lost = both.find((r) => !r.ok)!;
+    expect(Boolean(lost.sending || lost.alreadySent)).toBe(true);
+    expect([BEING_SENT, ALREADY_SENT]).toContain(lost.error);
     expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "reply-1" });
   });
 
@@ -123,7 +127,8 @@ describe("sendCommentDraft: one send per comment, however many start at once", (
     ]);
     expect(replyToComment).toHaveBeenCalledTimes(1);
     expect(both.filter((r) => r.ok)).toHaveLength(1);
-    expect(both.find((r) => !r.ok)).toMatchObject({ sending: true });
+    const lost = both.find((r) => !r.ok)!;
+    expect(Boolean(lost.sending || lost.alreadySent)).toBe(true);
   });
 
   it("a failed reply can be sent again", async () => {
@@ -177,14 +182,23 @@ describe("sendCommentDraft: a row touched since it was read is not sent", () => 
     expect(rows[0].status).toBe("skipped");
   });
 
-  it("the timer's send (onlyDrafted) leaves a row that has since failed, been skipped or been held", async () => {
-    for (const status of ["failed", "skipped", "approved"]) {
-      const rows = [row({ status })];
-      const r = await sendCommentDraft(table(rows), "owner-a", "d1", "Thank you!", "ws-a", table(rows), { onlyDrafted: true });
-      expect([status, r.ok, r.sending]).toEqual([status, false, true]);
-      expect(rows[0].status).toBe(status);
+  it("the timer's send leaves a row written to since it was listed: failed, skipped, held, or given a new suggestion", async () => {
+    const listed = { updated_at: "2026-11-01T00:00:00.000Z" };
+    const later = new Date().toISOString();
+    for (const now of [{ status: "failed" }, { status: "skipped" }, { status: "approved" }, { status: "drafted", draft: "A new suggestion" }]) {
+      const rows = [row({ ...now, updated_at: later })];
+      const r = await sendCommentDraft(table(rows), "owner-a", "d1", "Thank you!", "ws-a", table(rows), { listed });
+      expect([now.status, r.ok, r.sending]).toEqual([now.status, false, true]);
+      expect(rows[0]).toMatchObject({ ...now, updated_at: later });
     }
     expect(replyToComment).not.toHaveBeenCalled();
+  });
+
+  it("the timer's send goes out when the row is still as it was listed", async () => {
+    const rows = [row({})];
+    const r = await sendCommentDraft(table(rows), "owner-a", "d1", "Thank you!", "ws-a", table(rows), { listed: { updated_at: "2026-11-01T00:00:00.000Z" } });
+    expect(r.ok).toBe(true);
+    expect(replyToComment).toHaveBeenCalledTimes(1);
   });
 
   it("a reply that already went out is named as sent, with the row, so the inbox can show it as sent", async () => {
@@ -195,15 +209,83 @@ describe("sendCommentDraft: a row touched since it was read is not sent", () => 
   });
 });
 
-describe("redraftComment: a new suggestion never reopens a reply that went out meanwhile", () => {
-  it("leaves the row as sent when the reply was sent while the suggestion was being written", async () => {
-    const { anthropic } = await import("./anthropic");
-    const rows = [{ ...row({}), comment_text: "Love this!", author: "@mia", account_id: "ig1", post_id: "m1", post_caption: null, comment_created_at: "2026-11-01T00:00:00Z" } as Row];
-    (anthropic.messages.create as unknown as { mockImplementationOnce: (f: () => unknown) => void }).mockImplementationOnce(async () => {
+const full = (o: Partial<Row> & { updated_at?: string }) => ({ ...row(o), comment_text: "Love this!", author: "@mia", account_id: "ig1", post_id: "m1", post_caption: null, comment_created_at: "2026-11-01T00:00:00Z" } as Row);
+const model = async () => (await import("./anthropic")).anthropic.messages.create as unknown as ReturnType<typeof vi.fn>;
+
+describe("redraftComment: a new suggestion never reopens a reply that went out or is being sent", () => {
+  beforeEach(async () => { (await model()).mockReset(); });
+
+  it("is refused, with no model call, for a reply that already went out (an inbox page that is out of date)", async () => {
+    const rows = [full({ status: "sent", sent_reply_id: "r1" })];
+    const r = await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    expect(r).toMatchObject({ ok: false, alreadySent: true, error: ALREADY_SENT, draft: { status: "sent", sent_reply_id: "r1" } });
+    expect(await model()).not.toHaveBeenCalled();
+    expect(rows[0]).toMatchObject({ status: "sent", draft: "Thank you!" });
+    // and the comment cannot be answered a second time afterwards
+    expect((await sendCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "Again!", "ws-a", null)).ok).toBe(false);
+    expect(replyToComment).not.toHaveBeenCalled();
+  });
+
+  it("is refused, with no model call, for a reply that is being sent", async () => {
+    const rows = [full({ status: "approved", updated_at: new Date().toISOString() })];
+    const r = await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    expect(r).toMatchObject({ ok: false, sending: true, error: BEING_SENT });
+    expect(await model()).not.toHaveBeenCalled();
+    expect(rows[0].status).toBe("approved");
+  });
+
+  it("leaves the row as sent when the reply went out while the suggestion was being written", async () => {
+    const rows = [full({})];
+    (await model()).mockImplementationOnce(async () => {
       Object.assign(rows[0], { status: "sent", sent_reply_id: "r1", updated_at: new Date().toISOString() });
       return { content: [{ type: "text", text: "Thanks so much, Mia!" }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" };
     });
-    await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    const r = await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    expect(r).toMatchObject({ ok: false, alreadySent: true });
     expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "r1", draft: "Thank you!" });
+  });
+
+  it("still saves a new suggestion for an open draft", async () => {
+    const rows = [full({})];
+    (await model()).mockImplementationOnce(async () => ({ content: [{ type: "text", text: "Thanks so much, Mia!" }], usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn" }));
+    const r = await redraftComment(table(rows, "owner-a"), "owner-a", "d1", {} as never, "ws-a");
+    expect(r && !("ok" in r)).toBe(true);
+    expect(rows[0].status).toBe("drafted");
+    expect(rows[0].draft).not.toBe("Thank you!");
+  });
+});
+
+describe("skipCommentDraft: skipping never loses the record that a comment was answered", () => {
+  it("is refused for a reply that already went out, and the row stays sent", async () => {
+    const rows = [row({ status: "sent", sent_reply_id: "r1" })];
+    expect(await skipCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "ws-a")).toMatchObject({ ok: false, alreadySent: true, draft: { sent_reply_id: "r1" } });
+    expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "r1" });
+  });
+  it("is refused for a reply that is being sent", async () => {
+    const rows = [row({ status: "approved", updated_at: new Date().toISOString() })];
+    expect(await skipCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "ws-a")).toMatchObject({ ok: false, sending: true, error: BEING_SENT });
+    expect(rows[0].status).toBe("approved");
+  });
+  it("does not skip a reply that went out between its read and its write", async () => {
+    const rows = [row({})];
+    const sentMeanwhile = () => Object.assign(rows[0], { status: "sent", sent_reply_id: "r1", updated_at: new Date().toISOString() });
+    expect(await skipCommentDraft(table(rows, "owner-a", { afterRead: sentMeanwhile }), "owner-a", "d1", "ws-a")).toMatchObject({ ok: false, alreadySent: true });
+    expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "r1" });
+  });
+  it("skips an open draft and a failed reply as before; a missing row is not skipped", async () => {
+    for (const status of ["drafted", "failed"]) {
+      const rows = [row({ status })];
+      expect(await skipCommentDraft(table(rows, "owner-a"), "owner-a", "d1", "ws-a")).toEqual({ ok: true });
+      expect(rows[0].status).toBe("skipped");
+    }
+    expect((await skipCommentDraft(table([], "owner-a"), "owner-a", "d1", "ws-a")).ok).toBe(false);
+  });
+});
+
+describe("setAsideAnswered", () => {
+  it("never overwrites a reply that went out from this row", async () => {
+    const rows = [row({ status: "sent", sent_reply_id: "r1" })];
+    await setAsideAnswered(table(rows, "owner-a"), "owner-a", "d1");
+    expect(rows[0]).toMatchObject({ status: "sent", sent_reply_id: "r1" });
   });
 });
