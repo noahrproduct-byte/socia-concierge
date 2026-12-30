@@ -64,6 +64,13 @@ describe("job health: who gets told", () => {
     expect(failing(2)).toEqual([]);
     expect(failing(3)[0]).toMatchObject({ fingerprint: "job-failing:intel-refresh:2026-12-26", title: "Daily insights: keeps failing", body: expect.stringContaining("It has failed 3 times in a row.") });
   });
+  it("gives the stored reason in the notice, so the admin need not open the page to learn what failed", () => {
+    const n = notices([row("instagram-sync", { last_success_at: minsAgo(200), last_failure_at: minsAgo(5), consecutive_failures: 4, last_error: "Nothing got through: 8 Instagram accounts failed." })]);
+    expect(n[0].body).toContain("It has failed 4 times in a row. Reason: Nothing got through: 8 Instagram accounts failed. It last finished well");
+    // A thrown message has no full stop of its own.
+    const t = notices([row("instagram-sync", { last_success_at: minsAgo(200), last_failure_at: minsAgo(5), consecutive_failures: 4, last_error: "fetch failed" })]);
+    expect(t[0].body).toContain("Reason: fetch failed. It last finished well");
+  });
   it("does not miss a job that failed once and then went quiet", () => {
     const n = notices([row("daily-snapshot", { last_success_at: minsAgo(40 * 24 * 60), last_failure_at: minsAgo(30 * 24 * 60), consecutive_failures: 1 })]);
     expect(n).toEqual([{ fingerprint: "job-failing:daily-snapshot:2026-12-26", title: "Daily snapshots and alerts: failed", body: expect.stringContaining("Its latest run failed. It last finished well 40 days ago.") }]);

@@ -11,7 +11,7 @@ import { recordAlerts } from "./alerts";
 import type { AlertCandidate } from "./alertDetectors";
 import { writePlatformSnapshot } from "./platformSnapshots";
 
-export type TikTokSyncRun = { platform: "tiktok"; day: string; accounts: number; synced: number; skipped: number; errors: number; /** Connections TikTok refused to renew, in errors too. */ refused: number };
+export type TikTokSyncRun = { platform: "tiktok"; day: string; accounts: number; synced: number; skipped: number; errors: number; /** Connections TikTok refused to renew, in errors too. */ refused: number; /** Working connections read within the window, so not due. `skipped` also holds broken ones held back for the hour (lib/jobVerdicts.ts). */ notDue?: number };
 
 /** Default for the daily job; the 30-minute job (lib/igSyncJob.ts) passes its own. */
 const SYNC_EVERY_MS = 20 * 60 * 60 * 1000;
@@ -113,6 +113,7 @@ export async function runTikTokDailySync(supabase: SupabaseClient, now = new Dat
   const due = dueTikTok(usable, now, everyMs);
   run.accounts = usable.length;
   run.skipped = usable.length - due.length;
+  run.notDue = usable.filter((r) => r.last_synced_at && now.getTime() - time(r.last_synced_at) < everyMs && !ttConnectionBroken(r, now)).length;
   let next = 0;
   const worker = async () => {
     while (next < due.length && Date.now() < deadline) {

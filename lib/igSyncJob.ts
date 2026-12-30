@@ -30,7 +30,7 @@ export type SyncRow = {
   last_synced_at?: string | null;
 };
 
-export type SyncRun = { due: number; synced: number; failed: number; leftForNextRun: number };
+export type SyncRun = { due: number; synced: number; failed: number; leftForNextRun: number; /** Usable accounts synced within the window, so not due. A failed sync never moves the time, so these went well lately (lib/jobVerdicts.ts). */ notDue?: number };
 
 /** Which accounts are due, oldest first; never-synced ones lead. Pure, for tests. */
 export function dueAccounts(rows: SyncRow[], now: number, everyMs = SYNC_EVERY_MS): SyncRow[] {
@@ -46,6 +46,11 @@ export function dueAccounts(rows: SyncRow[], now: number, everyMs = SYNC_EVERY_M
       seen.add(k);
       return true;
     });
+}
+
+/** How many usable accounts were synced within the window. Pure, for tests. */
+export function notDueCount(rows: SyncRow[], now: number, everyMs = SYNC_EVERY_MS): number {
+  return rows.filter((r) => r.access_token && r.plan_suspended_at == null && r.is_active !== false && r.last_synced_at && now - new Date(r.last_synced_at).getTime() < everyMs).length;
 }
 
 async function readRows(svc: Supa): Promise<SyncRow[]> {
@@ -82,12 +87,14 @@ async function readFbRows(svc: Supa): Promise<SyncRow[]> {
 
 /** Refresh the due accounts within the time budget, a few at a time. */
 export async function runInstagramSyncs(svc: Supa, now = new Date(), budgetMs = 45000, parallel = 4): Promise<SyncRun> {
-  return runDue(dueAccounts(await readRows(svc), now.getTime()), Date.now() + budgetMs, parallel, (r) => syncInstagram(svc, r.user_id, r.workspace_id ?? null));
+  const rows = await readRows(svc);
+  return { ...(await runDue(dueAccounts(rows, now.getTime()), Date.now() + budgetMs, parallel, (r) => syncInstagram(svc, r.user_id, r.workspace_id ?? null))), notDue: notDueCount(rows, now.getTime()) };
 }
 
 /** Refresh the due Facebook Pages, like runInstagramSyncs. */
 export async function runFacebookSyncs(svc: Supa, now = new Date(), budgetMs = 10000, parallel = 3): Promise<SyncRun> {
-  return runDue(dueAccounts(await readFbRows(svc), now.getTime()), Date.now() + budgetMs, parallel, (r) => syncFacebook(svc, r.user_id, r.workspace_id ?? null));
+  const rows = await readFbRows(svc);
+  return { ...(await runDue(dueAccounts(rows, now.getTime()), Date.now() + budgetMs, parallel, (r) => syncFacebook(svc, r.user_id, r.workspace_id ?? null))), notDue: notDueCount(rows, now.getTime()) };
 }
 
 export type PlatformSyncRun = { instagram: SyncRun; facebook: SyncRun; tiktok: TikTokSyncRun | null };
