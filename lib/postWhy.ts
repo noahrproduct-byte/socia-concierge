@@ -9,7 +9,7 @@ import { ageWhenRead } from "./reelPace";
 export const TOO_YOUNG = "Under a week old when these numbers were read, so it is too early to compare it with your median.";
 export const AGE_UNKNOWN = "SOCIA doesn't know how old this post was when its numbers were read, so it isn't compared with your median yet.";
 // One line for both: it promises nothing about this post (a stale sync or a deleted post never gets new numbers).
-export const WAIT_A_WEEK = "Nothing to change yet. SOCIA compares a post with your median once its numbers are read at a week old or more.";
+export const WAIT_A_WEEK = "Nothing to change yet. SOCIA calls a post below your median only when its numbers were read at a week old or more.";
 
 export function postWhy(p: PostCard, baseline: number | null, usualViews: number | null, readIso: string | null) {
   const observed: string[] = [];
