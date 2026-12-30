@@ -11,6 +11,7 @@ import { CAPABILITIES } from "./capabilities";
 import type { ContentItem, Destination, DestinationStatus, Platform } from "./types";
 import { claimDestination, listDue, loadItem, refreshParent, updateDestination, MissingTableError, type DueDestination } from "./db";
 import { getEntitlements, checkFeature, type Entitlements } from "../entitlements";
+import { INTERRUPTED_MESSAGE, UNCONFIRMED_CODE } from "./unconfirmed";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -404,7 +405,9 @@ export async function runDueDestinations(svc: Supa, opts: { now: Date; budgetMs:
         continue;
       }
       if (decision === "stale_upload") {
-        await updateDestination(svc, d.id, { status: "failed", errorCode: "upload_stale", errorMessage: STALE_UPLOAD_MESSAGE, nextRetryAt: null });
+        // A Facebook row this old was sent, or not, by a run that stopped: "retry to upload again" could post it twice.
+        const fb = d.platform === "facebook";
+        await updateDestination(svc, d.id, { status: "failed", errorCode: fb ? UNCONFIRMED_CODE : "upload_stale", errorMessage: fb ? INTERRUPTED_MESSAGE : STALE_UPLOAD_MESSAGE, nextRetryAt: null });
         await refreshParent(svc, d.postId);
         row.result = "failed: upload stale";
         continue;

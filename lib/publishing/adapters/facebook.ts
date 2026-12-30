@@ -17,6 +17,9 @@ import type { PublishAdapter, PublishContext, PublishOutcome } from "../adapter"
 import type { FacebookSettings, MediaItem } from "../types";
 import { effectiveCaption } from "../validate";
 import { FB_GRAPH_V } from "../../facebook";
+import { INTERRUPTED_MESSAGE, OUT_OF_TIME_CODE, OUT_OF_TIME_MESSAGE, UNCONFIRMED_CODE, UNCONFIRMED_MESSAGE } from "../unconfirmed";
+
+export { INTERRUPTED_MESSAGE, OUT_OF_TIME_CODE, OUT_OF_TIME_MESSAGE, UNCONFIRMED_CODE, UNCONFIRMED_MESSAGE };
 
 const BASE = `https://graph.facebook.com/${FB_GRAPH_V}`;
 const CALL_TIMEOUT_MS = 30_000;
@@ -52,13 +55,14 @@ function fbFail(httpStatus: number, body: any): PublishOutcome {
 
 type PostResult = { ok: true; data: Record<string, unknown> } | { ok: false; out: PublishOutcome };
 
-/** Shown when SOCIA can't tell whether Facebook took the post. Never retried by itself: a second send could be a second post. */
-export const UNCONFIRMED_CODE = "unconfirmed";
-export const UNCONFIRMED_MESSAGE = "Facebook did not answer in time, so SOCIA can't tell whether this post went out. Check your Page before posting it again.";
-export const INTERRUPTED_MESSAGE = "SOCIA was interrupted while sending this to Facebook and can't tell whether it went out. Check your Page before posting it again.";
+/**
+ * The least time that must be left before a call that creates the post is started. With less, the call is likely to
+ * be cut short, and a cut-short call leaves SOCIA unable to tell whether the post went out.
+ */
+export const MIN_CREATE_MS = 10_000;
 
-/** The request never reached Facebook (the name did not resolve, or the connection was refused), so sending again is safe. */
-const neverSent = (err: unknown): boolean => ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED"].includes(String((err as { cause?: { code?: unknown } } | null)?.cause?.code ?? ""));
+/** The request never reached Facebook (the name did not resolve, or the connection was refused or never opened), so sending again is safe. */
+const neverSent = (err: unknown): boolean => ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"].includes(String((err as { cause?: { code?: unknown } } | null)?.cause?.code ?? ""));
 
 /**
  * What a call that got no answer turns into. A call that creates the post (`creates`) may have been accepted before
@@ -77,6 +81,8 @@ export async function fbPost(path: string, params: Record<string, string>, budge
     const res = await fetch(`${BASE}/${path}`, { method: "POST", body: new URLSearchParams(params), signal: AbortSignal.timeout(timeout) });
     let data: Record<string, unknown> = {};
     try { data = (await res.json()) as Record<string, unknown>; } catch { /* non-JSON error body */ }
+    // A server error with no reason from Facebook itself (a gateway's 502 or 504) says nothing about the post's fate.
+    if (creates && res.status >= 500 && !data.error) return { ok: false, out: fail(UNCONFIRMED_MESSAGE, UNCONFIRMED_CODE, false) };
     if (!res.ok || data.error) return { ok: false, out: fbFail(res.status, data) };
     return { ok: true, data };
   } catch (err) {
@@ -117,7 +123,12 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   const caption = effectiveCaption("facebook", ctx.item.caption, settings);
   const token = conn.access_token;
   const page = conn.page_id;
-  const budget = ctx.budgetMs;
+  // One clock for the whole post: every call gets what is left, not the full budget again.
+  const deadline = Date.now() + ctx.budgetMs;
+  const left = () => deadline - Date.now();
+  /** The call that creates the post. Not started with too little time left: nothing is sent, so a retry is safe. */
+  const create = (path: string, params: Record<string, string>): Promise<PostResult> =>
+    left() < MIN_CREATE_MS ? Promise.resolve({ ok: false, out: fail(OUT_OF_TIME_MESSAGE, OUT_OF_TIME_CODE, true) }) : fbPost(path, params, left(), true);
 
   const withUrl = (m: MediaItem) => Boolean(m.url);
   const videos = ctx.item.media.filter((m) => m.kind === "video" && withUrl(m));
@@ -125,7 +136,7 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
 
   // A single video post.
   if (videos.length) {
-    const r = await fbPost(`${page}/videos`, { file_url: videos[0].url!, description: caption, access_token: token }, budget, true);
+    const r = await create(`${page}/videos`, { file_url: videos[0].url!, description: caption, access_token: token });
     if (!r.ok) return r.out;
     // Facebook returns the video id; the post appears once Facebook finishes
     // transcoding. Accepted-with-an-id is our published signal.
@@ -134,7 +145,7 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
 
   // A single photo.
   if (images.length === 1) {
-    const r = await fbPost(`${page}/photos`, { url: images[0].url!, caption, published: "true", access_token: token }, budget, true);
+    const r = await create(`${page}/photos`, { url: images[0].url!, caption, published: "true", access_token: token });
     if (!r.ok) return r.out;
     return published(String((r.data.post_id as string) ?? (r.data.id as string) ?? ""));
   }
@@ -143,21 +154,21 @@ async function publish(ctx: PublishContext): Promise<PublishOutcome> {
   if (images.length > 1) {
     const ids: string[] = [];
     for (const img of images) {
-      const r = await fbPost(`${page}/photos`, { url: img.url!, published: "false", access_token: token }, budget, false);
+      const r = await fbPost(`${page}/photos`, { url: img.url!, published: "false", access_token: token }, left(), false);
       if (!r.ok) return r.out;
       if (r.data.id) ids.push(String(r.data.id));
     }
     const params: Record<string, string> = { access_token: token };
     if (caption) params.message = caption;
     ids.forEach((id, i) => { params[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id }); });
-    const r = await fbPost(`${page}/feed`, params, budget, true);
+    const r = await create(`${page}/feed`, params);
     if (!r.ok) return r.out;
     return published(String(r.data.id ?? ""));
   }
 
   // Text only.
   if (!caption.trim()) return fail("Add a caption or media before publishing to Facebook.", "empty_post");
-  const r = await fbPost(`${page}/feed`, { message: caption, access_token: token }, budget, true);
+  const r = await create(`${page}/feed`, { message: caption, access_token: token });
   if (!r.ok) return r.out;
   return published(String(r.data.id ?? ""));
 }
