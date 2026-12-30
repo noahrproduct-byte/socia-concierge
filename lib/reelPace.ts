@@ -28,6 +28,14 @@ function median(xs: number[]): number | null {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
+/** How old `p` was when its numbers were read: "settled" a week or older, "young" under a week, "unknown" without a
+ *  usable read time or publish date. Only a settled post may be called behind. */
+export function ageWhenRead(p: Pick<PostCard, "published">, readIso: string | null): "settled" | "young" | "unknown" {
+  const age = readIso ? Date.parse(readIso) - Date.parse(p.published) : NaN;
+  if (!Number.isFinite(age) || age < 0) return "unknown";
+  return age >= SETTLED_DAYS * DAY_MS ? "settled" : "young";
+}
+
 /** The middle views of the other own Reels that were a week or older when read; null with fewer than MIN_OTHERS. */
 export function usualFor(reel: Viewed, reels: Viewed[], readMs: number): number | null {
   const others = reels

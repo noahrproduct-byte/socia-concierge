@@ -3,7 +3,7 @@
 // second-by-second watch data, so nothing here claims where in the video
 // people left: each line names the total it comes from.
 import type { PostCard } from "@/lib/overview";
-import { MIN_OTHERS, SETTLED_DAYS, usualViewsFor, viewsVerdict } from "@/lib/reelPace";
+import { MIN_OTHERS, ageWhenRead, usualViewsFor, viewsVerdict } from "@/lib/reelPace";
 
 export type VerdictTone = "good" | "ok" | "bad" | "none";
 export type Verdict = { id: "reach" | "reaction" | "spread" | "ask"; label: string; tone: VerdictTone; share: number; line: string };
@@ -41,9 +41,7 @@ export function standout(p: PostCard, readIso: string | null): Standout | null {
   if (p.multiplier == null) return null;
   if (p.multiplier >= 2) return { word: "Breakout", tone: "good" };
   if (p.multiplier >= 1.3) return { word: "Above usual", tone: "good" };
-  const age = readIso ? Date.parse(readIso) - Date.parse(p.published) : NaN;
-  const settled = Number.isFinite(age) && age >= SETTLED_DAYS * 86_400_000;
-  if (p.multiplier < 0.6 && settled) return { word: "Below usual", tone: "bad" };
+  if (p.multiplier < 0.6 && ageWhenRead(p, readIso) === "settled") return { word: "Below usual", tone: "bad" };
   return null;
 }
 
