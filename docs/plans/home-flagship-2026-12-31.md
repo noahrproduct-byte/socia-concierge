@@ -36,11 +36,16 @@ Results, assistants. The unused ones and their styles are deleted; FeatureExplor
   example. Noah must agree to its public use. Not used: files in his Downloads (another brand, or origin not provable).
 - All example screens are labelled "Example", as on the current page.
 
+- The example Reel says on the page that its cuts were made by hand.
+- The Manager's sphere and dark room are not used: exception 18.1 keeps them on /manager, and only Noah can widen it.
+- Phones show each plan's price, two main limits and a link to the rest, because five full lists made a very long section
+  and the brief asks for one clear message per screen. Prices, plans and links are unchanged.
+
 ## Steps
 - [x] Verify each claim in code (Manager actions, clipper, rater, trends, planner assignments)
 - [x] Render the example video and its raw clips
 - [x] Build sections, phone first
 - [x] Tests: type check, lint, lib/antiSlop.test.ts, lib/designBudget.test.ts, features tests
-- [ ] Browser: 375, 768, desktop; light and dark if the page has both; keyboard; reduced motion; signed out and in
-- [ ] Journey: hero button to signup, pricing buttons, sign in
+- [x] Browser: 375, 768, desktop; light and dark if the page has both; keyboard; reduced motion; signed out and in
+- [x] Journey: hero button to signup, pricing buttons, sign in
 - [ ] Sentinel and qa, screenshots to Noah, pull request only on his word

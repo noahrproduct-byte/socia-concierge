@@ -128,7 +128,3 @@
   .ln-burst.is-left { right: auto; left: -14px; }
 }
 @media (prefers-reduced-motion: reduce) { .ln-ticket { transition: none; } .ln-ticket:hover { transform: none; } }
-
-/* The hero's screens hang from its bottom edge, so while the ticket is there the hero is that much taller. */
-.hm-cine:has(.ln-hero) { min-height: clamp(1060px, 94svh + 210px, 1120px); }
-@media (max-width: 520px) { .hm-cine:has(.ln-hero) { min-height: 1050px; } }

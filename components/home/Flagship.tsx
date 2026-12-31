@@ -3,7 +3,7 @@ import { CalendarCheck, Check, Clapperboard, Search, ChartColumn, type LucideIco
 import { PlatformMark } from "@/components/system/PlatformMark";
 import FeatureIcon from "@/components/marketing/FeatureIcon";
 import { featureBySlug, planSentence } from "@/lib/marketing/features";
-import { PLANS, PLAN_ORDER } from "@/lib/plans";
+import { FEATURE_MIN_PLAN, PLANS, PLAN_ORDER } from "@/lib/plans";
 import { offlineReason } from "@/lib/platformStatus";
 import ManagerDemo from "./ManagerDemo";
 import ReelDemo from "./ReelDemo";
@@ -11,8 +11,8 @@ import "./flagship.css";
 
 // The homepage's flagship sections (Noah's brief, 2026-12-31): one headline,
 // one sentence and one demonstration each. One example business, a pizza shop,
-// runs through all of them. The finished Reel was cut and rendered with
-// SOCIA's own video editor from the four clips shown beside it; every number
+// runs through all of them. The finished Reel was cut by hand from the
+// four clips beside it and rendered with SOCIA's own composition, and says so; every number
 // is an example and is labelled so. Which plan includes a feature comes from
 // lib/marketing/features.ts, never from here.
 
@@ -57,14 +57,14 @@ export function HeroShow() {
           </li>
         ))}
       </ul>
-      <figcaption>Example: one week for a pizza shop</figcaption>
+      <figcaption>Example week for a pizza shop. We cut this Reel by hand.</figcaption>
     </figure>
   );
 }
 
 export function Manager() {
   return (
-    <section className="hf-dark" id="manager" aria-labelledby="hf-manager">
+    <section className="hm-section" id="manager" aria-labelledby="hf-manager">
       <div className="hm-wrap">
         <Head id="hf-manager" title="Meet your AI social media manager." line="It knows your business. Ask it anything, and it gets to work." />
         <ManagerDemo />
@@ -106,7 +106,7 @@ export function Editor() {
             <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
           </div>
         </div>
-        <p className="hf-note">Example, made with SOCIA&apos;s video editor. Every cut and word stays editable.</p>
+        <p className="hf-note">Example. We chose these cuts by hand and rendered them with SOCIA. In SOCIA, every cut and word stays editable.</p>
       </div>
     </section>
   );
@@ -151,7 +151,7 @@ export function Clipper() {
   );
 }
 
-const SCORES: [string, number][] = [["Hook", 58], ["Pacing", 81], ["Visuals", 88]];
+const SCORES: [string, number][] = [["Hook", 58], ["Pacing", 81], ["Visual interest", 88]];
 const RISING = [
   { img: "pepperoni", x: "4.9×", what: "Close-up, no talking" },
   { img: "stretch", x: "3.2×", what: "One take, one skill" },
@@ -193,7 +193,8 @@ export function Insight() {
             <p className="hf-next"><span>Fix first</span> Put your hook on screen in the first second.</p>
           </article>
         </div>
-        <p className="hf-note">Examples. Trend research is {planSentence({ ...featureBySlug("trend-discovery")!, planNote: undefined }).toLowerCase().replace("the starter", "the Starter").replace("the growth", "the Growth")}</p>
+        <p className="hf-note">Examples. Trend research starts on {PLANS[FEATURE_MIN_PLAN[featureBySlug("trend-discovery")!.gate!]].name}.{" "}
+          <Link href="/features/video-rater" className="hm-link-ink">How the rating works</Link></p>
       </div>
     </section>
   );
@@ -229,7 +230,7 @@ export function Planner() {
               </li>
             ))}
           </ul>
-          <p className="hf-note">Example. The free plan includes one plan a month.</p>
+          <p className="hf-note">Example. The free plan includes one plan a month. Teams start on {PLANS[FEATURE_MIN_PLAN.team].name}.</p>
         </div>
       </div>
     </section>

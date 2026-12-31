@@ -2,9 +2,8 @@
 
 import { useState } from "react";
 import { Clock } from "lucide-react";
-import { Sphere } from "@/components/manager/Sphere";
 
-// An example conversation with SOCIA Manager, on the Manager's own sphere. The
+// An example conversation with SOCIA Manager. The
 // three questions are the three things it does (components/manager): it builds
 // the week in the Planner, reads results against the account's own usual, and
 // proposes a change to the goals, which
@@ -27,10 +26,6 @@ export default function ManagerDemo() {
   const a = ASKS[on];
   return (
     <div className="hf-mgr">
-      <div className="hf-sphere" aria-hidden>
-        <Sphere state={a.id === "plan" ? "creating" : a.id === "results" ? "reading" : "ready"} size={300} />
-      </div>
-      <div className="hf-talk">
         <div className="hf-asks" role="group" aria-label="Ask the example manager">
           {ASKS.map((x, i) => (
             <button key={x.id} type="button" aria-pressed={i === on} onClick={() => setOn(i)}>
@@ -62,7 +57,6 @@ export default function ManagerDemo() {
             <p className="hf-saved"><Clock aria-hidden /> More weekday lunches. Waiting for your approval.</p>
           )}
         </div>
-      </div>
     </div>
   );
 }
