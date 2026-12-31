@@ -120,6 +120,7 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       if (calm) {
         t.fromTo(q(".intro-sentence"), { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.2)
           .call(opening, undefined, STILL_END - 0.5)
+          .call(() => controls(false), undefined, STILL_END - 0.5)
           .to(el, { opacity: 0, duration: 0.5 }, STILL_END - 0.5);
         return t;
       }
@@ -237,7 +238,16 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       tabIndex={-1}
       aria-label="Introducing SOCIA"
       // A browser that held the sound back lets it start on any tap.
-      onPointerDown={(e) => muted && !(e.target as HTMLElement).closest(".intro-skip") && film.current?.unmute()}
+      onPointerDown={(e) => {
+        const hit = e.target as HTMLElement;
+        if (!muted || hit.closest(".intro-skip")) return;
+        // Pressing Sound on starts the sound before the click lands, and the button goes with it: focus moves to Skip intro first, and the press doesn't focus the button.
+        if (hit.closest(".intro-btn")) {
+          e.preventDefault();
+          skip.current?.focus();
+        }
+        film.current?.unmute();
+      }}
     >
       <p className="intro-sr">Introducing SOCIA, a new generation of social media.</p>
       <div className="intro-paper" aria-hidden>
@@ -271,6 +281,7 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
             type="button"
             className="intro-btn"
             onClick={() => {
+              // Also after a pointer press: a phone only lets the sound start on the tap's click, and a sound already playing isn't started again (sound.ts).
               // This button goes once the sound starts: focus moves to Skip intro first, so it stays in the film.
               skip.current?.focus();
               film.current?.unmute();

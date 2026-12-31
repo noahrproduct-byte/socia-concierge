@@ -41,6 +41,7 @@ const wait = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), 
 export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => void; onDone: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const film = useRef<{ leave: () => void; unmute: () => void } | null>(null);
+  const skip = useRef<HTMLButtonElement>(null);
   const [still] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [muted, setMuted] = useState(false);
 
@@ -58,6 +59,8 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
     let sound: FilmSound | null = null;
     let tl: gsap.core.Timeline | null = null;
     let gone = false;
+    // Set the moment Skip or Escape is pressed, before the fade ends: nothing may start after it.
+    let left = false;
     let opened = false;
     const opening = () => {
       if (opened) return;
@@ -73,7 +76,8 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       onDone();
     };
     const leave = () => {
-      if (gone) return;
+      if (gone || left) return;
+      left = true;
       opening();
       tl?.pause();
       sound?.end(0.4);
@@ -82,9 +86,15 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       setTimeout(finish, 900);
     };
     const play = async () => {
-      if (!sound || !tl || gone) return;
+      if (!sound || !tl || gone || left) return;
       const ok = await sound.play(tl.time());
-      if (!gone) setMuted(!ok);
+      if (!gone && !left) setMuted(!ok);
+    };
+    const controls = (live: boolean) => {
+      const box = q(".wf-controls")[0] as HTMLElement | undefined;
+      if (!box) return;
+      box.inert = !live;
+      if (!live && box.contains(document.activeElement)) el.focus({ preventScroll: true });
     };
     film.current = { leave, unmute: () => void play() };
 
@@ -94,6 +104,7 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       if (still) {
         t.fromTo(q(".wf-sentence"), { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.2)
           .call(opening, undefined, STILL_END - 0.5)
+          .call(() => controls(false), undefined, STILL_END - 0.5)
           .to(el, { opacity: 0, duration: 0.5 }, STILL_END - 0.5);
         return t;
       }
@@ -132,7 +143,9 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       t.to(q(".wf-col-a"), { x: () => -gap(), duration: 1.3, ease: "expo.inOut" }, T.room)
         .to(q(".wf-col-b"), { x: gap, duration: 1.3, ease: "expo.inOut" }, T.room)
         .fromTo(words, { opacity: 0, filter: "blur(14px)" }, { opacity: 1, filter: "blur(0px)", duration: 1, ease: "power2.out", stagger: 0.1 }, T.sentence)
-        .to(q(".wf-sentence, .wf-controls"), { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" }, T.clear);
+        .to(q(".wf-sentence, .wf-controls"), { opacity: 0, filter: "blur(10px)", duration: 0.45, ease: "power2.in" }, T.clear)
+        // Faded controls can't be clicked or tabbed to; Escape still skips, and focus stays on the film.
+        .call(() => controls(false), undefined, T.clear);
 
       // ---- and SOCIA opens
       t.call(opening, undefined, T.open - 0.1).to(hole, { r: 1, duration: CIRCLE, ease: "expo.inOut", onUpdate: cut }, T.open);
@@ -167,7 +180,7 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
         still ? null : Promise.race([loadSound(abort.signal), wait(READY_MS)]),
         Promise.race([document.fonts.ready, wait(READY_MS)]),
       ]);
-      if (gone || abort.signal.aborted) return void s?.end();
+      if (gone || left || abort.signal.aborted) return void s?.end();
       sound = s;
       tl = build();
       el.classList.add("is-on");
@@ -204,7 +217,16 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       tabIndex={-1}
       aria-label="Welcome to SOCIA"
       // A browser that held the sound back lets it start on any tap.
-      onPointerDown={(e) => muted && !(e.target as HTMLElement).closest(".wf-skip") && film.current?.unmute()}
+      onPointerDown={(e) => {
+        const hit = e.target as HTMLElement;
+        if (!muted || hit.closest(".wf-skip")) return;
+        // Pressing Sound on starts the sound before the click lands, and the button goes with it: focus moves to Skip first, and the press doesn't focus the button.
+        if (hit.closest(".wf-btn")) {
+          e.preventDefault();
+          skip.current?.focus();
+        }
+        film.current?.unmute();
+      }}
     >
       <p className="wf-sr">SOCIA. Your social media team is ready.</p>
       <div className="wf-paper" aria-hidden>
@@ -227,12 +249,21 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       <div className="wf-ring" aria-hidden />
       <div className="wf-controls">
         {muted && (
-          <button type="button" className="wf-btn" onClick={() => film.current?.unmute()}>
+          <button
+            type="button"
+            className="wf-btn"
+            onClick={() => {
+              // Also after a pointer press: a phone only lets the sound start on the tap's click, and a sound already playing isn't started again (sound.ts).
+              // This button goes once the sound starts: focus moves to Skip first, so it stays in the film.
+              skip.current?.focus();
+              film.current?.unmute();
+            }}
+          >
             <Volume2 aria-hidden />
             Sound on
           </button>
         )}
-        <button type="button" className="wf-btn wf-skip" onClick={leave}>
+        <button ref={skip} type="button" className="wf-btn wf-skip" onClick={leave}>
           Skip
         </button>
       </div>
