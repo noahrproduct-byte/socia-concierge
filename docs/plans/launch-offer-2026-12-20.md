@@ -5,10 +5,6 @@ price make sure to mention that".
 
 ## Terms
 
-> Ended early on 2026-12-31 on Noah's word, when the first-visit offer replaced it
-> (docs/plans/visit-offer-2026-12-31.md). The January 20 and 21, 2027 dates below are what was planned and
-> published then, not current terms. Members who joined keep their price.
-
 | Plan | Price until Dec 20 | Standard price | Launch price (50% off) |
 |---|---|---|---|
 | Free | $0 | $0 | $0 |

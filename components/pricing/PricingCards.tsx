@@ -6,7 +6,7 @@ import { YEARLY_PER_MONTH, isPaidPlanId, money, yearlyPercent, yearlySaving, yea
 import { comingSoonFor } from "@/lib/pricingTable";
 import { proofLine, type PlanCounts } from "@/lib/planCounts";
 import PlanCta from "./PlanCta";
-import { LaunchKeep, LaunchWas, TrialTerms } from "./Launch";
+import { LaunchKeep, LaunchWas, PlanCredits, TrialTerms } from "./Launch";
 import { trialOffered } from "@/lib/trial";
 
 // Four plan cards. Each card carries the handful of reasons someone picks that
@@ -22,14 +22,18 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 const creditsFor = (p: PlanConfig, interval: BillingInterval) =>
   interval === "year" && isPaidPlanId(p.id) ? planCredits(p.id, Math.round(YEARLY_PER_MONTH[p.id] * 100)) : creditsOnSale(p.id);
 
-function highlightsFor(p: PlanConfig, interval: BillingInterval): (string | null)[] {
+type Line = string | { key: string; node: React.ReactNode };
+
+function highlightsFor(p: PlanConfig, interval: BillingInterval, listed: number): (Line | null)[] {
   const L = p.limits;
   const workspaces = n(L.workspaces, "Brand Workspace", "Brand Workspaces");
   // Every AI feature runs on one monthly credit balance (lib/credits/config.ts):
   // the card says how many credits and what they buy, not a list of per-feature counts.
   const monthly = creditsFor(p, interval);
-  const credits = `${monthly.toLocaleString("en-US")} AI credits a month, for any AI feature`;
-  const buys = `That's ${creditsBuy(monthly, (a) => p.meters[a] > 0)}`;
+  // Monthly, they follow the price the card shows now (an offer can start or end while the page is open).
+  const yearly = interval === "year";
+  const credits: Line = { key: "credits", node: <>{yearly ? monthly.toLocaleString("en-US") : <PlanCredits plan={p.id} listed={listed} part="amount" />} AI credits a month, for any AI feature</> };
+  const buys: Line = { key: "buys", node: <>That&apos;s {yearly ? creditsBuy(monthly, (a) => p.meters[a] > 0) : <PlanCredits plan={p.id} listed={listed} part="buys" />}</> };
   const competitors = `${n(L.competitors, "competitor", "competitors")} per brand`;
   // Team members are a headline only once invites exist; until then the seat
   // count would be a promise about a feature that is not built, so it lives in
@@ -130,6 +134,8 @@ export default function PricingCards({
     <div className="pr-grid" style={{ "--plans": SALE_ORDER.length } as React.CSSProperties}>
       {SALE_ORDER.map((id) => {
         const p = PLANS[id];
+        // The amount in the card's price row, in cents; when another applies in the browser, LaunchWas stands in for the row.
+        const listed = Math.round(p.priceMonthly * 100);
         const cls = ["pr-card", p.popular ? "popular" : "", highlight === id ? "highlight" : ""].filter(Boolean).join(" ");
         // Only what this plan adds over the one below, so the line stays short.
         const below = SALE_ORDER[SALE_ORDER.indexOf(id) - 1];
@@ -159,13 +165,13 @@ export default function PricingCards({
               <>
                 {/* On the yearly cards Free keeps an empty row the height of the crossed-out price, so every price sits on one line. */}
                 {interval === "year" && <div className="pr-was" aria-hidden />}
-                <LaunchWas plan={id} />
+                <LaunchWas plan={id} listed={listed} />
                 <div className="pr-price">
                   <span className="pr-price-amount">{formatPrice(p)}</span>
                   <span className="pr-price-per">/month</span>
                 </div>
-                <LaunchKeep plan={id} />
-                {trialHere && <p className="pr-trial"><TrialTerms price={formatPrice(p)} /></p>}
+                <LaunchKeep plan={id} listed={listed} />
+                {trialHere && <p className="pr-trial"><TrialTerms listed={listed} /></p>}
                 {yearly && isPaidPlanId(id) && yearlySaving(id) > 0 && (
                   <p className="pr-yearly-line">Paying monthly costs <b>{money(yearlySaving(id))} more</b> a year. Yearly works out at {money(YEARLY_PER_MONTH[id])} a month.</p>
                 )}
@@ -174,13 +180,13 @@ export default function PricingCards({
             {proofLine(id, counts[id]) && <p className="pr-proof">{proofLine(id, counts[id])}</p>}
             <p className="pr-tagline">{p.tagline}</p>
             <p className="pr-audience">{p.audience}</p>
-            <PlanCta plan={id} currentPlan={currentPlan} signedIn={signedIn} checkout={checkout} highlighted={highlight === id} interval={interval} trial={trialHere} />
+            <PlanCta plan={id} currentPlan={currentPlan} signedIn={signedIn} checkout={checkout} highlighted={highlight === id} interval={interval} trial={trialHere} listed={listed} />
             {below && <p className="pr-everything">Everything in {PLANS[below].name}, plus:</p>}
             <ul className="pr-list">
-              {highlightsFor(p, interval).filter((t): t is string => Boolean(t)).map((text) => (
-                <li key={text}>
+              {highlightsFor(p, interval, listed).filter((t): t is Line => Boolean(t)).map((t) => (typeof t === "string" ? { key: t, node: t } : t)).map(({ key, node }) => (
+                <li key={key}>
                   <Check size={14} aria-hidden />
-                  <span>{text}</span>
+                  <span>{node}</span>
                 </li>
               ))}
             </ul>

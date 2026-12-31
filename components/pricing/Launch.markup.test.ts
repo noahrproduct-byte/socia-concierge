@@ -1,24 +1,70 @@
-// What the first-visit offer draws in each state (components/pricing/Launch.tsx).
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// What the two offers draw (components/pricing/Launch.tsx): the launch offer until its stated end, then the
+// first-visit offer in each of its states. The clock itself is tested in visitOfferClock.test.ts.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { LAUNCH_ENDS_AT, priceNowCents, type PaidPlanId } from "@/lib/launch";
 import type { LiveOffer } from "@/lib/visitOffer";
 
 let offer: LiveOffer | null = null;
-vi.mock("./visitOfferClock", () => ({ useVisitOffer: () => offer, useSecondsLeft: () => 272 }));
-const { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas, OfferNote, TrialTerms } = await import("./Launch");
-const text = (m: string) => m.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+vi.mock("./visitOfferClock", async (orig) => {
+  const real = await orig<typeof import("./visitOfferClock")>();
+  return {
+    ...real, useVisitOffer: () => offer, useSecondsLeft: () => 272, useEndClock: () => Date.now(),
+    useShownPrice: () => (plan: PaidPlanId, listed?: number) => real.priceShown(plan, { now: Date.now(), offer, corrected: {}, listed: listed ?? priceNowCents(plan) }),
+  };
+});
+const { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas, OfferNote, PlanCredits, PromoCodeLine, TrialTerms } = await import("./Launch");
+const { default: PricingCards } = await import("./PricingCards");
+const text = (m: string) => m.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 const draw = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 
-const open: LiveOffer = { status: "open", now: 0, endsAt: 300_000 };
-const claimed: LiveOffer = { status: "claimed", now: 0, until: 3_600_000 };
-beforeEach(() => { offer = null; });
+const prices = { starter: 2000, growth: 3500, pro: 5000, scale: 8000 };
+const open: LiveOffer = { status: "open", now: 0, endsAt: 300_000, prices };
+const claimed: LiveOffer = { status: "claimed", now: 0, until: 3_600_000, prices };
+beforeEach(() => { offer = null; vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(LAUNCH_ENDS_AT); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe("until January 20, 2027 ends: the launch offer, as it was published", () => {
+  beforeEach(() => { vi.setSystemTime(LAUNCH_ENDS_AT - 1); });
+  it("on the homepage's first screen, linking to the plans, with its end date and no clock", () => {
+    const m = draw(createElement(LaunchBadge));
+    expect(m).toContain('href="#pricing"');
+    expect(text(m)).toBe("50% off Launch offer Every paid plan See the prices Join by January 20, 2027 and keep that price while you stay subscribed.");
+    expect(m).not.toContain("timer");
+    expect(m).toContain('class="ln-hero"');
+  });
+  it("above the plans, with its terms", () => {
+    const t = text(draw(createElement(LaunchOffer)));
+    expect(t).toContain("50% off every paid plan");
+    expect(t).toContain("The offer ends January 20, 2027 at 11:59 PM Central time. From January 21, 2027, new members pay the standard price.");
+    expect(t).toContain("If you change plans after January 20, 2027, or cancel and join again later, the price on that day applies.");
+  });
+  it("on a plan's card, beside the page's own price row", () => {
+    expect(text(draw(createElement(LaunchWas, { plan: "starter" })))).toBe("Standard price $39.99 Save 50%");
+    expect(text(draw(createElement(LaunchKeep, { plan: "starter" })))).toBe("$20 off every month you stay on this plan.");
+    expect(draw(createElement(LaunchWas, { plan: "free" }))).toContain("ln-was");
+    expect(draw(createElement(PromoCodeLine))).toBe("");
+  });
+  it("changes only the trial's terms: three days, then the launch price", () => {
+    expect(text(draw(createElement(TrialTerms)))).toBe("3 days free, with 450 AI credits to try it. Then $34.99 a month and the full 3,300 credits; cancel before then and nothing is charged.");
+    expect(text(draw(createElement(PlanCredits, { plan: "pro", part: "amount" })))).toBe("4,800");
+  });
+});
+
+describe("from January 21, 2027, without a live first-visit offer", () => {
+  it("draws nothing but the standard prices", () => {
+    for (const el of [createElement(LaunchBadge), createElement(LaunchOffer), createElement(LaunchWas, { plan: "pro" }), createElement(LaunchKeep, { plan: "pro" }), createElement(LaunchWas, { plan: "free" }), createElement(OfferNote)]) expect(draw(el)).toBe("");
+    expect(text(draw(createElement(TrialTerms)))).toContain("Then $69.99 a month and the full 3,300 credits");
+    expect(text(draw(createElement(PromoCodeLine)))).toContain("Have a promo code");
+  });
+  it("replaces a launch price on a page that was open when it ended", () => {
+    expect(text(draw(createElement(LaunchWas, { plan: "pro", listed: 4999 })))).toBe("$99.99 a month");
+    expect(text(draw(createElement(PlanCredits, { plan: "pro", listed: 4999, part: "amount" })))).toBe("7,200");
+  });
+});
 
 describe("the first-visit offer on the page", () => {
-  it("draws nothing without a live offer, and the trial keeps its usual terms", () => {
-    for (const el of [createElement(LaunchBadge), createElement(LaunchOffer), createElement(LaunchWas, { plan: "pro" }), createElement(LaunchKeep, { plan: "pro" }), createElement(OfferNote)]) expect(draw(el)).toBe("");
-    expect(draw(createElement(TrialTerms, { price: "$69.99" }))).toContain("Then $69.99 a month and the full 3,300 credits");
-  });
   it("while the five minutes run, shows the time left, the terms and a way to sign up", () => {
     offer = open;
     for (const el of [createElement(LaunchBadge), createElement(LaunchOffer)]) {
@@ -27,17 +73,32 @@ describe("the first-visit offer on the page", () => {
       expect(m).toContain('href="/signup"');
       expect(text(m)).toContain("4:32");
       expect(text(m)).toContain("within the hour.");
+      expect(text(m)).toContain("Finishing sign-up on the free plan ends it.");
       expect(text(m)).toContain("it does not come back.");
       expect(m).not.toContain("\u2014");
+      expect(m).not.toMatch(/January/);
     }
     expect(draw(createElement(OfferNote))).toBe("");
   });
-  it("shows the standard price crossed out, the half price, then the standard price", () => {
+  it("shows the standard price crossed out, Stripe's half price, then the standard price", () => {
     offer = open;
-    expect(text(draw(createElement(LaunchWas, { plan: "starter" })))).toBe("Standard price $39.99 50% off $19.99 a month");
+    expect(text(draw(createElement(LaunchWas, { plan: "starter" })))).toBe("Standard price $39.99 50% off $20.00 a month");
     expect(text(draw(createElement(LaunchKeep, { plan: "starter" })))).toBe("For your first 3 months, then $39.99 a month. Before sales tax.");
     expect(text(draw(createElement(LaunchWas, { plan: "free" })))).toBe("");
-    expect(draw(createElement(TrialTerms, { price: "$69.99" }))).toContain("Then $34.99 a month for your first 3 months");
+    expect(text(draw(createElement(TrialTerms)))).toBe("3 days free, with 450 AI credits to try it. Then $35.00 a month for your first 3 months, with the full 3,300 credits a month. After that, $69.99 a month. Cancel in the first 3 days and nothing is charged.");
+  });
+  it("says the smaller credits that go with the half price, and the larger ones after it", () => {
+    offer = open;
+    expect(text(draw(createElement(LaunchKeep, { plan: "pro" })))).toBe("For your first 3 months, then $99.99 a month. Before sales tax. 4,800 AI credits a month at half price, then 7,200.");
+    expect(text(draw(createElement(LaunchKeep, { plan: "scale" })))).toContain("9,000 AI credits a month at half price, then 13,500.");
+    expect(text(draw(createElement(PlanCredits, { plan: "pro", part: "amount" })))).toBe("4,800");
+    expect(text(draw(createElement(LaunchOffer)))).toContain("At half price, Pro comes with 4,800 AI credits a month and Scale with 9,000. At the standard price they come with 7,200 and 13,500.");
+    const cards = text(draw(createElement(PricingCards, { currentPlan: null, signedIn: false, checkout: true, highlight: null, trial: true })));
+    expect(cards).toContain("4,800 AI credits a month, for any AI feature");
+    expect(cards).not.toContain("7,200 AI credits a month, for any AI feature");
+  });
+  it("hides the promo code line from someone who has the offer", () => {
+    for (const o of [open, claimed]) { offer = o; expect(draw(createElement(PromoCodeLine))).toBe(""); }
   });
   it("for an account that has it, says until when and what ends it, with no running clock", () => {
     offer = claimed;
@@ -46,7 +107,7 @@ describe("the first-visit offer on the page", () => {
       const m = draw(el);
       expect(m).not.toContain('role="timer"');
       expect(text(m)).toMatch(/Choose a paid monthly plan by \d{1,2}:\d{2}\s(AM|PM)/);
-      expect(text(m)).toContain("Finishing sign-up on Free ends this offer.");
+      expect(text(m)).toContain("Finishing sign-up on the free plan ends it.");
     }
   });
 });

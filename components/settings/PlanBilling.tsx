@@ -21,9 +21,8 @@ import ManageBillingButton from "./ManageBillingButton";
 import type { BillingInfo } from "@/lib/billing";
 import type { PlanConfig } from "@/lib/plans";
 import { isLaunchPrice } from "@/lib/launch";
-import { TRIAL_CREDITS } from "@/lib/trial";
+import { trialCredits } from "@/lib/trial";
 import { planCredits } from "@/lib/credits/config";
-import { centsText, withOfferCents } from "@/lib/visitOffer";
 import type { OfferOnPlan } from "@/lib/visitOfferServer";
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -39,12 +38,13 @@ function paidText(b: BillingInfo | null, priceCents: number | null | undefined, 
   const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
   if (b.interval === "year") return `${usd(priceCents * 12)}/year`;
   if (b.interval !== "month" || offer === "unknown") return null;
-  if (offer) return `${centsText(withOfferCents(priceCents))}/month until ${fmtDay(offer.endsAt)}, then ${usd(priceCents)}/month`;
+  // What the next payment is: the stored amount is still the half price until the period it was paid for ends.
+  if (offer) return offer.half ? `${usd(offer.half.cents)}/month until ${fmtDay(offer.half.endsAt)}, then ${usd(offer.fullCents)}/month` : `${usd(offer.fullCents)}/month`;
   return `${usd(priceCents)}/month`;
 }
 
 /** One plain sentence about where the subscription stands, from Stripe's last update. */
-function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents: number | null | undefined, offer: OfferOnPlan): string | null {
+function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents: number | null | undefined, offer: OfferOnPlan, oldTrial = false): string | null {
   // Unknown for a paying member: say nothing rather than today's price, which may not be theirs.
   const amount = paidText(b, priceCents, offer);
   if (b.plan === "free") return b.status === "canceled" ? "Your subscription has ended. You're on Free." : null;
@@ -53,7 +53,8 @@ function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents: number | null 
   if (b.status === "trialing" && b.trialEnd) {
     // The trial's smaller allowance (lib/trial.ts), said where the plan is shown.
     const full = planCredits(b.plan, priceCents);
-    const credits = full > TRIAL_CREDITS ? ` The trial includes ${TRIAL_CREDITS.toLocaleString("en-US")} AI credits; the full ${full.toLocaleString("en-US")} arrive with your first payment.` : "";
+    const included = trialCredits(oldTrial);
+    const credits = full > included ? ` The trial includes ${included.toLocaleString("en-US")} AI credits; the full ${full.toLocaleString("en-US")} arrive with your first payment.` : "";
     return `Free trial until ${fmtDay(b.trialEnd)}${amount ? `, then ${amount}` : ""}. Cancel before then in Manage billing and nothing is charged.${credits}`;
   }
   if (b.status === "active" && b.currentPeriodEnd) return `Renews on ${fmtDay(b.currentPeriodEnd)}${amount ? ` · ${amount}` : ""}.`;
@@ -180,9 +181,9 @@ export default function PlanBilling({
             <span className="st2-badge">Current</span>
           </div>
           <p>{cfg.tagline}</p>
-          {billing && billingLine(billing, cfg, ent.priceCents, offer) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents, offer)}</p>}
-          {/* Launch members (November 2026, and the 50% offer that ended December 31, 2026) were promised their price for as long as they stay subscribed. */}
-          {billing && billing.interval === "month" && !billing.cancelAt && ["active", "past_due"].includes(billing.status ?? "") && isLaunchPrice(ent.plan, ent.priceCents) && (
+          {billing && billingLine(billing, cfg, ent.priceCents, offer, ent.oldTrial) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents, offer, ent.oldTrial)}</p>}
+          {/* Launch members (November 2026, and the 50% offer to January 20, 2027) were promised their price for as long as they stay subscribed. The first-visit offer's half price can be the same amount and ends after three months, so nobody with that offer reads this. */}
+          {billing && billing.interval === "month" && !billing.cancelAt && ["active", "past_due"].includes(billing.status ?? "") && !offer && isLaunchPrice(ent.plan, ent.priceCents) && (
             <p className="pb-billing-line">You joined at the launch price. It stays yours for as long as you stay subscribed to {cfg.name}.</p>
           )}
         </div>

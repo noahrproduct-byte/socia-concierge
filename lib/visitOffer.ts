@@ -1,7 +1,8 @@
 // The first-visit offer (Noah, 2026-12-31): 50% off a paid monthly plan for the
 // first 3 months. A new visitor has five minutes from arriving to create an
 // account, and redeems the offer by choosing a plan as part of signing up. It
-// replaced the dated launch offer (lib/launch.ts).
+// starts the moment the dated launch offer ends (lib/launch.ts launchOn): never
+// both, and until then this is off for everyone.
 //
 // The clock is real: the window starts once per visitor, in a cookie the server
 // signs (lib/visitOfferServer.ts), and is never restarted. The server's time
@@ -9,7 +10,7 @@
 //
 // Pure and client-safe: no cookie, no database, no Stripe.
 import { STANDARD_PRICE, type PaidPlanId } from "./launch";
-import { MONTHLY_CREDITS } from "./credits/config";
+import { FULL_PRICE_CREDITS, MONTHLY_CREDITS } from "./credits/config";
 import { TRIAL_CREDITS, TRIAL_DAYS, TRIAL_PLAN } from "./trial";
 
 export const OFFER_PERCENT_OFF = 50;
@@ -26,12 +27,15 @@ export const CLAIM_MS = 60 * 60_000;
 export const OFFER_TERMS = [
   "Create your free account before the time runs out and choose a paid monthly plan as you sign up, within the hour.",
   `${OFFER_PERCENT_OFF}% off your first ${OFFER_MONTHS} months, then the standard price.`,
-  "One offer per visitor. When the time runs out, it does not come back.",
+  "One offer per visitor. Finishing sign-up on the free plan ends it. When the time runs out, it does not come back.",
 ] as const;
+const n = (x: number | undefined) => (x ?? 0).toLocaleString("en-US");
+/** The credits that go with each price (lib/billing.ts records what is paid; planCredits follows it). */
+export const OFFER_CREDITS = `At half price, Pro comes with ${n(MONTHLY_CREDITS.pro)} AI credits a month and Scale with ${n(MONTHLY_CREDITS.scale)}. At the standard price they come with ${n(FULL_PRICE_CREDITS.pro)} and ${n(FULL_PRICE_CREDITS.scale)}.`;
 /** What else holds, wherever the offer is taken up. */
 export const OFFER_FINE = "It can't be combined with a promo code. Billed monthly in USD, before sales tax.";
 /** For someone who has the offer: what ends it early. */
-export const OFFER_ENDS_ON_FREE = "Finishing sign-up on Free ends this offer.";
+export const OFFER_ENDS_ON_FREE = "Finishing sign-up on the free plan ends it.";
 
 /** The first moment after a visitor's window. */
 export const windowEnd = (startMs: number): number => startMs + OFFER_WINDOW_MS;
@@ -49,30 +53,29 @@ export function qualifies(createdAt: string | null | undefined, startMs: number)
   return Number.isFinite(made) && made >= startMs && made <= windowEnd(startMs) + SIGNUP_GRACE_MS;
 }
 
-/** A monthly amount with the offer, in cents: the discount rounded to the nearest cent, as Stripe's coupon is expected to be. */
-export const withOfferCents = (fullCents: number): number => fullCents - Math.round((fullCents * OFFER_PERCENT_OFF) / 100);
+/** Each plan's monthly price with the offer, in cents, as Stripe works it out (lib/visitOfferServer.ts visitOfferPrices). */
+export type OfferPrices = Partial<Record<PaidPlanId, number>>;
 
-/** A plan's monthly price with the offer, in cents. */
-export const offerPriceCents = (plan: PaidPlanId): number => withOfferCents(Math.round(STANDARD_PRICE[plan] * 100));
+/** A plan's standard monthly price, in cents. */
+export const standardCents = (plan: PaidPlanId): number => Math.round(STANDARD_PRICE[plan] * 100);
 
 /** "$19.99", from cents. */
 export const centsText = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /** The trial's terms for someone who also has the offer, in the order things happen: free, half price, standard. */
-export function trialOfferTerms(): string {
-  const n = (x: number) => x.toLocaleString("en-US");
+export function trialOfferTerms(halfCents: number): string {
   const plan = TRIAL_PLAN as PaidPlanId;
-  return `${TRIAL_DAYS} days free, with ${n(TRIAL_CREDITS)} AI credits to try it. Then ${centsText(offerPriceCents(plan))} a month for your first ${OFFER_MONTHS} months, with the full ${n(MONTHLY_CREDITS[plan])} credits a month. After that, $${STANDARD_PRICE[plan]} a month. Cancel in the first ${TRIAL_DAYS} days and nothing is charged.`;
+  return `${TRIAL_DAYS} days free, with ${n(TRIAL_CREDITS)} AI credits to try it. Then ${centsText(halfCents)} a month for your first ${OFFER_MONTHS} months, with the full ${n(MONTHLY_CREDITS[plan])} credits a month. After that, $${STANDARD_PRICE[plan]} a month. Cancel in the first ${TRIAL_DAYS} days and nothing is charged.`;
 }
 
 /** What POST /api/offer answers. Only "open" and "claimed" show anything. Times are the server's, in ms. */
 export type OfferView =
   /** No offer for this person, or it isn't set up. */
   | { status: "off" }
-  | { status: "open"; now: number; endsAt: number }
+  | { status: "open"; now: number; endsAt: number; prices: OfferPrices }
   /** The five minutes ran out without an account. */
   | { status: "over" }
-  | { status: "claimed"; now: number; until: number }
+  | { status: "claimed"; now: number; until: number; prices: OfferPrices }
   /** The hour ran out, or sign-up was finished on Free. */
   | { status: "expired" };
 
@@ -122,22 +125,77 @@ export function couponProblems(c: CouponFacts): string[] {
 export type Claim = { state: "none" } | { state: "claimed"; until: number } | { state: "expired" } | { state: "unknown" };
 
 export type CheckoutOffer =
+  /** The standard price. */
   | { use: "none" }
-  | { use: "offer"; until: number }
-  /** Charge nothing and say so: the person was promised the offer and it can't be given or checked now. */
-  | { use: "refuse"; why: "claim" | "history" | "coupon" };
+  /** The coupon: the first months at `cents`. */
+  | { use: "offer"; until: number; cents: number }
+  /** Whether the person has the offer can't be told now, and the page didn't show the standard price: charge nothing and say so. */
+  | { use: "refuse"; why: "claim" | "history" };
 
 /**
- * What a checkout does about the offer. A person with a live claim gets the offer or a refusal, never
- * the standard price in silence. `firstSubscription` is null when Stripe couldn't be asked.
+ * What a checkout does about the offer. The caller then compares the amount with the one the page showed
+ * (priceMoved), so nobody is moved to another price in silence. `firstSubscription` is null when Stripe
+ * couldn't be asked; `offerCents` is null when the coupon isn't ready, which means the standard price for
+ * everyone; `shown` is the amount the page showed, null when the request didn't say.
  */
-export function offerAtCheckout(i: { interval: string; claim: Claim; now: number; firstSubscription: boolean | null; couponReady: boolean }): CheckoutOffer {
+export function offerAtCheckout(i: { interval: string; claim: Claim; now: number; firstSubscription: boolean | null; offerCents: number | null; shown: number | null; standard: number }): CheckoutOffer {
   if (i.interval !== "month" || i.firstSubscription === false) return { use: "none" };
-  if (i.claim.state === "unknown") return { use: "refuse", why: "claim" };
-  if (i.claim.state !== "claimed" || i.now >= i.claim.until) return { use: "none" };
-  if (i.firstSubscription === null) return { use: "refuse", why: "history" };
-  if (!i.couponReady) return { use: "refuse", why: "coupon" };
-  return { use: "offer", until: i.claim.until };
+  // A page that showed the standard price is taken at its word: an outage doesn't stop that sale.
+  const unsure = (why: "claim" | "history"): CheckoutOffer => (i.shown === i.standard ? { use: "none" } : { use: "refuse", why });
+  if (i.claim.state === "unknown") return unsure("claim");
+  if (i.claim.state !== "claimed" || i.now >= i.claim.until || i.offerCents == null) return { use: "none" };
+  if (i.firstSubscription === null) return unsure("history");
+  return { use: "offer", until: i.claim.until, cents: i.offerCents };
+}
+
+/** Whether the page showed another monthly amount than checkout would charge now. A request that didn't say isn't compared. */
+export const priceMoved = (shown: number | null, now: number): boolean => shown !== null && shown !== now;
+
+/** What the person reads then: the amount that applies, with nothing charged. */
+export function priceMovedText(planName: string, cents: number, thenCents: number | null): string {
+  return `${planName} is ${centsText(cents)} a month${thenCents == null ? "" : ` for your first ${OFFER_MONTHS} months, then ${centsText(thenCents)} a month`}, not the price this page showed. Nothing was charged. Choose ${planName} again to continue at ${centsText(cents)}.`;
+}
+
+/** What checkout writes on a subscription that starts with the offer (Stripe metadata). */
+export const OFFER_META = { key: "visit_offer", value: `${OFFER_PERCENT_OFF}pct-${OFFER_MONTHS}mo`, cents: "visit_offer_cents" } as const;
+
+/** The same day and time `months` later (UTC, Stripe's seconds), or the month's last day when it is shorter. */
+function addMonths(sec: number, months: number): number {
+  const d = new Date(sec * 1000);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + months);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+  return Math.floor(d.getTime() / 1000);
+}
+
+/** A subscription, as far as the offer is concerned (Stripe's seconds). */
+export type OfferSubscription = { metadata?: Record<string, string> | null; start_date?: number | null };
+
+/** When a subscription's half price ends: three months from its start, as the coupon counts them. null when it never had the offer, or its start isn't known. */
+export function halfPriceEnds(sub: OfferSubscription): number | null {
+  return sub.metadata?.[OFFER_META.key] && sub.start_date ? addMonths(sub.start_date, OFFER_MONTHS) : null;
+}
+
+/**
+ * Whether the period that began at `periodStart` was billed at half price. A period billed just before the
+ * coupon ends is half price to its last day. When a date is missing the answer is yes: the smaller allowance,
+ * never the larger.
+ */
+export function paysHalf(sub: OfferSubscription, periodStart: number | null | undefined): boolean {
+  if (!sub.metadata?.[OFFER_META.key]) return false;
+  const ends = halfPriceEnds(sub);
+  return ends == null || !periodStart || periodStart < ends;
+}
+
+/**
+ * The monthly amount such a subscription pays at half price, in cents: what Stripe answered at checkout.
+ * null after a plan change, when that figure was for another price.
+ */
+export function halfPriceCents(sub: OfferSubscription, unitCents: number): number | null {
+  const cents = Number(sub.metadata?.[OFFER_META.cents]);
+  const plan = sub.metadata?.plan as PaidPlanId | undefined;
+  return cents > 0 && plan && plan in STANDARD_PRICE && standardCents(plan) === unitCents ? cents : null;
 }
 
 /** When a Checkout page opened with the offer stops taking payment, in Stripe's seconds: when the claim

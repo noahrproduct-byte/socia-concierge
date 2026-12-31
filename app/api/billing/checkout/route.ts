@@ -9,14 +9,17 @@ import { supporterPromotionCode } from "@/lib/waitlist/discount";
 import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 import { TRIAL_DAYS, trialEligible, trialOffered } from "@/lib/trial";
-import { OFFER_MONTHS, OFFER_PERCENT_OFF, offerAtCheckout, offerCheckoutExpiresAt } from "@/lib/visitOffer";
-import { claimFor, offerStart, visitCouponId, visitCouponReady } from "@/lib/visitOfferServer";
+import { OFFER_META, OFFER_PERCENT_OFF, offerAtCheckout, offerCheckoutExpiresAt, priceMoved, priceMovedText } from "@/lib/visitOffer";
+import { claimFor, offerWindow, visitCouponId, visitOfferPrices } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
 const OFFER_REFUSED = `Your ${OFFER_PERCENT_OFF}% off couldn't be applied, so nothing was charged. Try again in a minute, or contact us and we'll sort it out.`;
 
-// Start a Stripe Checkout for a paid plan. Body: { plan, interval }.
+// Start a Stripe Checkout for a paid plan. Body: { plan, interval, shownCents }.
+// shownCents is the monthly amount the page showed for that plan. When checkout
+// would charge another one, no session is made: 409 with code "price_changed" and
+// the amount that applies now, so the person chooses again (every caller sends it).
 // Sold through Stripe Managed Payments: Stripe (via Link) is the merchant of
 // record and handles sales tax, receipts, fraud and disputes. That requires a
 // Managed Payments tax code on each Product in the Stripe Dashboard and rules
@@ -36,7 +39,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Checkout is not available yet." }, { status: 503 });
   }
 
-  const body = (await req.json().catch(() => null)) as { plan?: unknown; interval?: unknown; from?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { plan?: unknown; interval?: unknown; from?: unknown; shownCents?: unknown } | null;
   // A plan chosen at the end of onboarding comes back to onboarding, which finishes setup and opens the dashboard.
   const fromOnboarding = body?.from === "onboarding";
   const plan = typeof body?.plan === "string" ? body.plan : "";
@@ -44,6 +47,11 @@ export async function POST(req: Request) {
   if (!isPaidPlan(plan) || !isBillingInterval(interval)) {
     return NextResponse.json({ error: "Choose a paid plan and a billing period." }, { status: 400 });
   }
+  const said = body?.shownCents;
+  if (said !== undefined && !(typeof said === "number" && Number.isInteger(said) && said > 0)) {
+    return NextResponse.json({ error: "Reload the page and choose the plan again. Nothing was charged." }, { status: 400 });
+  }
+  const shown = said ?? null;
   if (!onSale(plan)) return NextResponse.json({ error: `The ${PLANS[plan].name} plan is not on sale yet.` }, { status: 503 });
   // Yearly plans are closed to new members (lib/yearly.ts YEARLY_ON_SALE); members on one change it in the Portal.
   if (interval === "year" && !YEARLY_ON_SALE) return NextResponse.json({ error: "Yearly plans aren't available right now. Choose monthly billing." }, { status: 400 });
@@ -97,23 +105,37 @@ export async function POST(req: Request) {
   // During the 50% launch offer no other discount is added on top (Noah, 2026-12-20): no code box,
   // and the waitlist's 25% (worth less than the launch price) waits until the offer ends.
   const offer = launchOn();
-  // The first-visit offer (lib/visitOffer.ts): a live claim gets the coupon on the standard price, or a
-  // refusal with nothing charged. Never the standard price in silence.
-  const claim = offer ? { state: "none" as const } : await claimFor(svc, user, offerStart(req));
+  // The first-visit offer (lib/visitOffer.ts), once the launch offer is over: a live claim gets the coupon on
+  // the standard price, at the amount Stripe gives now. With no coupon ready, everyone pays the standard price.
+  const claim = offer || !visitCouponId() || interval !== "month" ? { state: "none" as const } : await claimFor(svc, user, offerWindow(req));
+  const prices = claim.state === "claimed" ? await visitOfferPrices(stripe, true) : null;
   const visit = offerAtCheckout({
-    interval,
+    interval, claim, shown, standard: want,
     now: Date.now(),
-    // With no coupon set the offer was never shown, so a claim that can't be read doesn't stop a sale.
-    claim: claim.state === "unknown" && !visitCouponId() ? { state: "none" } : claim,
     // The trial's own history test; null when Stripe couldn't be asked.
     firstSubscription: !trialEligible(history) ? false : existing ? trialEligible(history, true) : null,
-    couponReady: claim.state === "claimed" && (await visitCouponReady(stripe, true)),
+    offerCents: prices?.[plan] ?? null,
   });
   if (visit.use === "refuse") {
-    console.error("[billing] first-visit offer couldn't be applied:", visit.why);
-    return NextResponse.json({ error: visit.why === "claim" ? "We couldn't check whether your account has the first-visit offer, so nothing was charged. Try again in a minute." : OFFER_REFUSED }, { status: 503 });
+    console.error("[billing] first-visit offer couldn't be checked:", visit.why);
+    return NextResponse.json({ error: "We couldn't check whether your account has the first-visit offer, so nothing was charged. Try again in a minute." }, { status: 503 });
+  }
+  // The amount on the page is the amount charged, in both periods, or nothing is.
+  const monthly = visit.use === "offer" ? visit.cents : interval === "month" ? want : Math.round(want / 12);
+  if (priceMoved(shown, monthly)) {
+    return NextResponse.json({ error: priceMovedText(PLANS[plan].name, monthly, visit.use === "offer" ? want : null), code: "price_changed", plan, cents: monthly }, { status: 409 });
   }
   const visitCoupon = visit.use === "offer" ? visitCouponId() : null;
+  if (visitCoupon) {
+    // One discounted page at a time: this person's other open Checkout pages stop taking payment first.
+    try {
+      const open = await stripe.checkout.sessions.list({ customer, status: "open", limit: 100 });
+      for (const s of open.data) await stripe.checkout.sessions.expire(s.id);
+    } catch (e) {
+      console.error("[billing] open checkout pages couldn't be closed:", (e as Error)?.message ?? e);
+      return NextResponse.json({ error: OFFER_REFUSED }, { status: 503 });
+    }
+  }
   const closesAt = visit.use === "offer" ? offerCheckoutExpiresAt(visit.until, Date.now()) : checkoutExpiresAt();
   // One of the waitlist's first 100, after launch: their personal discount, applied for them
   // (Stripe takes either a set discount or a code box, not both).
@@ -134,7 +156,7 @@ export async function POST(req: Request) {
       // A page opened with an offer stops taking payment when that offer ends (lib/launch.ts, lib/visitOffer.ts).
       ...(closesAt ? { expires_at: closesAt } : {}),
       subscription_data: {
-        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}), ...(visitCoupon ? { visit_offer: `${OFFER_PERCENT_OFF}pct-${OFFER_MONTHS}mo` } : {}), ...(trial ? { trial: `${TRIAL_DAYS}d` } : {}) },
+        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}), ...(visit.use === "offer" ? { [OFFER_META.key]: OFFER_META.value, [OFFER_META.cents]: String(visit.cents) } : {}), ...(trial ? { trial: `${TRIAL_DAYS}d` } : {}) },
         ...(trial ? { trial_period_days: TRIAL_DAYS } : {}),
       },
       // Promotion codes work on monthly and yearly plans (Umar, 2026-11-21; monthly only

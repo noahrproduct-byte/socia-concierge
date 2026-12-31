@@ -1,7 +1,9 @@
-// Checkout with the first-visit offer (Noah, 2026-12-31): a live claim gets the 50% coupon on the
-// standard price, or a refusal with nothing charged. Stripe is a stand-in; nothing is sent to it.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// Checkout with the first-visit offer (Noah, 2026-12-31), once the launch offer is over: a live claim gets the 50%
+// coupon on the standard price; whatever applies, a page that showed another amount is told, and nothing is
+// charged. Stripe is a stand-in; nothing is sent to it.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Claim } from "@/lib/visitOffer";
+import { LAUNCH_ENDS_AT } from "@/lib/launch";
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "u1", email: "a@example.com", created_at: new Date().toISOString() } } }) } }) }));
 vi.mock("@/lib/supabase/service", () => ({
@@ -15,83 +17,166 @@ vi.mock("@/lib/waitlist/discount", () => ({ supporterPromotionCode: () => suppor
 vi.mock("@/lib/plans", async (orig) => ({ ...(await orig<typeof import("@/lib/plans")>()), checkoutAvailable: () => true, onSale: () => true }));
 
 let claim: Claim = { state: "none" };
-let ready = true;
+let half: Record<string, number> | null = null;
 let coupon: string | null = "coupon_50";
-vi.mock("@/lib/visitOfferServer", () => ({ claimFor: async () => claim, offerStart: () => null, visitCouponId: () => coupon, visitCouponReady: async () => ready }));
+const claimFor = vi.fn(async () => claim);
+vi.mock("@/lib/visitOfferServer", () => ({ claimFor: () => claimFor(), offerWindow: () => null, visitCouponId: () => coupon, visitOfferPrices: async () => half }));
 
 let subs: { data: { status: string }[] } | null = { data: [] };
 let fails = false;
+let openPages: { id: string }[] | "error" = [];
+let expireFails = false;
+const steps: string[] = [];
 const created: Record<string, unknown>[] = [];
-const STD: Record<string, number> = { starter: 3999, growth: 6999 };
-let cents = 0;
 const stripe = {
-  prices: { retrieve: vi.fn(async () => ({ id: "price_std", active: true, currency: "usd", unit_amount: cents, tax_behavior: "exclusive", recurring: { interval: "month" } })) },
+  prices: { retrieve: vi.fn(async (id: string) => ({ id, active: true, currency: "usd", unit_amount: Number(id.split("_")[1]), tax_behavior: "exclusive", recurring: { interval: "month" } })) },
   customers: { create: vi.fn() },
   subscriptions: { list: vi.fn(async () => { if (!subs) throw new Error("down"); return subs; }) },
   billingPortal: { sessions: { create: vi.fn() } },
-  checkout: { sessions: { create: vi.fn(async (p: Record<string, unknown>) => { if (fails) throw new Error("coupon refused"); created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }) } },
+  checkout: { sessions: {
+    list: vi.fn(async () => { if (openPages === "error") throw new Error("down"); return { data: openPages }; }),
+    expire: vi.fn(async (id: string) => { if (expireFails) throw new Error("already paid"); steps.push(`expire ${id}`); }),
+    create: vi.fn(async (p: Record<string, unknown>) => { if (fails) throw new Error("coupon refused"); steps.push("create"); created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }),
+  } },
 };
-vi.mock("@/lib/stripe", async (orig) => ({ ...(await orig<typeof import("@/lib/stripe")>()), getStripe: () => stripe, resolvePriceId: async () => "price_std" }));
+vi.mock("@/lib/stripe", async (orig) => ({ ...(await orig<typeof import("@/lib/stripe")>()), getStripe: () => stripe, resolvePriceId: async (_s: unknown, _p: string, _i: string, cents: number) => `price_${cents}` }));
 
 const { POST } = await import("./route");
-const buy = (plan: string) => { cents = STD[plan]; return POST(new Request("https://sociaos.com/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan, interval: "month" }) })); };
+const buy = (plan: string, shownCents?: unknown) => POST(new Request("https://sociaos.com/api/billing/checkout", { method: "POST", body: JSON.stringify({ plan, interval: "month", shownCents }) }));
 type Session = { line_items: { price: string }[]; discounts?: unknown; allow_promotion_codes?: boolean; expires_at?: number; subscription_data: { trial_period_days?: number; metadata: Record<string, string> } };
 const last = () => created[created.length - 1] as Session;
+const NOW = Date.parse("2027-01-25T18:00:00.000Z");
+const MIN = 60_000;
 
 beforeEach(() => {
-  created.length = 0; supporter.mockClear(); vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW);
+  created.length = 0; steps.length = 0; supporter.mockClear(); claimFor.mockClear(); vi.spyOn(console, "error").mockImplementation(() => {});
   billing = { plan: "free", hasSubscription: false, trialEnd: null };
-  claim = { state: "claimed", until: Date.now() + 50 * 60_000 };
-  ready = true; coupon = "coupon_50"; subs = { data: [] }; fails = false;
+  claim = { state: "claimed", until: NOW + 50 * MIN };
+  half = { starter: 2000, growth: 3500 }; coupon = "coupon_50"; subs = { data: [] }; fails = false; openPages = []; expireFails = false;
 });
+afterEach(() => { vi.useRealTimers(); });
+
+/** No session, and the answer carries the amount that applies now. */
+async function told(r: Response, cents: number) {
+  expect(r.status).toBe(409);
+  const j = await r.json();
+  expect(j).toMatchObject({ code: "price_changed", cents });
+  expect(j.error).toContain("Nothing was charged");
+  expect(j.url).toBeUndefined();
+  expect(created).toHaveLength(0);
+}
 
 describe("a live claim", () => {
   it("puts the coupon on the standard price, with no code box and no other discount, and closes with the claim", async () => {
-    const until = Date.now() + 50 * 60_000;
-    claim = { state: "claimed", until };
-    expect((await buy("starter")).status).toBe(200);
-    expect(last().line_items[0].price).toBe("price_std");
+    expect((await buy("starter", 2000)).status).toBe(200);
+    expect(last().line_items[0].price).toBe("price_3999");
     expect(last().discounts).toEqual([{ coupon: "coupon_50" }]);
     expect(last().allow_promotion_codes).toBeUndefined();
     expect(supporter).not.toHaveBeenCalled();
-    expect(last().expires_at).toBe(Math.floor(until / 1000));
-    expect(last().subscription_data.metadata.visit_offer).toBe("50pct-3mo");
+    expect(last().expires_at).toBe((NOW + 50 * MIN) / 1000);
+    // Stripe's amount goes on the subscription, for the credits (lib/billing.ts).
+    expect(last().subscription_data.metadata).toMatchObject({ visit_offer: "50pct-3mo", visit_offer_cents: "2000" });
   });
   it("keeps the Growth trial: three days free, then the coupon", async () => {
-    await buy("growth");
+    await buy("growth", 3500);
     expect(last().subscription_data.trial_period_days).toBe(3);
     expect(last().discounts).toEqual([{ coupon: "coupon_50" }]);
   });
-  it("is refused, with nothing charged, when the coupon isn't ready, the history can't be read, or Stripe says no", async () => {
-    const refused = async (status: number) => {
-      const r = await buy("starter");
-      expect(r.status).toBe(status);
+  it("is given, not hidden, when the page showed the standard price or another half", async () => {
+    await told(await buy("starter", 3999), 2000);
+    await told(await buy("starter", 1999), 2000);
+  });
+  it("closes this person's other open Checkout pages first, so only one carries the coupon", async () => {
+    openPages = [{ id: "cs_a" }, { id: "cs_b" }];
+    expect((await buy("starter", 2000)).status).toBe(200);
+    expect(stripe.checkout.sessions.list).toHaveBeenLastCalledWith({ customer: "cus_1", status: "open", limit: 100 });
+    expect(steps).toEqual(["expire cs_a", "expire cs_b", "create"]);
+  });
+  it("makes no page when the others can't be closed (one may have just been paid)", async () => {
+    openPages = [{ id: "cs_a" }]; expireFails = true;
+    const r = await buy("starter", 2000);
+    expect(r.status).toBe(503);
+    expect((await r.json()).error).toContain("nothing was charged");
+    openPages = "error";
+    expect((await buy("starter", 2000)).status).toBe(503);
+    expect(created).toHaveLength(0);
+  });
+  it("charges nothing when Stripe refuses the page", async () => {
+    fails = true;
+    const r = await buy("starter", 2000);
+    expect(r.status).toBe(502);
+    expect((await r.json()).error).toContain("nothing was charged");
+  });
+});
+
+describe("a page that still shows the half price is told, never charged the standard price in silence", () => {
+  it("when the claim ran out, or sign-up was finished on Free in another tab", async () => {
+    claim = { state: "expired" }; await told(await buy("starter", 2000), 3999);
+    claim = { state: "none" }; await told(await buy("starter", 2000), 3999);
+  });
+  it("when there was an earlier subscription, by SOCIA's profile or only by Stripe", async () => {
+    billing = { plan: "free", hasSubscription: true, trialEnd: null }; await told(await buy("starter", 2000), 3999);
+    billing = { plan: "free", hasSubscription: false, trialEnd: null }; subs = { data: [{ status: "canceled" }] }; await told(await buy("starter", 2000), 3999);
+  });
+  it("when the coupon broke, or its id was taken away: the standard price for everyone", async () => {
+    half = null; await told(await buy("starter", 2000), 3999);
+    coupon = null; await told(await buy("starter", 2000), 3999);
+  });
+  it("and is asked to try again when the claim or the history can't be read", async () => {
+    for (const set of [() => { claim = { state: "unknown" }; }, () => { claim = { state: "claimed", until: NOW + 50 * MIN }; subs = null; }]) {
+      set();
+      const r = await buy("starter", 2000);
+      expect(r.status).toBe(503);
       expect((await r.json()).error).toContain("nothing was charged");
-      expect(created).toHaveLength(0);
-    };
-    ready = false; await refused(503);
-    ready = true; subs = null; await refused(503);
-    subs = { data: [] }; fails = true; await refused(502);
-    fails = false; claim = { state: "unknown" }; await refused(503);
+    }
+    expect(created).toHaveLength(0);
+  });
+  it("with an amount that isn't one, is refused", async () => {
+    for (const bad of ["2000", 20.5, 0, -1, null]) expect((await buy("starter", bad)).status).toBe(400);
+    expect(created).toHaveLength(0);
   });
 });
 
 describe("everyone else pays the standard price", () => {
   const standard = async () => {
-    expect((await buy("starter")).status).toBe(200);
+    expect((await buy("starter", 3999)).status).toBe(200);
     expect(last().discounts).toEqual([{ promotion_code: "promo_supporter" }]);
     expect(last().expires_at).toBeUndefined();
     expect(last().subscription_data.metadata.visit_offer).toBeUndefined();
+    expect(stripe.checkout.sessions.expire).not.toHaveBeenCalled();
   };
-  it("with no claim, or one that ran out", async () => {
+  beforeEach(() => { stripe.checkout.sessions.expire.mockClear(); });
+  it("with no claim, one that ran out, a second subscription or a broken coupon", async () => {
     claim = { state: "none" }; await standard();
     claim = { state: "expired" }; await standard();
+    claim = { state: "claimed", until: NOW + 50 * MIN }; half = null; await standard();
+    half = { starter: 2000 }; subs = { data: [{ status: "canceled" }] }; await standard();
   });
-  it("on a second subscription, by SOCIA's profile or Stripe's list", async () => {
-    billing = { plan: "free", hasSubscription: true, trialEnd: null }; await standard();
-    billing = { plan: "free", hasSubscription: false, trialEnd: null }; subs = { data: [{ status: "canceled" }] }; await standard();
+  it("and a sale at the standard price isn't stopped by an unreadable claim", async () => {
+    claim = { state: "unknown" }; await standard();
   });
-  it("and a sale isn't stopped by an unreadable claim while no coupon is set", async () => {
-    claim = { state: "unknown" }; coupon = null; await standard();
+  it("a request that doesn't say what was shown isn't compared", async () => {
+    claim = { state: "none" };
+    expect((await buy("starter")).status).toBe(200);
+    expect(last().line_items[0].price).toBe("price_3999");
+  });
+});
+
+describe("while the launch offer runs", () => {
+  beforeEach(() => { vi.setSystemTime(LAUNCH_ENDS_AT - 60 * MIN); });
+  it("the first-visit offer is off: the launch price, no coupon, and the claim isn't even read", async () => {
+    expect((await buy("starter", 1999)).status).toBe(200);
+    expect(last().line_items[0].price).toBe("price_1999");
+    expect(last().discounts).toBeUndefined();
+    expect(last().subscription_data.metadata).toMatchObject({ launch_offer: "2026-12" });
+    expect(last().subscription_data.metadata.visit_offer).toBeUndefined();
+    expect(claimFor).not.toHaveBeenCalled();
+  });
+  it("the amounts are compared too: a page left open past the end is told the standard price", async () => {
+    await told(await buy("starter", 3999), 1999);
+    claim = { state: "none" };
+    vi.setSystemTime(LAUNCH_ENDS_AT);
+    await told(await buy("starter", 1999), 3999);
   });
 });

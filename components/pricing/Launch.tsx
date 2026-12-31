@@ -1,23 +1,27 @@
 "use client";
-// The first-visit offer (lib/visitOffer.ts) on the homepage, the pricing page
-// and onboarding: 50% off the first 3 months, the time left, and the terms.
-// The names are the launch offer's, which it replaced (2026-12-31).
+// The 50% offers on the pricing page, the homepage and onboarding, one after the
+// other: the launch offer (lib/launch.ts) until its stated end, then the
+// first-visit offer (lib/visitOffer.ts) for a new visitor's first five minutes.
+// Never both. Everything reads the clock in the browser (visitOfferClock.ts), so
+// an open page changes at that moment without a reload.
 //
-// The clock is a real one, kept by the server (visitOfferClock.ts): plain text
-// that changes once a second, with no colour change or motion near the end, and
-// not read out by screen readers as it runs. Everything here disappears the
-// moment the time is up, and it is never shown when checkout couldn't give it.
+// The launch offer: no countdown and no scarcity, the end date is a term, stated
+// once. The first-visit offer: a real clock kept by the server, plain text that
+// changes once a second, with no colour change or motion near the end, and not
+// read out by screen readers as it runs. It disappears the moment the time is up,
+// and it is never shown when checkout couldn't give it.
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { STANDARD_PRICE } from "@/lib/launch";
-import type { PlanId } from "@/lib/plans";
+import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, STANDARD_PRICE, launchOn, launchSaving, usdText, type PaidPlanId } from "@/lib/launch";
+import { MONTHLY_CREDITS, creditsBuy, planCredits } from "@/lib/credits/config";
+import { PLANS, type PlanId } from "@/lib/plans";
 import { START_HREF } from "@/lib/signups";
-import { trialTerms } from "@/lib/trial";
-import { OFFER_ENDS_ON_FREE, OFFER_FINE, OFFER_MONTHS, OFFER_PERCENT_OFF, OFFER_TERMS, centsText, clockText, offerPriceCents, trialOfferTerms } from "@/lib/visitOffer";
-import { useSecondsLeft, useVisitOffer } from "./visitOfferClock";
+import { TRIAL_PLAN, trialTerms } from "@/lib/trial";
+import { OFFER_CREDITS, OFFER_ENDS_ON_FREE, OFFER_FINE, OFFER_MONTHS, OFFER_PERCENT_OFF, OFFER_TERMS, centsText, clockText, standardCents, trialOfferTerms } from "@/lib/visitOffer";
+import { useEndClock, useSecondsLeft, useShownPrice, useVisitOffer } from "./visitOfferClock";
 import "./launch.css";
 
-const cls = (...names: (string | undefined)[]) => names.filter(Boolean).join(" ");
+const cls = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ");
 
 /** "4:32". role="timer" is silent to screen readers unless they ask for it. */
 function TimeLeft() {
@@ -28,56 +32,93 @@ function TimeLeft() {
 /** "3:42 PM", on the visitor's own clock. Only drawn in the browser, after the server has answered. */
 const at = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
-/**
- * The standard price crossed out, then the half price. It stands in for the plan's own price row, which
- * must come right after it: launch.css hides that row (.hm-price, .pr-price or .ln-price) while this shows.
- * Nothing without a live offer.
- */
-export function LaunchWas({ plan, className }: { plan: PlanId; className?: string }) {
+/** Whether either offer is on this page now, so that Free's card keeps its empty rows. */
+function useAnyOffer(): boolean {
+  const now = useEndClock();
   const offer = useVisitOffer();
-  if (!offer) return null;
+  return launchOn(now) || offer !== null;
+}
+
+/**
+ * The standard price crossed out above a plan's half price. When the page was rendered with another price
+ * than the one that applies now (`listed`, in cents: the launch offer ended, the first-visit offer runs, or
+ * checkout answered with another amount), it also draws the amount, in place of the plan's own price row.
+ * That row must come right after it: launch.css hides it (.hm-price, .pr-price or .ln-price).
+ */
+export function LaunchWas({ plan, className, listed }: { plan: PlanId; className?: string; listed?: number }) {
+  const any = useAnyOffer();
+  const price = useShownPrice();
   // Free keeps an empty row of the same height, so every card's price sits on one line.
-  if (plan === "free") return <span className={cls("ln-was", className)} aria-hidden />;
+  if (plan === "free") return any ? <span className={cls("ln-was", className)} aria-hidden /> : null;
+  const { cents, kind, replaces } = price(plan, listed);
   return (
     <>
-      <span className={cls("ln-was", className)}>
-        <s>
-          <span className="ln-sr">Standard price </span>${STANDARD_PRICE[plan]}
-        </s>
-        <span className="ln-was-tag">{OFFER_PERCENT_OFF}% off</span>
-      </span>
-      <span className="ln-now">
-        <b>{centsText(offerPriceCents(plan))}</b> <small>a month</small>
-      </span>
+      {kind !== "plain" && (
+        <span className={cls("ln-was", className)}>
+          <s>
+            <span className="ln-sr">Standard price </span>
+            {usdText(STANDARD_PRICE[plan])}
+          </s>
+          <span className="ln-was-tag">{kind === "launch" ? `Save ${LAUNCH_PERCENT_OFF}%` : `${OFFER_PERCENT_OFF}% off`}</span>
+        </span>
+      )}
+      {replaces && (
+        <span className="ln-now">
+          <b>{centsText(cents)}</b> <small>a month</small>
+        </span>
+      )}
     </>
   );
 }
 
-/** How long the half price lasts and what follows it, under a plan's price. */
-export function LaunchKeep({ plan, className }: { plan: PlanId; className?: string }) {
+/** Under a plan's half price: how long it lasts, what follows it and, where they differ, the credits that go with each. */
+export function LaunchKeep({ plan, className, listed }: { plan: PlanId; className?: string; listed?: number }) {
+  const any = useAnyOffer();
+  const price = useShownPrice();
   const offer = useVisitOffer();
-  if (!offer) return null;
   // Free keeps an empty line of the same height, so every card's text starts on one line.
-  if (plan === "free") return <span className={cls("ln-keep", className)} aria-hidden />;
+  if (plan === "free") return any ? <span className={cls("ln-keep", offer !== null && "ln-keep--visit", className)} aria-hidden /> : null;
+  const { cents, kind } = price(plan, listed);
+  if (kind === "launch") return <span className={cls("ln-keep", className)}>{usdText(launchSaving(plan))} off every month you stay on this plan.</span>;
+  if (kind === "plain") return null;
+  const half = planCredits(plan, cents);
+  const full = planCredits(plan, standardCents(plan));
   return (
-    <span className={cls("ln-keep", className)}>
-      For your first {OFFER_MONTHS} months, then ${STANDARD_PRICE[plan]} a month. Before sales tax.
+    <span className={cls("ln-keep", "ln-keep--visit", className)}>
+      For your first {OFFER_MONTHS} months, then {usdText(STANDARD_PRICE[plan])} a month. Before sales tax.
+      {full > half && ` ${half.toLocaleString("en-US")} AI credits a month at half price, then ${full.toLocaleString("en-US")}.`}
     </span>
   );
 }
 
-/** The free trial's terms on a plan card: with the offer, the free days, then half price, then the standard price. */
-export function TrialTerms({ price }: { price: string }) {
-  return <>{useVisitOffer() ? trialOfferTerms() : trialTerms(price)}</>;
+/** A plan's monthly credits, and what they buy, for the price its card shows now. */
+export function PlanCredits({ plan, listed, part }: { plan: PlanId; listed?: number; part: "amount" | "buys" }) {
+  const price = useShownPrice();
+  const credits = plan === "free" ? MONTHLY_CREDITS.free : planCredits(plan, price(plan, listed).cents);
+  return <>{part === "amount" ? credits.toLocaleString("en-US") : creditsBuy(credits, (a) => PLANS[plan].meters[a] > 0)}</>;
 }
 
-/** The offer in the homepage's first screen, while a visitor's five minutes run; a press goes to sign-up. */
-export function LaunchBadge() {
+/** The free trial's terms on a plan card, in the order things happen: free, then the price the card shows; with the first-visit offer, half price, then the standard price. */
+export function TrialTerms({ listed }: { listed?: number }) {
+  const { cents, kind } = useShownPrice()(TRIAL_PLAN as PaidPlanId, listed);
+  return <>{kind === "offer" ? trialOfferTerms(cents) : trialTerms(centsText(cents))}</>;
+}
+
+/** Where to use a promo code: not during the launch offer, and not for someone who has the first-visit offer (checkout takes one discount). */
+export function PromoCodeLine() {
+  const now = useEndClock();
   const offer = useVisitOffer();
-  if (offer?.status !== "open") return null;
+  return launchOn(now) || offer ? null : <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>;
+}
+
+/** The offer as a ticket in the homepage's first screen. The launch offer's leads to the plans, the first-visit offer's to sign-up. */
+export function LaunchBadge() {
+  const launch = launchOn(useEndClock());
+  const offer = useVisitOffer();
+  if (!launch && offer?.status !== "open") return null;
   return (
-    <div className="ln-hero">
-      <Link href={START_HREF} className="ln-ticket">
+    <div className={cls("ln-hero", !launch && "ln-hero--visit")}>
+      <Link href={launch ? "#pricing" : START_HREF} className="ln-ticket">
         <svg className="ln-burst is-left" aria-hidden viewBox="0 0 40 40">
           <path d="M6 24 9 7M17 28 31 12M24 36l13-7" />
         </svg>
@@ -85,24 +126,49 @@ export function LaunchBadge() {
           <path d="M6 24 9 7M17 28 31 12M24 36l13-7" />
         </svg>
         <span className="ln-ticket-big">
-          <strong>{OFFER_PERCENT_OFF}%</strong>
+          <strong>{launch ? LAUNCH_PERCENT_OFF : OFFER_PERCENT_OFF}%</strong>
           <span>off</span>
         </span>
         <span className="ln-ticket-side">
-          <span className="ln-ticket-kicker">First-visit offer</span>
-          <span className="ln-ticket-title">Your first {OFFER_MONTHS} months</span>
-          <span className="ln-ticket-go">Sign up free <ArrowRight aria-hidden /></span>
+          <span className="ln-ticket-kicker">{launch ? "Launch offer" : "First-visit offer"}</span>
+          <span className="ln-ticket-title">{launch ? "Every paid plan" : `Your first ${OFFER_MONTHS} months`}</span>
+          <span className="ln-ticket-go">{launch ? "See the prices" : "Sign up free"} <ArrowRight aria-hidden /></span>
         </span>
       </Link>
-      <p className="ln-hero-time">Time left: <TimeLeft /></p>
-      <p className="ln-hero-note">{OFFER_TERMS.join(" ")}</p>
+      {launch ? (
+        <p className="ln-hero-note">Join by {LAUNCH_END_TEXT} and keep that price while you stay subscribed.</p>
+      ) : (
+        <>
+          <p className="ln-hero-time">Time left: <TimeLeft /></p>
+          <p className="ln-hero-note">{OFFER_TERMS.join(" ")}</p>
+        </>
+      )}
     </div>
   );
 }
 
 /** The offer and its terms, above the plans. */
 export function LaunchOffer({ className }: { className?: string }) {
+  const launch = launchOn(useEndClock());
   const offer = useVisitOffer();
+  if (launch) {
+    return (
+      <section className={cls("ln-band", className)} aria-labelledby="ln-title">
+        <div className="ln-copy">
+          <p className="ln-kicker">Launch offer</p>
+          <h2 id="ln-title" className="ln-title">{LAUNCH_PERCENT_OFF}% off every paid plan</h2>
+          <p className="ln-sub">
+            Get your own AI social media manager at our launch price. Join by {LAUNCH_END_TEXT} and you keep that price for as long as you stay subscribed to your plan.
+          </p>
+        </div>
+        <ul className="ln-terms" aria-label="Launch offer terms">
+          <li>The offer ends {LAUNCH_END_LONG}. From {STANDARD_FROM_TEXT}, new members pay the standard price.</li>
+          <li>Your price stays the same every month while you stay on your plan. If you change plans after {LAUNCH_END_TEXT}, or cancel and join again later, the price on that day applies.</li>
+          <li>Billed monthly in USD, before sales tax. Cancel any time; your plan runs to the end of the month you paid for.</li>
+        </ul>
+      </section>
+    );
+  }
   if (!offer) return null;
   const open = offer.status === "open";
   return (
@@ -116,11 +182,12 @@ export function LaunchOffer({ className }: { className?: string }) {
             <Link href={START_HREF} className="ln-ticket-go">Sign up free <ArrowRight aria-hidden /></Link>
           </>
         ) : (
-          <p className="ln-sub">Your account has this offer. Choose a paid monthly plan by {at(offer.until)}.</p>
+          <p className="ln-sub">Your account has this offer. Choose a paid monthly plan by {at(offer.until)}. {OFFER_ENDS_ON_FREE}</p>
         )}
       </div>
       <ul className="ln-terms" aria-label="First-visit offer terms">
-        {(open ? OFFER_TERMS : [OFFER_TERMS[1], OFFER_ENDS_ON_FREE]).map((t) => <li key={t}>{t}</li>)}
+        {(open ? OFFER_TERMS : [OFFER_TERMS[1]]).map((t) => <li key={t}>{t}</li>)}
+        <li>{OFFER_CREDITS}</li>
         <li>{OFFER_FINE}</li>
       </ul>
     </section>
@@ -133,7 +200,7 @@ export function OfferNote({ className }: { className?: string }) {
   if (offer?.status !== "claimed") return null;
   return (
     <p className={className}>
-      Your account has the first-visit offer. Choose a paid monthly plan by {at(offer.until)}. {OFFER_TERMS[1]} {OFFER_ENDS_ON_FREE} {OFFER_FINE}
+      Your account has the first-visit offer. Choose a paid monthly plan by {at(offer.until)}. {OFFER_ENDS_ON_FREE} {OFFER_TERMS[1]} {OFFER_CREDITS} {OFFER_FINE}
     </p>
   );
 }

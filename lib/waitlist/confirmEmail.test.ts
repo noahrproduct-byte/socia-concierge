@@ -6,8 +6,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 const SUPPORTER = { position: 68, promoCode: "SOCIA-068-7F3A9C" };
 const LATE = { position: 123, promoCode: null };
 // After the 50% launch offer (lib/launch.ts), when the waitlist's own discount applies again; OFFER is during it.
-const AFTER = Date.parse("2026-12-31T00:00:00-06:00");
-const OFFER = Date.parse("2026-12-28T12:00:00-06:00");
+const AFTER = Date.parse("2027-01-21T00:00:00-06:00");
+const OFFER = Date.parse("2027-01-05T12:00:00-06:00");
 
 describe("waitlist emails", () => {
   it("sends nothing without a provider key and sender", async () => {
@@ -97,27 +97,22 @@ describe("waitlist emails", () => {
     }
   });
 
-  it("sends the ended launch offer to nobody now", () => {
-    for (const m of [SUPPORTER, LATE]) for (const e of [launchEmail(m), confirmationEmail(m), confirmationEmail(m, { launched: true })]) {
-      expect(e.subject + e.text + e.html).not.toMatch(/50%|January 20|January 21|December 30/);
-    }
-  });
   it("during the launch offer, promises the offer and not the 25%, which checkout doesn't add on top", () => {
     for (const m of [SUPPORTER, LATE]) {
       const e = launchEmail(m, OFFER);
-      expect(e.subject).toBe("SOCIA is live, and every paid plan is 50% off until December 30, 2026");
+      expect(e.subject).toBe("SOCIA is live, and every paid plan is 50% off until January 20, 2027");
       expect(e.text).toContain("keeps that price for as long as they stay subscribed");
       expect(e.text).not.toMatch(/applied at checkout/);
       expect(e.text).not.toMatch(/\u2014/);
     }
     expect(launchEmail(SUPPORTER, OFFER).text).toContain("more than your 25%");
     expect(launchEmail(LATE, OFFER).text).not.toContain("25%");
-    expect(confirmationEmail(SUPPORTER, { launched: true, now: OFFER }).text).toContain("Until December 30, 2026, every paid plan is 50% off");
+    expect(confirmationEmail(SUPPORTER, { launched: true, now: OFFER }).text).toContain("Until January 20, 2027, every paid plan is 50% off");
     for (const e of [confirmationEmail(SUPPORTER, { now: OFFER }), confirmationEmail(LATE, { now: OFFER })]) {
       expect(e.text + e.html).not.toMatch(/\u2014/);
       expect(e.text).not.toMatch(/^The code is tied/m);
     }
-    expect(confirmationEmail(SUPPORTER, { now: OFFER }).text).toContain("From December 31, 2026, the code is tied to this email address");
+    expect(confirmationEmail(SUPPORTER, { now: OFFER }).text).toContain("From January 21, 2027, the code is tied to this email address");
   });
   it("escapes nothing it shouldn't and everything it should", () => {
     const e = confirmationEmail({ position: 1, promoCode: "<b>x</b>" }, { now: AFTER });

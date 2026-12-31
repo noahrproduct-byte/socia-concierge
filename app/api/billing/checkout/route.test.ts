@@ -32,8 +32,8 @@ vi.mock("@/lib/stripe", async (orig) => ({
 
 const { POST } = await import("./route");
 const req = (body: unknown) => new Request("https://sociaos.com/api/billing/checkout", { method: "POST", body: JSON.stringify(body) });
-const DURING = Date.parse("2026-12-28T12:00:00-06:00");
-const AFTER = Date.parse("2027-01-05T12:00:00-06:00");
+const DURING = Date.parse("2027-01-05T12:00:00-06:00");
+const AFTER = Date.parse("2027-01-22T12:00:00-06:00");
 const price = (cents: number, extra: Partial<Price> = {}): Price => ({ id: "price_launch", active: true, currency: "usd", unit_amount: cents, tax_behavior: "exclusive", recurring: { interval: "month" }, ...extra });
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(DURING); created.length = 0; resolveCalls.length = 0; resolvedId = "price_launch"; supporter.mockClear(); });

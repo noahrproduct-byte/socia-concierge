@@ -58,6 +58,7 @@ import CancelPlan from "@/components/settings/CancelPlan";
 import { PLANS, checkoutAvailable } from "@/lib/plans";
 import { hasLiveSubscription, readBillingInfo, syncCheckoutSession } from "@/lib/billing";
 import { offerOnPlan } from "@/lib/visitOfferServer";
+import { launchOn } from "@/lib/launch";
 import { getStripe } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/service";
 import { welcomeDue } from "@/lib/welcomeLoad";
@@ -226,8 +227,8 @@ export default async function SettingsPage({
   // Smart reposting follows the brand owner's plan, as the route does.
   const repostPlanOk = canUseFeature(connCtx.isOwner ? ent : await getEntitlements(connCtx.client, connCtx.ownerId), "repurposing");
   const billing = await readBillingInfo(supabase, user.id);
-  // A subscription started with the first-visit offer pays half for its first months: Settings says so.
-  const planOffer = hasLiveSubscription(billing) && billing.interval === "month" ? await offerOnPlan(getStripe(), createServiceClient(), user.id) : null;
+  // A subscription started with the first-visit offer pays half for its first months: Settings says so. Nobody has one before the launch offer ends.
+  const planOffer = !launchOn() && hasLiveSubscription(billing) && billing.interval === "month" ? await offerOnPlan(getStripe(), createServiceClient(), user.id) : null;
   const billingNotice =
     billingParam === "success"
       ? synced?.status === "trialing" && synced.trialEnd

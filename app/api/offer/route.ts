@@ -6,8 +6,9 @@ import { checkoutAvailable } from "@/lib/plans";
 import { readBillingInfo } from "@/lib/billing";
 import { trialEligible } from "@/lib/trial";
 import { SIGNUPS_OPEN } from "@/lib/signups";
+import { launchOn } from "@/lib/launch";
 import { windowEnd, windowOpen, type OfferView } from "@/lib/visitOffer";
-import { OFFER_COOKIE, OFFER_COOKIE_MAX_AGE, claimFor, offerCookieValue, offerStart, visitCouponReady } from "@/lib/visitOfferServer";
+import { OFFER_COOKIE_MAX_AGE, claimFor, newWindow, offerCookieName, offerCookieValue, offerWindow, sameOrigin, visitOfferPrices, type OfferWindow } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
@@ -15,23 +16,25 @@ export const runtime = "nodejs";
 // signed out, the first call starts the visitor's five minutes in a signed
 // cookie, and no later call restarts them. Signed in, it answers for the
 // account's own claim and starts nothing.
-//   POST -> OfferView: off | open | over | claimed | expired, with the server's clock
+//   POST -> OfferView: off | open | over | claimed | expired, with the server's clock and Stripe's amounts
 // It answers "off" whenever checkout couldn't give the offer, so a page never
-// promises it then.
+// promises it then, while the launch offer runs (lib/launch.ts), and to a request
+// from another site, which arrives without the visitor's cookie.
 export async function POST(req: Request) {
-  const answer = (v: OfferView, startMs?: number) => {
+  const answer = (v: OfferView, win?: OfferWindow) => {
     const res = NextResponse.json(v, { headers: { "Cache-Control": "no-store" } });
     // Sent back with the same start each time, so it lasts 400 days from the latest visit, not the first.
-    const value = startMs == null ? null : offerCookieValue(startMs);
-    if (value) res.cookies.set(OFFER_COOKIE, value, { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: OFFER_COOKIE_MAX_AGE });
+    const value = win ? offerCookieValue(win) : null;
+    if (value) res.cookies.set(offerCookieName(), value, { path: "/", httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: OFFER_COOKIE_MAX_AGE });
     return res;
   };
 
+  if (launchOn() || !sameOrigin(req)) return answer({ status: "off" });
   const stripe = getStripe();
   const svc = createServiceClient();
   if (!stripe || !svc || !checkoutAvailable()) return answer({ status: "off" });
 
-  const started = offerStart(req);
+  const started = offerWindow(req);
   try {
     const supabase = await createClient();
     const { data: { user }, error } = await supabase.auth.getUser();
@@ -43,18 +46,19 @@ export async function POST(req: Request) {
       if (claim.state !== "claimed") return answer({ status: "off" });
       // A first subscription only, the trial's own test; checkout asks Stripe as well.
       if (!trialEligible(await readBillingInfo(supabase, user.id))) return answer({ status: "off" });
-      if (!(await visitCouponReady(stripe))) return answer({ status: "off" });
-      return answer({ status: "claimed", now: Date.now(), until: claim.until });
+      const prices = await visitOfferPrices(stripe);
+      return answer(prices ? { status: "claimed", now: Date.now(), until: claim.until, prices } : { status: "off" });
     }
   } catch {
     return answer({ status: "off" });
   }
 
-  if (started != null && !windowOpen(started, Date.now())) return answer({ status: "over" }, started);
-  if (!SIGNUPS_OPEN || !(await visitCouponReady(stripe))) return answer({ status: "off" });
+  if (started && !windowOpen(started.startMs, Date.now())) return answer({ status: "over" }, started);
+  const prices = SIGNUPS_OPEN ? await visitOfferPrices(stripe) : null;
+  if (!prices) return answer({ status: "off" });
   const now = Date.now();
-  const start = started ?? now;
+  const win = started ?? newWindow(now);
   // No key to sign with: a clock that couldn't be kept isn't started.
-  if (!offerCookieValue(start)) return answer({ status: "off" });
-  return answer(windowOpen(start, now) ? { status: "open", now, endsAt: windowEnd(start) } : { status: "over" }, start);
+  if (!offerCookieValue(win)) return answer({ status: "off" });
+  return answer(windowOpen(win.startMs, now) ? { status: "open", now, endsAt: windowEnd(win.startMs), prices } : { status: "over" }, win);
 }

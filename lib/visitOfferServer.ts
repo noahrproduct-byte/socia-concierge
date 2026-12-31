@@ -1,20 +1,25 @@
 // The first-visit offer's server side (rules in lib/visitOffer.ts): the signed
-// cookie that starts a visitor's window, the Stripe coupon behind the offer,
-// and the claim an account holds. Server only.
+// cookie that starts a visitor's window, the Stripe coupon behind the offer
+// with the amounts it leads to, and the claim an account holds. Server only.
 //
 // The coupon is made by Noah in the Stripe Dashboard: 50% off, repeating, 3
 // months. Its id goes in VISIT_OFFER_COUPON_ID. Until Stripe confirms it is
-// exactly that, the offer is shown to nobody.
-import { createHmac, timingSafeEqual } from "node:crypto";
+// exactly that, and says what each plan costs with it, the offer is shown to
+// nobody and everyone pays the standard price.
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { claimUntil, couponProblems, qualifies, type Claim, type CouponFacts } from "./visitOffer";
+import { OFFER_META, claimUntil, couponProblems, halfPriceCents, halfPriceEnds, qualifies, standardCents, type Claim, type CouponFacts, type OfferPrices } from "./visitOffer";
+import type { PaidPlanId } from "./launch";
+import { SALE_ORDER } from "./plans";
+import { resolvePriceId } from "./stripe";
 import type { ProductEventName } from "./events";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
 
-export const OFFER_COOKIE = "socia_offer";
+/** In production the browser itself then refuses a copy set for another path, another host or without HTTPS. */
+export const offerCookieName = (): string => (process.env.NODE_ENV === "production" ? "__Host-socia_offer" : "socia_offer");
 /** 400 days, the longest a browser keeps a cookie. */
 export const OFFER_COOKIE_MAX_AGE = 400 * 24 * 3600;
 
@@ -26,27 +31,50 @@ function key(): string | null {
   if (k) return k;
   return process.env.NODE_ENV === "production" ? null : "socia-dev-export-key";
 }
-const sign = (k: string, startMs: number) => createHmac("sha256", k).update(`visit-offer:${startMs}`).digest("hex");
+const sign = (k: string, startMs: number, id: string) => createHmac("sha256", k).update(`visit-offer:${startMs}:${id}`).digest("hex");
 
-/** The cookie's value for a window that started at `startMs`, or null when the server has no key. */
-export function offerCookieValue(startMs: number): string | null {
+/** A visitor's window: when it started, and a random id so that one window is redeemed by one account. */
+export type OfferWindow = { startMs: number; id: string };
+
+export const newWindow = (startMs: number): OfferWindow => ({ startMs, id: randomBytes(16).toString("hex") });
+
+/** The cookie's value for a window, or null when the server has no key. */
+export function offerCookieValue(w: OfferWindow): string | null {
   const k = key();
-  return k ? `v1.${startMs}.${sign(k, startMs)}` : null;
+  return k ? `v1.${w.startMs}.${w.id}.${sign(k, w.startMs, w.id)}` : null;
 }
 
-/** When this visitor's window started, or null when the cookie is missing or its signature is wrong. */
-export function readOfferCookie(value: string | null | undefined): number | null {
-  const m = /^v1\.(\d{13})\.([0-9a-f]{64})$/.exec(value ?? "");
+/** The window in a cookie's value, or null when it is missing or its signature is wrong. */
+export function readOfferCookie(value: string | null | undefined): OfferWindow | null {
+  const m = /^v1\.(\d{13})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(value ?? "");
   const k = key();
   if (!m || !k) return null;
   const startMs = Number(m[1]);
-  return timingSafeEqual(Buffer.from(sign(k, startMs)), Buffer.from(m[2])) ? startMs : null;
+  return timingSafeEqual(Buffer.from(sign(k, startMs, m[2])), Buffer.from(m[3])) ? { startMs, id: m[2] } : null;
 }
 
-/** The window's start from a request's cookies. */
-export function offerStart(req: Request): number | null {
-  const pair = (req.headers.get("cookie") ?? "").split(";").map((s) => s.trim()).find((s) => s.startsWith(`${OFFER_COOKIE}=`));
-  return readOfferCookie(pair?.slice(OFFER_COOKIE.length + 1));
+/**
+ * This visitor's window, from every cookie of the offer's name in the request: the earliest valid start wins,
+ * so a second cookie beside the first can't give more time.
+ */
+export function offerWindow(req: Request): OfferWindow | null {
+  const name = `${offerCookieName()}=`;
+  return (req.headers.get("cookie") ?? "").split(";").map((s) => s.trim()).filter((s) => s.startsWith(name))
+    .map((s) => readOfferCookie(s.slice(name.length))).filter((w): w is OfferWindow => w !== null)
+    .reduce<OfferWindow | null>((a, w) => (a && a.startMs <= w.startMs ? a : w), null);
+}
+
+/**
+ * From SOCIA's own page: the browser's Sec-Fetch-Site must say so, else its Origin. A request from another
+ * site arrives without the visitor's (SameSite=Lax) cookie, and would otherwise start their time again.
+ */
+export function sameOrigin(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  const own = [req.url, process.env.NEXT_PUBLIC_APP_URL].map((u) => { try { return new URL(u ?? "").origin; } catch { return null; } });
+  return own.includes(origin);
 }
 
 export const visitCouponId = (): string | null => process.env.VISIT_OFFER_COUPON_ID?.trim() || null;
@@ -61,27 +89,55 @@ export async function readVisitCoupon(stripe: Stripe, id: string): Promise<Coupo
   };
 }
 
+/**
+ * What each plan on sale costs a month with the coupon, in cents, from Stripe itself: how it rounds half of a
+ * price ending in .99 is not documented. This is Stripe's invoice preview, a read: no customer, nothing created.
+ * Throws when Stripe can't say, or says something that isn't half the standard price.
+ */
+export async function previewOfferPrices(stripe: Stripe, couponId: string): Promise<OfferPrices> {
+  const plans = SALE_ORDER.filter((p): p is PaidPlanId => p !== "free");
+  const cents = await Promise.all(plans.map(async (plan) => {
+    const full = standardCents(plan);
+    const price = await resolvePriceId(stripe, plan, "month", full);
+    if (!price) throw new Error(`${plan} has no active standard price in Stripe`);
+    const inv = await stripe.invoices.createPreview({ currency: "usd", discounts: [{ coupon: couponId }], subscription_details: { items: [{ price, quantity: 1 }] } });
+    const off = (inv.total_discount_amounts ?? []).reduce((s, d) => s + d.amount, 0);
+    const half = inv.subtotal - off;
+    if (inv.currency !== "usd" || inv.subtotal !== full || !Number.isInteger(half) || Math.abs(half * 2 - full) > 2) throw new Error(`${plan} at ${full} cents previews as ${inv.subtotal} less ${off} ${inv.currency}`);
+    return [plan, half] as const;
+  }));
+  return Object.fromEntries(cents);
+}
+
 // Every visit asks, so the answer is kept a few minutes; a failed read is asked again sooner.
-let known: { id: string; ok: boolean; until: number } | null = null;
+let known: { id: string; prices: OfferPrices | null; until: number } | null = null;
+let asking: { id: string; answer: Promise<OfferPrices | null> } | null = null;
 const KEEP_MS = 5 * 60_000;
 const RETRY_MS = 30_000;
 
-/** Whether checkout can really give the offer. `fresh` asks Stripe now (checkout does). Never throws. */
-export async function visitCouponReady(stripe: Stripe | null, fresh = false): Promise<boolean> {
-  const id = visitCouponId();
-  if (!stripe || !id) return false;
-  if (!fresh && known && known.id === id && Date.now() < known.until) return known.ok;
-  let next: { id: string; ok: boolean; until: number };
+async function askStripe(stripe: Stripe, id: string): Promise<OfferPrices | null> {
+  let next: NonNullable<typeof known>;
   try {
     const problems = couponProblems(await readVisitCoupon(stripe, id));
     if (problems.length) console.error("[offer] VISIT_OFFER_COUPON_ID is not the first-visit offer:", problems.join("; "));
-    next = { id, ok: problems.length === 0, until: Date.now() + KEEP_MS };
+    next = { id, prices: problems.length ? null : await previewOfferPrices(stripe, id), until: Date.now() + KEEP_MS };
   } catch (e) {
-    console.error("[offer] the first-visit coupon couldn't be read:", (e as Error)?.message ?? e);
-    next = { id, ok: false, until: Date.now() + RETRY_MS };
+    console.error("[offer] the first-visit coupon or its prices couldn't be read:", (e as Error)?.message ?? e);
+    next = { id, prices: null, until: Date.now() + RETRY_MS };
   }
   known = next;
-  return next.ok;
+  return next.prices;
+}
+
+/** The offer's prices when checkout can really give it, or null: no offer for anyone. `fresh` asks Stripe now (checkout does). Never throws. */
+export async function visitOfferPrices(stripe: Stripe | null, fresh = false): Promise<OfferPrices | null> {
+  const id = visitCouponId();
+  if (!stripe || !id) return null;
+  if (fresh) return askStripe(stripe, id);
+  if (known && known.id === id && Date.now() < known.until) return known.prices;
+  // Visitors arriving together share one question.
+  if (asking?.id !== id) asking = { id, answer: askStripe(stripe, id).finally(() => { asking = null; }) };
+  return asking.answer;
 }
 
 /** Whether this person finished onboarding (lib/growthStore.ts sets completed_at). When it can't be read, the hour alone decides. */
@@ -94,57 +150,85 @@ async function finishedSignUp(svc: Supa, userId: string): Promise<boolean> {
   }
 }
 
+/** The account that holds a window's claim: the first one stored. null when nobody does. Throws when it can't be read. */
+async function holderOf(svc: Supa, windowId: string): Promise<string | null> {
+  const { data, error } = await svc.from("product_events").select("user_id").eq("name", CLAIMED).eq("props->>window", windowId).order("id", { ascending: true }).limit(1);
+  if (error) throw new Error(error.message);
+  return (data?.[0] as { user_id?: string } | undefined)?.user_id ?? null;
+}
+
 /**
  * The account's claim. It is stored the first time the server sees a qualifying account with its
- * cookie, and read back without the cookie after that, so a second device works. It ends an hour after
- * the account was created (worked out from the account, never from what is stored) or when sign-up is
- * finished, whichever comes first: finished with a plan, checkout has nothing more to give; finished on
- * Free, the offer wasn't taken. Never throws.
+ * cookie, and read back without the cookie after that, so a second device works. One window is redeemed
+ * by one account: the first claim stored for its id wins, also when two are stored at the same moment.
+ * It ends an hour after the account was created (worked out from the account, never from what is stored)
+ * or when sign-up is finished, whichever comes first: finished with a plan, checkout has nothing more to
+ * give; finished on Free, the offer wasn't taken. Never throws.
  */
-export async function claimFor(svc: Supa, user: { id: string; created_at?: string | null }, startMs: number | null, now: number = Date.now()): Promise<Claim> {
+export async function claimFor(svc: Supa, user: { id: string; created_at?: string | null }, win: OfferWindow | null, now: number = Date.now()): Promise<Claim> {
   const until = claimUntil(user.created_at);
   if (until == null) return { state: "none" };
-  const byCookie = startMs != null && qualifies(user.created_at, startMs);
+  const mine = win && qualifies(user.created_at, win.startMs) ? win : null;
   // An account older than an hour can't hold a live claim, so nothing is read for it.
-  if (now >= until) return { state: byCookie ? "expired" : "none" };
+  if (now >= until) return { state: mine ? "expired" : "none" };
   try {
-    const { data, error } = await svc.from("product_events").select("id").eq("user_id", user.id).eq("name", CLAIMED).limit(1);
+    const { data, error } = await svc.from("product_events").select("props").eq("user_id", user.id).eq("name", CLAIMED).order("id", { ascending: true }).limit(1);
     if (error) throw new Error(error.message);
-    if (!data?.length) {
-      if (!byCookie) return { state: "none" };
+    const stored = (data?.[0] as { props?: { window?: unknown } | null } | undefined)?.props?.window;
+    const id = typeof stored === "string" ? stored : mine?.id;
+    if (!id) return { state: "none" };
+    let holder = await holderOf(svc, id);
+    if (!holder && mine) {
       const saved = await svc.from("product_events").insert({
         user_id: user.id, name: CLAIMED,
-        props: { started_at: new Date(startMs).toISOString(), until: new Date(until).toISOString() },
+        props: { window: id, started_at: new Date(mine.startMs).toISOString(), until: new Date(until).toISOString() },
       });
-      if (saved.error) console.error("[offer] the claim couldn't be saved:", saved.error.message);
+      if (saved.error) throw new Error(saved.error.message);
+      holder = await holderOf(svc, id);
     }
+    if (holder !== user.id) return { state: "none" };
   } catch (e) {
-    console.error("[offer] the claim couldn't be read:", (e as Error)?.message ?? e);
-    if (!byCookie) return { state: "unknown" };
+    console.error("[offer] the claim couldn't be read or saved:", (e as Error)?.message ?? e);
+    return { state: "unknown" };
   }
   return (await finishedSignUp(svc, user.id)) ? { state: "expired" } : { state: "claimed", until };
 }
 
-/** The offer on a live subscription: when the half price ends (ISO), none, or unknown when Stripe couldn't say. */
-export type OfferOnPlan = { endsAt: string } | "unknown" | null;
+/**
+ * The offer on a live subscription, from Stripe: the standard amount, the half amount and when the half price
+ * ends (null once the next payment is at the standard price). null: this subscription never had the offer.
+ * unknown: it can't be told, so no amount is stated.
+ */
+export type OfferOnPlan = { fullCents: number; half: { cents: number; endsAt: string } | null } | "unknown" | null;
 
 /**
- * For Settings: whether this person's subscription is still at half price. Stripe is asked only for
- * someone who held a claim. Never throws.
+ * For Settings: what a member who started with the offer pays. Stripe is asked only for someone who held a
+ * claim. Never throws.
  */
-export async function offerOnPlan(stripe: Stripe | null, svc: Supa | null, userId: string, now: number = Date.now()): Promise<OfferOnPlan> {
-  if (!svc) return null;
+export async function offerOnPlan(stripe: Stripe | null, svc: Supa | null, userId: string): Promise<OfferOnPlan> {
+  if (!svc) return "unknown";
   try {
     const { data, error } = await svc.from("product_events").select("id").eq("user_id", userId).eq("name", CLAIMED).limit(1);
-    if (error || !data?.length) return null;
-    const { data: profile } = await svc.from("profiles").select("stripe_subscription_id").eq("user_id", userId).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data?.length) return null;
+    const { data: profile, error: unread } = await svc.from("profiles").select("stripe_subscription_id").eq("user_id", userId).maybeSingle();
+    if (unread) throw new Error(unread.message);
     const id = (profile as { stripe_subscription_id?: string | null } | null)?.stripe_subscription_id;
     if (!id) return null;
     if (!stripe) return "unknown";
     const sub = await stripe.subscriptions.retrieve(id, { expand: ["discounts"] });
-    if (!sub.metadata?.visit_offer) return null;
-    const ends = sub.discounts.map((d) => (typeof d === "string" ? null : d.end)).filter((e): e is number => e != null && e * 1000 > now);
-    return ends.length ? { endsAt: new Date(Math.max(...ends) * 1000).toISOString() } : null;
+    if (!sub.metadata?.[OFFER_META.key]) return null;
+    const item = sub.items.data[0];
+    const full = item?.price.unit_amount;
+    // Stripe's own end of the discount; once Stripe has dropped it, three months from the start.
+    const discount = sub.discounts.map((d) => (typeof d === "string" ? null : d.end)).find((e): e is number => e != null) ?? null;
+    const ends = discount ?? halfPriceEnds(sub);
+    if (!full || !ends) return "unknown";
+    // The next payment opens the next period: at half price only when that is before the coupon ends.
+    if (item.current_period_end >= ends) return { fullCents: full, half: null };
+    // Half price is due by the dates, but the discount isn't there (removed by hand): no amount is stated.
+    const cents = discount == null ? null : halfPriceCents(sub, full);
+    return cents == null ? "unknown" : { fullCents: full, half: { cents, endsAt: new Date(ends * 1000).toISOString() } };
   } catch (e) {
     console.error("[offer] the plan's discount couldn't be read:", (e as Error)?.message ?? e);
     return "unknown";

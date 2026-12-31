@@ -30,7 +30,7 @@ describe("yearly plans", () => {
   });
   it("never claim a saving against a monthly launch price that is the same", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
-    try { vi.setSystemTime(Date.parse("2026-12-28T12:00:00-06:00")); expect(yearlySaving("starter")).toBe(0); expect(yearlyPercent("pro")).toBe(0); } finally { vi.useRealTimers(); }
+    try { vi.setSystemTime(Date.parse("2027-01-05T12:00:00-06:00")); expect(yearlySaving("starter")).toBe(0); expect(yearlyPercent("pro")).toBe(0); } finally { vi.useRealTimers(); }
   });
   it("write money plainly", () => {
     expect(money(120)).toBe("$120");
