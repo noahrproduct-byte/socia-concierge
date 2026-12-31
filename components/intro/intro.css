@@ -16,8 +16,16 @@
   -webkit-font-smoothing: antialiased;
   user-select: none;
   outline: none;
+  /* Without its code (scripts blocked or slow, JavaScript off) the first frame lifts by itself. */
+  animation: intro-lift 0s 8s forwards;
+}
+.intro.is-live { animation: none; }
+@keyframes intro-lift {
+  to { visibility: hidden; }
 }
 .intro:focus-visible { outline: none; }
+/* Its buttons only show once they work. */
+.intro:not(.is-live) .intro-controls { visibility: hidden; }
 /* While the film plays, the page under it (already covered) isn't drawn, so
    its own animations and images don't compete with the film for frames. */
 html[data-intro-playing] main:not(:has(.intro)),

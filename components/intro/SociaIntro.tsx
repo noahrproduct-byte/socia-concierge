@@ -56,11 +56,16 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
   const [still, setStill] = useState(false);
   // Both in state, not set on the element by hand: a re-render would otherwise drop them.
   const [on, setOn] = useState(false);
+  // True once the film's code is running. Until then the server's first frame lifts by itself (intro.css), so a page whose scripts never arrive is never left covered.
+  const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
 
   useEffect(() => {
     const el = root.current;
     if (!el) return;
+    // The scripts came late and the first frame has already lifted: the person has the page, so the film doesn't come back over it.
+    if (getComputedStyle(el).visibility === "hidden") return void onDone();
+    setLive(true);
     const html = document.documentElement;
     const overflow = html.style.overflow;
     html.style.overflow = "hidden";
@@ -226,7 +231,7 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
   return (
     <div
       ref={root}
-      className={`intro ${instrumentSerif.variable} ${instrumentSans.variable}${on ? " is-on" : ""}${still ? " is-still" : ""}`}
+      className={`intro ${instrumentSerif.variable} ${instrumentSans.variable}${live ? " is-live" : ""}${on ? " is-on" : ""}${still ? " is-still" : ""}`}
       role="dialog"
       aria-modal="true"
       tabIndex={-1}
