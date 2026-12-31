@@ -3,7 +3,7 @@ import { YEARLY_PER_MONTH, isPaidPlanId, money, yearlySaving } from "@/lib/yearl
 import Link from "next/link";
 import { ArrowRight, Check } from "lucide-react";
 import { PLANS, SALE_ORDER, formatHistory, type PlanId } from "@/lib/plans";
-import { MONTHLY_CREDITS, actionCredits, creditsOnSale } from "@/lib/credits/config";
+import { MONTHLY_CREDITS, actionCredits } from "@/lib/credits/config";
 import { CONTACT_EMAIL, OFFLINE_LIST, awaitingAccessText, openPlatformsText } from "@/lib/platformStatus";
 import HomeNav from "./HomeNav";
 import HomeFooter from "./HomeFooter";
@@ -11,7 +11,9 @@ import HomeFaq from "./HomeFaq";
 import HomeMotion from "./HomeMotion";
 import { Clipper, Connected, Editor, HeroShow, Included, Insight, Manager, Planner } from "./Flagship";
 import IntroGate from "@/components/intro/IntroGate";
-import { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas } from "@/components/pricing/Launch";
+import { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas, PlanCredits } from "@/components/pricing/Launch";
+import { OfferPeriod } from "@/components/pricing/visitOfferClock";
+import { launchLeft } from "@/lib/launch";
 import "./home.css";
 import { START_HREF, START_LABEL } from "@/lib/signups";
 
@@ -51,15 +53,14 @@ const FAQ = [
   },
 ];
 
+/** What each plan's card lists after its brands and AI credits. The credits follow the price the card shows, so they are drawn with it (PlanCredits). */
+const brands = (id: PlanId) => { const w = PLANS[id].limits.workspaces; return `${w} Brand ${w === 1 ? "Workspace" : "Workspaces"}`; };
 const PLAN_LINES: Record<PlanId, string[]> = Object.fromEntries(
   SALE_ORDER.map((id) => {
-    const p = PLANS[id];
-    const l = p.limits;
+    const l = PLANS[id].limits;
     return [
       id,
       [
-        `${l.workspaces} Brand ${l.workspaces === 1 ? "Workspace" : "Workspaces"}`,
-        `${creditsOnSale(id).toLocaleString("en-US")} AI credits a month`,
         `${l.competitors} competitors per brand`,
         `${formatHistory(l.analytics_history_days)} of analytics history`,
         l.team_members > 1 ? `${l.team_members} team members` : "Single user",
@@ -73,6 +74,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
   const startLabel = signedIn ? "Open your dashboard" : START_LABEL;
 
   return (
+    <OfferPeriod launchLeftMs={launchLeft()}>
     <div className="hm">
       <HomeMotion />
       <HomeNav signedIn={signedIn} />
@@ -122,26 +124,33 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
               {SALE_ORDER.map((id) => {
                 const p = PLANS[id];
                 const free = p.priceMonthly === 0;
+                // The amount in the card's price row, in cents, as on the pricing page.
+                const listed = Math.round(p.priceMonthly * 100);
+                const lines: { key: string; node: React.ReactNode }[] = [
+                  { key: "brands", node: brands(id) },
+                  { key: "credits", node: <><PlanCredits plan={id} listed={listed} part="amount" /> AI credits a month</> },
+                  ...PLAN_LINES[id].map((line) => ({ key: line, node: line })),
+                ];
                 return (
                   <div key={id} className="hm-plan">
                     <h3>{p.name}</h3>
                     <div>
-                      <LaunchWas plan={id} />
+                      <LaunchWas plan={id} listed={listed} />
                       <div className="hm-price">
                         <b>${p.priceMonthly}</b>
                         <span>per month</span>
                       </div>
-                      <LaunchKeep plan={id} />
+                      <LaunchKeep plan={id} listed={listed} />
                       {yearly && isPaidPlanId(id) && (
                         <p className="hm-price-yearly">Or <b>{money(YEARLY_PER_MONTH[id])}</b> a month, billed yearly. Save {money(yearlySaving(id))} a year.</p>
                       )}
                     </div>
                     <p>{p.tagline}</p>
                     <ul>
-                      {PLAN_LINES[id].map((line) => (
-                        <li key={line}>
+                      {lines.map(({ key, node }) => (
+                        <li key={key}>
                           <Check aria-hidden />
-                          <span>{line}</span>
+                          <span>{node}</span>
                         </li>
                       ))}
                     </ul>
@@ -200,5 +209,6 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
       {/* the intro film, once, for a first-time visitor (lib/intro.ts) */}
       {intro && <IntroGate />}
     </div>
+    </OfferPeriod>
   );
 }

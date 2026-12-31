@@ -2,8 +2,9 @@
 // The 50% offers on the pricing page, the homepage and onboarding, one after the
 // other: the launch offer (lib/launch.ts) until its stated end, then the
 // first-visit offer (lib/visitOffer.ts) for a new visitor's first five minutes.
-// Never both. Everything reads the clock in the browser (visitOfferClock.ts), so
-// an open page changes at that moment without a reload.
+// Never both. Everything reads the period and the clock in visitOfferClock.ts, so
+// an open page changes at that moment without a reload; the page around it says
+// which period the server rendered it in (OfferPeriod).
 //
 // The launch offer: no countdown and no scarcity, the end date is a term, stated
 // once. The first-visit offer: a real clock kept by the server, plain text that
@@ -12,13 +13,13 @@
 // and it is never shown when checkout couldn't give it.
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, STANDARD_PRICE, launchOn, launchSaving, usdText, type PaidPlanId } from "@/lib/launch";
+import { LAUNCH_END_LONG, LAUNCH_END_TEXT, LAUNCH_PERCENT_OFF, STANDARD_FROM_TEXT, STANDARD_PRICE, launchSaving, usdText, type PaidPlanId } from "@/lib/launch";
 import { MONTHLY_CREDITS, creditsBuy, planCredits } from "@/lib/credits/config";
 import { PLANS, type PlanId } from "@/lib/plans";
 import { START_HREF } from "@/lib/signups";
 import { TRIAL_PLAN, trialTerms } from "@/lib/trial";
 import { OFFER_CREDITS, OFFER_ENDS_ON_FREE, OFFER_FINE, OFFER_MONTHS, OFFER_PERCENT_OFF, OFFER_TERMS, centsText, clockText, standardCents, trialOfferTerms } from "@/lib/visitOffer";
-import { useEndClock, useSecondsLeft, useShownPrice, useVisitOffer } from "./visitOfferClock";
+import { useLaunch, useSecondsLeft, useShownPrice, useVisitOffer } from "./visitOfferClock";
 import "./launch.css";
 
 const cls = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ");
@@ -34,9 +35,9 @@ const at = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "num
 
 /** Whether either offer is on this page now, so that Free's card keeps its empty rows. */
 function useAnyOffer(): boolean {
-  const now = useEndClock();
+  const launch = useLaunch();
   const offer = useVisitOffer();
-  return launchOn(now) || offer !== null;
+  return launch || offer !== null;
 }
 
 /**
@@ -106,14 +107,14 @@ export function TrialTerms({ listed }: { listed?: number }) {
 
 /** Where to use a promo code: not during the launch offer, and not for someone who has the first-visit offer (checkout takes one discount). */
 export function PromoCodeLine() {
-  const now = useEndClock();
+  const launch = useLaunch();
   const offer = useVisitOffer();
-  return launchOn(now) || offer ? null : <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>;
+  return launch || offer ? null : <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>;
 }
 
 /** The offer as a ticket in the homepage's first screen. The launch offer's leads to the plans, the first-visit offer's to sign-up. */
 export function LaunchBadge() {
-  const launch = launchOn(useEndClock());
+  const launch = useLaunch();
   const offer = useVisitOffer();
   if (!launch && offer?.status !== "open") return null;
   return (
@@ -149,7 +150,7 @@ export function LaunchBadge() {
 
 /** The offer and its terms, above the plans. */
 export function LaunchOffer({ className }: { className?: string }) {
-  const launch = launchOn(useEndClock());
+  const launch = useLaunch();
   const offer = useVisitOffer();
   if (launch) {
     return (

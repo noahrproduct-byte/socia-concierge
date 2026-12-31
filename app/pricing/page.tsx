@@ -11,6 +11,8 @@ import { YEARLY_ON_SALE, isPaidPlanId } from "@/lib/yearly";
 import { loadPlanCounts } from "@/lib/planCounts";
 import ComparisonTable from "@/components/pricing/ComparisonTable";
 import { LaunchOffer, PromoCodeLine } from "@/components/pricing/Launch";
+import { OfferPeriod } from "@/components/pricing/visitOfferClock";
+import { launchLeft } from "@/lib/launch";
 import { readBillingInfo } from "@/lib/billing";
 import { trialEligible, TRIAL_DAYS } from "@/lib/trial";
 import "@/components/home/home.css";
@@ -59,6 +61,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const pro = PLANS.pro.limits;
 
   return (
+    <OfferPeriod launchLeftMs={launchLeft()}>
     <div className={`${marketingFonts} hm pr-page`}>
       <HomeNav signedIn={signedIn} current="/pricing" />
 
@@ -122,5 +125,6 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
 
       <HomeFooter onHome={false} />
     </div>
+    </OfferPeriod>
   );
 }

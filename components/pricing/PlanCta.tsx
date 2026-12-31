@@ -7,7 +7,7 @@ import { ArrowRight, Loader2 } from "lucide-react";
 import { PLANS, planRank, contactHref, type BillingInterval, type PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH } from "@/lib/yearly";
 import { TRIAL_CTA } from "@/lib/trial";
-import { startCheckout as openCheckout } from "./startCheckout";
+import { checkoutProblemText, startCheckout as openCheckout } from "./startCheckout";
 import { useShownPrice } from "./visitOfferClock";
 
 // The button on a pricing card. Signed out it goes to sign-up; signed in it
@@ -82,7 +82,7 @@ export default function PlanCta({
       const shownCents = interval === "year" ? Math.round(YEARLY_PER_MONTH[plan] * 100) : price(plan, listed).cents;
       window.location.assign(await openCheckout({ plan, interval, shownCents }));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Checkout couldn't be started. Please try again.");
+      setErr(checkoutProblemText(e));
       setBusy(false);
     }
   }

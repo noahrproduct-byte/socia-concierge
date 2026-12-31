@@ -38,6 +38,7 @@ beforeEach(async () => {
   clock = await import("./visitOfferClock");
   ({ startCheckout } = await import("./startCheckout"));
   leave = clock.offerClock.subscribe(() => {});
+  clock.offerClock.rendered(0);
 });
 afterEach(() => { leave(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -93,18 +94,107 @@ describe("the clock on the page", () => {
     expect(offerCalls()).toBe(1);
     expect(clock.offerClock.offer()).toBeNull();
   });
-  it("asks nothing while the launch offer runs", async () => {
-    vi.setSystemTime(LAUNCH_ENDS_AT - 1);
-    await clock.offerClock.ask(true); visible!(); await flush();
+});
+
+describe("which offer runs is the server's word, not the device's date", () => {
+  const MONTH = 30 * 24 * 60 * MIN;
+  const card = () => clock.priceShown("starter", { launch: !clock.offerClock.launchOver(), offer: clock.offerClock.offer(), corrected: clock.offerClock.corrected(), listed: 0 }).cents;
+  /** A page the server rendered with this long left, on a device whose date says `device`. */
+  const openPage = async (left: number, device: number) => {
+    leave(); vi.resetModules(); vi.setSystemTime(device);
+    clock = await import("./visitOfferClock");
+    leave = clock.offerClock.subscribe(() => {});
+    clock.offerClock.rendered(left);
+    await flush();
+  };
+  it("the right date, while the launch offer runs: its price, and the server isn't asked, also when the page comes back", async () => {
+    await openPage(60 * MIN, LAUNCH_ENDS_AT - 60 * MIN);
+    visible!(); await pass(30 * MIN); visible!(); await flush();
     expect(sent).toEqual([]);
-    vi.setSystemTime(LAUNCH_ENDS_AT);
-    await clock.offerClock.ask();
+    expect(card()).toBe(1999);
+  });
+  it("a month ahead, while the launch offer runs: the page asks, and keeps the launch price", async () => {
+    answer = { status: "launch", endsIn: MONTH };
+    await openPage(MONTH, LAUNCH_ENDS_AT + 5 * MIN);
     expect(offerCalls()).toBe(1);
+    expect(card()).toBe(1999);
+    expect(clock.launchOffered()).toBe(true);
+    await pass(10 * MIN);
+    expect(offerCalls()).toBe(1);
+  });
+  it("a month ahead, and the server doesn't answer: still the launch price", async () => {
+    answer = "down";
+    await openPage(MONTH, LAUNCH_ENDS_AT + 5 * MIN);
+    expect(offerCalls()).toBe(1);
+    expect(card()).toBe(1999);
+  });
+  it("a month behind, after it ended: the standard price from the first moment", async () => {
+    await openPage(0, LAUNCH_ENDS_AT - MONTH);
+    expect(card()).toBe(3999);
+    expect(clock.launchOffered()).toBe(false);
+    visible!(); await flush();
+    expect(card()).toBe(3999);
+  });
+  it("a month behind, with the page open as it ends: the standard price without a reload", async () => {
+    await openPage(10 * MIN, LAUNCH_ENDS_AT - MONTH);
+    answer = open();
+    await pass(9 * MIN);
+    expect([sent.length, card()]).toEqual([0, 1999]);
+    await pass(2 * MIN);
+    expect(offerCalls()).toBeGreaterThan(0);
+    // The first-visit offer starts then; without it, the standard price.
+    expect(card()).toBe(2000);
+    expect(clock.priceShown("starter", { launch: !clock.offerClock.launchOver(), offer: null, corrected: {}, listed: 0 }).cents).toBe(3999);
+  });
+  it("a few seconds ahead as it ends: waits for the server's own end, then changes", async () => {
+    await openPage(10_000, LAUNCH_ENDS_AT - 1000);
+    answer = { status: "launch", endsIn: 5000 };
+    await pass(11_000);
+    expect(card()).toBe(1999);
+    answer = { status: "off" };
+    await pass(6000);
+    expect(card()).toBe(3999);
+  });
+  it("back in view after the end, though no timer ran: asks, and changes only on an answer", async () => {
+    await openPage(60 * MIN, LAUNCH_ENDS_AT - 60 * MIN);
+    vi.setSystemTime(LAUNCH_ENDS_AT + 60 * MIN);
+    answer = "down"; visible!(); await flush();
+    expect([offerCalls(), card()]).toEqual([1, 1999]);
+    answer = { status: "off" }; visible!(); await flush();
+    expect(card()).toBe(3999);
+  });
+});
+
+describe("starting a checkout that fails", () => {
+  it("says the same plain sentence, never the browser's or a server's own error", async () => {
+    const { checkoutProblemText, CHECKOUT_FAILED } = await import("./startCheckout");
+    const go = () => startCheckout({ plan: "starter", interval: "month", shownCents: 3999 }).catch(checkoutProblemText);
+    vi.stubGlobal("fetch", async () => { throw new TypeError("Failed to fetch"); });
+    expect(await go()).toBe("Checkout couldn't be started. Nothing was charged. Try again.");
+    for (const r of [() => new Response("<html>502</html>", { status: 502 }), () => new Response(JSON.stringify({ error: { code: "500", message: "FUNCTION_INVOCATION_FAILED" } }), { status: 500 }), () => new Response("{}")]) {
+      vi.stubGlobal("fetch", async () => r());
+      expect(await go()).toBe(CHECKOUT_FAILED);
+    }
+    expect(checkoutProblemText(new TypeError("Load failed"))).toBe(CHECKOUT_FAILED);
+    // The checkout route's own sentence is shown as it is.
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "The Starter price is being updated. Nothing was charged; try again soon." }), { status: 503 }));
+    expect(await go()).toContain("is being updated");
+  });
+});
+
+describe("telling the server of an account made here", () => {
+  it("sends its id, unless the launch offer runs", async () => {
+    const { claimOfferAtSignUp } = await import("./claimAtSignUp");
+    claimOfferAtSignUp("acc");
+    expect(sent).toEqual([{ url: "/api/offer/signup", body: { account: "acc" } }]);
+    vi.resetModules(); sent.length = 0; vi.setSystemTime(LAUNCH_ENDS_AT - 1);
+    (await import("./claimAtSignUp")).claimOfferAtSignUp("acc");
+    expect(sent).toEqual([]);
   });
 });
 
 describe("when checkout would charge another amount", () => {
-  const shown = (plan: "starter" | "pro", listed: number) => clock.priceShown(plan, { now: Date.now(), offer: clock.offerClock.offer(), corrected: clock.offerClock.corrected(), listed });
+  const shown = (plan: "starter" | "pro", listed: number) => clock.priceShown(plan, { launch: false, offer: clock.offerClock.offer(), corrected: clock.offerClock.corrected(), listed });
   it("sends what the card shows, and then shows the amount checkout answered with", async () => {
     answer = { status: "claimed", now: NOW, until: NOW + 60 * MIN, prices: PRICES };
     await clock.offerClock.ask();
@@ -130,7 +220,13 @@ describe("when checkout would charge another amount", () => {
     await expect(startCheckout({ plan: "starter", interval: "month", shownCents: 3999 })).rejects.toThrow();
     expect(shown("starter", 3999)).toEqual({ cents: 2000, kind: "offer", replaces: true });
   });
-  it("corrects a page whose device has the wrong date: the server's launch price, with nothing crossed out", async () => {
+  it("knows the half price as the offer's when only checkout could say so", async () => {
+    checkout = { status: 409, body: { code: "price_changed", cents: 2000, half: true, error: "x" } };
+    await expect(startCheckout({ plan: "starter", interval: "month", shownCents: 3999 })).rejects.toThrow();
+    expect(clock.offerClock.offer()).toBeNull();
+    expect(shown("starter", 3999)).toEqual({ cents: 2000, kind: "offer", replaces: true });
+  });
+  it("shows another amount checkout answers with, with nothing crossed out", async () => {
     checkout = { status: 409, body: { code: "price_changed", cents: 1999, error: "x" } };
     await expect(startCheckout({ plan: "starter", interval: "month", shownCents: 3999 })).rejects.toThrow();
     expect(shown("starter", 1999)).toEqual({ cents: 1999, kind: "plain", replaces: false });
@@ -138,13 +234,13 @@ describe("when checkout would charge another amount", () => {
 });
 
 describe("what a card shows", () => {
-  const at = (now: number, listed: number, offer: LiveOffer | null = null) => clock.priceShown("pro", { now, offer, corrected: {}, listed });
+  const card = (launch: boolean, listed: number, offer: LiveOffer | null = null) => clock.priceShown("pro", { launch, offer, corrected: {}, listed });
   it("is the launch price until the offer ends, then the standard price in its place, without a reload", () => {
-    expect(at(LAUNCH_ENDS_AT - 1, 4999)).toEqual({ cents: 4999, kind: "launch", replaces: false });
-    expect(at(LAUNCH_ENDS_AT, 4999)).toEqual({ cents: 9999, kind: "plain", replaces: true });
-    expect(at(LAUNCH_ENDS_AT, 9999)).toEqual({ cents: 9999, kind: "plain", replaces: false });
+    expect(card(true, 4999)).toEqual({ cents: 4999, kind: "launch", replaces: false });
+    expect(card(false, 4999)).toEqual({ cents: 9999, kind: "plain", replaces: true });
+    expect(card(false, 9999)).toEqual({ cents: 9999, kind: "plain", replaces: false });
   });
   it("is Stripe's amount with the first-visit offer", () => {
-    expect(at(NOW, 9999, open())).toEqual({ cents: 5000, kind: "offer", replaces: true });
+    expect(card(false, 9999, open())).toEqual({ cents: 5000, kind: "offer", replaces: true });
   });
 });

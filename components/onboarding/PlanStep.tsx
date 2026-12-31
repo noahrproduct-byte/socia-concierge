@@ -14,27 +14,33 @@ import type { BillingInterval, PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving, yearlyTotal } from "@/lib/yearly";
 import type { Recommendation } from "@/lib/planRecommend";
 import { LaunchKeep, LaunchWas, OfferNote, PlanCredits, TrialTerms } from "@/components/pricing/Launch";
-import { startCheckout } from "@/components/pricing/startCheckout";
-import { useShownPrice } from "@/components/pricing/visitOfferClock";
+import { checkoutProblemText, startCheckout } from "@/components/pricing/startCheckout";
+import { OfferPeriod, useShownPrice } from "@/components/pricing/visitOfferClock";
 import SioSays from "@/components/sio/SioSays";
 import { TRIAL_CTA, trialOffered } from "@/lib/trial";
 
 type PlanCard = { id: PlanId; name: string; price: string; priceMonthly: number; tagline: string; credits: number; yearlyCredits: number | null; yearlyBuys: string | null; buys: string; competitors: number; workspaces: number };
-type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
+type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; launchLeftMs?: number; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
 
-export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: React.RefObject<HTMLHeadingElement | null>; onFree: () => void; busy: boolean; notice?: string | null }) {
+type Props = { headRef: React.RefObject<HTMLHeadingElement | null>; onFree: () => void; busy: boolean; notice?: string | null };
+
+/** Loads the plans; the prices below follow the period the server sent them in, not the device's date. */
+export default function PlanStep(props: Props) {
   const [d, setD] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
-  const [going, setGoing] = useState<PlanId | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const price = useShownPrice();
-  const [picked, setPicked] = useState<BillingInterval>("year");
-
   useEffect(() => {
     let alive = true;
     fetch("/api/onboarding/recommend").then((r) => (r.ok ? r.json() : Promise.reject())).then((j: Data) => { if (alive) setD(j); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, []);
+  return <OfferPeriod launchLeftMs={d?.launchLeftMs ?? null}><Plans {...props} d={d} failed={failed} /></OfferPeriod>;
+}
+
+function Plans({ headRef, onFree, busy, notice, d, failed }: Props & { d: Data | null; failed: boolean }) {
+  const [going, setGoing] = useState<PlanId | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const price = useShownPrice();
+  const [picked, setPicked] = useState<BillingInterval>("year");
 
   // Yearly only when all four yearly prices are set; otherwise every plan is monthly.
   const interval: BillingInterval = d?.yearly ? picked : "month";
@@ -49,7 +55,7 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
       const shownCents = interval === "year" ? Math.round(YEARLY_PER_MONTH[plan] * 100) : price(plan, listedFor(plan)).cents;
       window.location.assign(await startCheckout({ plan, interval, shownCents, from: "onboarding" }));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Checkout couldn't be started. Nothing was charged. Try again.");
+      setErr(checkoutProblemText(e));
       setGoing(null);
     }
   }

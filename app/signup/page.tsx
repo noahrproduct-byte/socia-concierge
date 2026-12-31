@@ -9,6 +9,7 @@ import BrandMark from "@/components/BrandMark";
 import AuthShell, { GoogleIcon } from "@/components/AuthShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { RESEND_WAIT, alreadyRegistered, sendProblem } from "@/lib/authEmail";
+import { claimOfferAtSignUp } from "@/components/pricing/claimAtSignUp";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -50,6 +51,8 @@ export default function SignupPage() {
       setErr(sendProblem(error) ?? error.message);
       return;
     }
+    // The first-visit offer is recorded with the account, before the email is confirmed in whatever browser that happens.
+    if (data.user && !alreadyRegistered(data.user)) claimOfferAtSignUp(data.user.id);
     if (data.session) {
       router.push("/onboarding");
       router.refresh();

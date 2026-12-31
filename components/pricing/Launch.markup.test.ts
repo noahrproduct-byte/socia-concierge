@@ -1,17 +1,19 @@
 // What the two offers draw (components/pricing/Launch.tsx): the launch offer until its stated end, then the
 // first-visit offer in each of its states. The clock itself is tested in visitOfferClock.test.ts.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { LAUNCH_ENDS_AT, priceNowCents, type PaidPlanId } from "@/lib/launch";
+import { periodCents, type PaidPlanId } from "@/lib/launch";
 import type { LiveOffer } from "@/lib/visitOffer";
 
 let offer: LiveOffer | null = null;
+let launch = false;
+let corrected: Parameters<typeof import("./visitOfferClock").priceShown>[1]["corrected"] = {};
 vi.mock("./visitOfferClock", async (orig) => {
   const real = await orig<typeof import("./visitOfferClock")>();
   return {
-    ...real, useVisitOffer: () => offer, useSecondsLeft: () => 272, useEndClock: () => Date.now(),
-    useShownPrice: () => (plan: PaidPlanId, listed?: number) => real.priceShown(plan, { now: Date.now(), offer, corrected: {}, listed: listed ?? priceNowCents(plan) }),
+    ...real, useVisitOffer: () => offer, useSecondsLeft: () => 272, useLaunch: () => launch,
+    useShownPrice: () => (plan: PaidPlanId, listed?: number) => real.priceShown(plan, { launch, offer, corrected, listed: listed ?? periodCents(plan, launch) }),
   };
 });
 const { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas, OfferNote, PlanCredits, PromoCodeLine, TrialTerms } = await import("./Launch");
@@ -22,11 +24,10 @@ const draw = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticM
 const prices = { starter: 2000, growth: 3500, pro: 5000, scale: 8000 };
 const open: LiveOffer = { status: "open", now: 0, endsAt: 300_000, prices };
 const claimed: LiveOffer = { status: "claimed", now: 0, until: 3_600_000, prices };
-beforeEach(() => { offer = null; vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(LAUNCH_ENDS_AT); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => { offer = null; launch = false; corrected = {}; });
 
 describe("until January 20, 2027 ends: the launch offer, as it was published", () => {
-  beforeEach(() => { vi.setSystemTime(LAUNCH_ENDS_AT - 1); });
+  beforeEach(() => { launch = true; });
   it("on the homepage's first screen, linking to the plans, with its end date and no clock", () => {
     const m = draw(createElement(LaunchBadge));
     expect(m).toContain('href="#pricing"');
@@ -96,6 +97,11 @@ describe("the first-visit offer on the page", () => {
     const cards = text(draw(createElement(PricingCards, { currentPlan: null, signedIn: false, checkout: true, highlight: null, trial: true })));
     expect(cards).toContain("4,800 AI credits a month, for any AI feature");
     expect(cards).not.toContain("7,200 AI credits a month, for any AI feature");
+  });
+  it("still says the later standard price when only checkout knew of the offer", () => {
+    corrected = { growth: { cents: 3500, half: true } };
+    expect(text(draw(createElement(TrialTerms, { listed: 6999 })))).toBe("3 days free, with 450 AI credits to try it. Then $35.00 a month for your first 3 months, with the full 3,300 credits a month. After that, $69.99 a month. Cancel in the first 3 days and nothing is charged.");
+    expect(text(draw(createElement(LaunchKeep, { plan: "growth", listed: 6999 })))).toBe("For your first 3 months, then $69.99 a month. Before sales tax.");
   });
   it("hides the promo code line from someone who has the offer", () => {
     for (const o of [open, claimed]) { offer = o; expect(draw(createElement(PromoCodeLine))).toBe(""); }
