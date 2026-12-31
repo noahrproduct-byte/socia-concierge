@@ -1,5 +1,6 @@
 "use client";
 
+import Still from "./Still";
 import { useState } from "react";
 import { Clock } from "lucide-react";
 
@@ -47,8 +48,7 @@ export default function ManagerDemo() {
             <ul className="hf-mini">
               {WEEK.map((d) => (
                 <li key={d.day}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/landing/film/${d.img}.jpg`} alt="" width={36} height={48} loading="lazy" />
+                  <Still src={`/landing/film/${d.img}.jpg`} />
                   <span>{d.day}</span>
                   <b>{d.title}</b>
                 </li>

@@ -65,10 +65,10 @@ Must-fix
       category (the categories are real: lib/studio.ts `CATEGORY_INFO`), or give /features/video-rater the method,
       inputs and a sample. The first is smaller.
 Should-fix
-- [ ] Hero: "Edited: 4 clips into 1 Reel" sits beside a Reel cut by hand. Best fix is one real make through SOCIA from
+- [x] Hero: "Edited: 4 clips into 1 Reel" sits beside a Reel cut by hand. Best fix is one real make through SOCIA from
       the same four clips (3 credits, Noah's word), then the caveat goes. Otherwise drop the row's claim.
       NOT DONE, and no make was run: Noah dropped the pizza clips (next section), and the make screen priced it at
-      54 credits (51 to watch four new clips, 3 to make), not 3. Settle this row with the new footage.
+      54 credits (51 to watch four new clips, 3 to make), not 3. Settled: the row is gone from the page.
 - [x] Name both audiences once (standard section 11): creators and businesses.
 - [x] "Ask it anything, and it gets to work" narrows to what the Manager does: plans, results, changes of direction.
 Nits
@@ -110,3 +110,15 @@ Noah: "Just show a variety of things, like a restaurant, a barber, a content cre
 - [x] From the review of 9e021b0b: the research card has the product's line (whose, platform, views, multiple); the Planner uses its
       own states ("Needs footage", "Film by Thu"); Clipper marks are under a minute long; the share card has the new promise.
 - [ ] One sentinel and one qa run on this commit, then the pull request.
+
+## After the review of c005dc4f (2026-12-31, night)
+
+Sentinel passed it, qa failed two points. Fixed, waiting for one targeted recheck:
+- [x] A video that can't load says "This video didn't load." and its button goes; stills that can't load leave no broken icon.
+- [x] The first screen plays one Reel large and the others are pictures you tap. This replaces the five-at-once wall: names fit at
+      every width, the words can be read, no text covers a face, and one hero video loads at a time instead of five (4.0 MB).
+- [x] The research card uses two new pictures (2 Higgsfield credits), not the hero barber's own footage.
+- [x] The launch ticket fits at 320 px, from this page's CSS only.
+- [x] Copy: the bookshelf, "Maya films the whole video", the barber's line. A paused editor video stays paused.
+- Stays: the Clipper's three clips are crops of one still, and the florist's bouquet changes between shots; both sections say
+  the footage is an example or made with AI.

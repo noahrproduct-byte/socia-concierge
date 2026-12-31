@@ -10,16 +10,21 @@ import { Pause, Play } from "lucide-react";
 export default function ReelDemo({ src, poster, label = "Example Reel: a latte being poured, shot on a phone", name = "example Reel" }: { src: string; poster: string; label?: string; name?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** Paused by the person: scrolling away and back doesn't start it again. */
+  const stopped = useRef(false);
 
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
+    // It can have failed before this code ran.
+    if (v.error) setFailed(true);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
     if (reduced || saveData) return;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) void v.play().catch(() => {});
+        if (e.isIntersecting && !stopped.current) void v.play().catch(() => {});
         else v.pause();
       },
       { threshold: 0.4 },
@@ -31,6 +36,7 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
   const toggle = () => {
     const v = ref.current;
     if (!v) return;
+    stopped.current = !v.paused;
     if (v.paused) void v.play().catch(() => {});
     else v.pause();
   };
@@ -48,10 +54,13 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
         aria-label={label}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onError={() => { setFailed(true); setPlaying(false); }}
       />
-      <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
-        {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
-      </button>
+      {failed ? <p className="hf-failed" role="status">This video didn&apos;t load.</p> : (
+        <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
+          {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+        </button>
+      )}
     </div>
   );
 }

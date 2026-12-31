@@ -15,12 +15,14 @@
 
 /* the example Reels: one large, four small */
 .hf-show { margin: 0; display: grid; gap: 12px; }
-.hf-wall { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.hf-tile { position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--hm-r-btn); background: var(--hm-recessed); }
-.hf-tile:first-child { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; border-radius: var(--hm-r-card); }
-.hf-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.hf-tile span { position: absolute; bottom: 6px; left: 6px; padding: 1px 6px; border-radius: 4px; background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-mono); }
-.hf-tile:first-child span { top: 12px; bottom: auto; left: 12px; }
+.hf-wall { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.hf-big { position: relative; grid-column: 1 / -1; justify-self: center; width: min(100%, 300px); aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--hm-r-card); background: var(--hm-recessed); }
+.hf-big video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hf-who { position: absolute; top: 12px; left: 12px; padding: 1px 6px; border-radius: 4px; background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-mono); }
+.hf-pick { display: grid; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--hm-fs-mono); color: var(--hm-ink); text-align: center; cursor: pointer; }
+.hf-pick img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--hm-r-btn); background: var(--hm-recessed); }
+.hf-pick:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.hf-failed { position: absolute; inset: auto 12px 12px; margin: 0; padding: 10px 12px; border-radius: var(--hm-r-btn); background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-sm); }
 .hf-show figcaption, .hf-note { font-size: var(--hm-fs-label); color: var(--hm-smoke); margin: 0; }
 .hf-note { margin-top: 16px; }
 
@@ -165,6 +167,11 @@
   .hf-hero.hm-hero { padding-top: 136px; }
   .hf-hero-in { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 64px; align-items: center; }
   .hf-hero-copy { gap: 20px; }
+  .hf-wall { grid-template-columns: minmax(0, 300px) minmax(0, 96px); grid-template-rows: repeat(4, auto); justify-content: end; align-content: space-between; column-gap: 16px; }
+  .hf-big { grid-column: 1; grid-row: 1 / -1; width: 100%; }
+  .hf-show figcaption { justify-self: end; width: min(100%, 412px); }
+  .hf-pick { grid-column: 2; gap: 2px; }
+  .hf-pick img { aspect-ratio: 1; }
   .hf-offer { grid-column: 1 / -1; }
   .hf-side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: center; }
   .hf-turn { grid-template-columns: minmax(0, 1fr) auto 340px; gap: 40px; }
@@ -172,7 +179,9 @@
 
 .hf-all a { display: inline-block; padding-block: 12px; }
 
-/* the narrowest phones: the longest name still fits its small Reel */
+/* the narrowest phones: the launch ticket's two halves share the width they have */
 @media (max-width: 350px) {
-  .hf-tile:not(:first-child) span { left: 2px; bottom: 2px; padding-inline: 3px; font-size: 10px; }
+  .hf-offer { grid-template-columns: minmax(0, 1fr); }
+  .hf-offer .ln-ticket { --ln-split: 46%; }
+  .hf-offer .ln-ticket-side { padding-inline: 10px; min-width: 0; }
 }

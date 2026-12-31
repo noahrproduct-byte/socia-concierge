@@ -8,6 +8,7 @@ import { offlineReason } from "@/lib/platformStatus";
 import { CATEGORY_INFO } from "@/lib/studio";
 import ManagerDemo from "./ManagerDemo";
 import ReelDemo from "./ReelDemo";
+import Still from "./Still";
 import ReelWall, { type WallReel } from "./ReelWall";
 import "./flagship.css";
 
@@ -15,7 +16,7 @@ import "./flagship.css";
 // one sentence and one demonstration each. Five examples share them, so
 // more than one kind of customer sees themselves: a florist, a restaurant, a barber, a creator and an
 // influencer. The people and footage were made with AI, none is a customer, and the page says so. The
-// Reels were cut by hand and rendered with SOCIA's own composition, and the page says that too; the false
+// Reels were cut by hand (the four short ones are one clip each) and rendered with SOCIA's own composition, and the page says that too; the false
 // start the florist's Reel drops is what the editor is told to leave out (lib/studioClips/analysis.ts, "leave out
 // false starts") and the fillers what lib/studioClips/speech.ts drops. Every number
 // is an example and is labelled so. Which plan includes a feature comes from
@@ -23,12 +24,6 @@ import "./flagship.css";
 
 const F = "/landing/film";
 const REEL_LABEL = "Example Reel with AI-made footage, cut by hand: a florist talks to her phone, then trims, arranges, wraps and hands over a bouquet";
-
-/** A plain image: decorative stills, already sized, so next/image would add nothing. */
-const Still = ({ src, alt = "", className }: { src: string; alt?: string; className?: string }) => (
-  // eslint-disable-next-line @next/next/no-img-element
-  <img src={src} alt={alt} className={className} loading="lazy" />
-);
 
 function Head({ id, title, line, slug, plan }: { id: string; title: string; line: string; slug?: string; plan?: string }) {
   const f = slug ? featureBySlug(slug) : null;
@@ -42,11 +37,11 @@ function Head({ id, title, line, slug, plan }: { id: string; title: string; line
 }
 
 const WALL: WallReel[] = [
-  { who: "Florist", src: `${F}/florist-reel.mp4`, poster: `${F}/florist-reel.jpg`, label: REEL_LABEL },
-  { who: "Restaurant", src: `${F}/restaurant-reel.mp4`, poster: `${F}/restaurant-reel.jpg`, label: "Example Reel with AI-made footage: a cook tosses pasta, plates it and sends it out" },
-  { who: "Barber", src: `${F}/barber-reel.mp4`, poster: `${F}/barber-reel.jpg`, label: "Example Reel with AI-made footage: a barber finishes a skin fade and shows it" },
-  { who: "Creator", src: `${F}/creator-reel.mp4`, poster: `${F}/creator-reel.jpg`, label: "Example Reel with AI-made footage: a creator talks about his film camera at his desk" },
-  { who: "Influencer", src: `${F}/influencer-reel.mp4`, poster: `${F}/influencer-reel.jpg`, label: "Example Reel with AI-made footage: a runner ties her shoes, runs through a park and laughs at the camera" },
+  { who: "Florist", src: `${F}/florist-reel.mp4`, poster: `${F}/florist-reel.jpg`, still: `${F}/wrap.jpg`, label: REEL_LABEL },
+  { who: "Restaurant", src: `${F}/restaurant-reel.mp4`, poster: `${F}/restaurant-reel.jpg`, still: `${F}/restaurant-2.jpg`, label: "Example Reel with AI-made footage: a cook tosses pasta, plates it and sends it out" },
+  { who: "Barber", src: `${F}/barber-reel.mp4`, poster: `${F}/barber-reel.jpg`, still: `${F}/barber-1.jpg`, label: "Example Reel with AI-made footage: a barber finishes a skin fade and shows it" },
+  { who: "Creator", src: `${F}/creator-reel.mp4`, poster: `${F}/creator-reel.jpg`, still: `${F}/creator-1.jpg`, label: "Example Reel with AI-made footage: a creator talks about his film camera at his desk" },
+  { who: "Influencer", src: `${F}/influencer-reel.mp4`, poster: `${F}/influencer-reel.jpg`, still: `${F}/influencer-2.jpg`, label: "Example Reel with AI-made footage: a runner ties her shoes, runs through a park and laughs at the camera" },
 ];
 
 /** The first thing under the promise: finished videos for very different people. */
@@ -146,8 +141,7 @@ export function Clipper() {
             {CLIPS.map((c) => (
               <li key={c.at}>
                 <div className={c.both ? "is-both" : undefined}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={DUO} alt="" loading="lazy" style={{ objectPosition: `${c.pos} 50%` }} />
+                  <Still src={DUO} style={{ objectPosition: `${c.pos} 50%` }} />
                   <b>{c.text}</b>
                 </div>
                 <span>From {c.at}</span>
@@ -165,12 +159,12 @@ export function Clipper() {
 const NOTES: { label: string; note: string; fix?: boolean }[] = [
   { label: CATEGORY_INFO.hook.label, note: "Your film camera only shows up after two seconds.", fix: true },
   { label: CATEGORY_INFO.pacing.label, note: "Three shots in four seconds. No slow stretch." },
-  { label: CATEGORY_INFO.visual.label, note: "Soft daylight, and a tidy desk behind you." },
+  { label: CATEGORY_INFO.visual.label, note: "Soft daylight, and a full bookshelf behind you." },
 ];
 /** The shape of a proven Reel's line (lib/trendSignals.ts refLine): whose, where, views, and the multiple of that account's usual. */
 const RISING = [
-  { img: "barber-1", who: "Another barber on Instagram", views: "240K views", x: "4.9×", what: "Close-up, no talking" },
-  { img: "barber-3", who: "A salon on Instagram", views: "96K views", x: "3.2×", what: "Opens on the finished cut" },
+  { img: "other-barber", who: "Another barber on Instagram", views: "240K views", x: "4.9×", what: "Close-up, no talking" },
+  { img: "other-salon", who: "A salon on Instagram", views: "96K views", x: "3.2×", what: "Opens on the finished cut" },
 ];
 
 export function Insight() {
@@ -242,7 +236,7 @@ export function Planner() {
                     <li>Zip it up and head out</li>
                   </ol>
                 )}
-                {!d.img && <p>With Maya. Film by Thu.</p>}
+                {!d.img && <p>Maya films the whole video. Film by Thu.</p>}
               </li>
             ))}
           </ul>
