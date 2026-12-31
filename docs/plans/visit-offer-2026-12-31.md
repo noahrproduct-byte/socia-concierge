@@ -335,3 +335,60 @@ Noah, 2026-12-31: "yes, do the third round and count only after the trial starts
   the device's date, as on main.
 
 "Noah has to do, round 2" is unchanged.
+
+## Round 4 (2026-12-31 night): the third review's findings, one fix pass
+
+Noah, 2026-12-31: "yes, move the offer to the second account" and "yes, build the fix pass and push it once the
+recheck passes". Sentinel failed e34bab6c on one must-fix (change 1 below); qa passed everything except the
+`/pricing` comparison table under a wrong device clock (change 4). A targeted recheck of this round follows; on a
+pass it is pushed to draft pull request 704. No merge.
+
+### Noah's decision
+- When a second account is created inside the same five-minute window and the first account never confirmed its
+  email, the offer moves to the second account, and the first no longer has it, also if it confirms later. If the
+  first account confirmed its email, nothing moves. Still one offer per visitor: one account holds a window at any
+  time, and only the holder gets the coupon at checkout.
+
+### Design changes
+1. **The offer moves from an account that never confirmed (must-fix).** The server decides with its own lookups
+   (the account's confirmation state from the auth server, never the browser's word). A window never moves away
+   from an account that has confirmed its email, has signed in with it, or has a Stripe customer or a checkout
+   started. The new account must itself have been created inside the window. It applies on both paths that store a
+   claim (the sign-up call, and a signed-in account seen with the cookie, which covers provider sign-in). No SQL
+   and no new table: the record stays append-only events, and which account holds a window is always derived the
+   same way everywhere (page, checkout, Settings).
+   **What a signed-out page says.** While the window's holder has not confirmed, the offer is still truly open and
+   shows as now. Once a confirmed account holds the window, a signed-out page in that browser no longer shows the
+   offer as open and shows no clock; it says, without naming the account, that an account created here has the
+   offer and links to log in. No state may promise an offer the server would refuse.
+2. **`POST /api/offer/signup` is rate limited** by address with the project's `rateHit`, as other public endpoints
+   are (`app/api/waitlist/route.ts`). Over the limit it still answers an empty 204 and does nothing.
+3. **`/signup` takes the period from the server**, not the device's date, so a wrong clock cannot stop the claim
+   from being sent after the switch, and a correct one still sends nothing in the launch period.
+4. **The comparison table on `/pricing` follows the server's period**, the same source as the cards above it, for
+   prices and credits: not the device clock, not a value built once when the module loads, and no hydration
+   mismatch. With the first-visit offer on screen, the Pro and Scale credits row says what applies for the first
+   three months and after. Other callers of `lib/plans.ts` and `lib/pricingTable.ts` keep their behaviour.
+5. **The recommended plan's reason states the credits the card states** (4,800 while the price is half, in the
+   launch period and with the offer).
+6. **The message when an earlier Checkout page cannot be closed is true for everyone**: it does not say nothing
+   was charged, since that page may just have been paid; it says to check for a receipt or try again in a minute.
+7. Small: the note on what the 450 credits at trial start can cost is corrected (invitation credits count, so up
+   to 675 credits, $4.50, per trial that is never paid; a refund for work spent before the trial adds on top);
+   stated limit: AI cost of older rows from before this release is priced slightly low for trials started in the
+   release month; a tie between two accounts stored for one window at the same instant must not bind the loser to
+   that window for good.
+
+### Build, round 4
+- [ ] 1 Offer moves from a never-confirmed account, with tests: mistyped email then a second account gets the offer
+      through to the coupon; first account confirmed, second gets nothing and the signed-out page shows no open
+      offer; first account confirms after the move and has no offer; provider sign-in after an unconfirmed email
+      account; no way to hold one window with two accounts or to pass it on after a checkout started
+- [ ] 2 Rate limit, with a test for bulk calls
+- [ ] 3 `/signup` period, with a test for a slow device clock
+- [ ] 4 Comparison table, with tests for a clock a month ahead and a month behind, and for the offer on screen
+- [ ] 5 Recommendation text, with a test
+- [ ] 6 Message, with a test
+- [ ] 7 Small points
+- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [ ] Targeted recheck (sentinel on this round's diff, qa on what changed); push to the draft pull request on a pass
