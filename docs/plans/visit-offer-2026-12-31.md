@@ -287,14 +287,51 @@ Noah, 2026-12-31: "yes, do the third round and count only after the trial starts
    trial moves; `lib/billingCheck.ts` sentence "…). and remove the launch prices" reads as one sentence.
 
 ### Build, round 3
-- [ ] Merge main, resolve `launch.css`, type check
-- [ ] 1 Claim at sign-up, with tests: confirm in another browser gets the offer; account created outside the window
+- [x] 7 Merge main, resolve `launch.css`, type check
+- [x] 1 Claim at sign-up, with tests: confirm in another browser gets the offer; account created outside the window
       gets nothing; a made-up or someone else's account id gets nothing; two accounts on one window
-- [ ] 2 Period from the server, with tests: device clock a month ahead in the launch period; a month behind after it
-- [ ] 3 Trial limit from the trial's start, with tests: cost before the start is ignored on new terms, counted on old
-- [ ] 4 Homepage credits
-- [ ] 5 Open half-price pages closed, with tests: standard checkout while one is open; finishing on Free
-- [ ] 6 Fixed error sentence
-- [ ] 8 Small points; a test for a request across midnight; a test from the webhook to the credit grant
-- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [x] 2 Period from the server, with tests: device clock a month ahead in the launch period; a month behind after it
+- [x] 3 Trial limit from the trial's start, with tests: cost before the start is ignored on new terms, counted on old
+- [x] 4 Homepage credits
+- [x] 5 Open half-price pages closed, with tests: standard checkout while one is open; finishing on Free
+- [x] 6 Fixed error sentence
+- [x] 8 Small points; a test for a request across midnight; a test from the webhook to the credit grant
+- [x] Type check, lint, targeted tests; plan ticked, deviations and limits written
 - [ ] Sentinel and qa (third time, on Noah's word); push to the draft pull request
+
+### Deviations, round 3
+- **7.** Main deleted the old hero's `.hm-cine` rules, and nothing has that class any more, so this branch's `.hm-cine`
+  rules went too. Every other rule of both sides is kept.
+- **2.** `/api/offer` has one more answer, `launch`, with the time left; any other answer means the launch offer is over.
+  A page carries that time from the server (`OfferPeriod`) and asks when it has passed or when the device's date says
+  so. With no answer the page keeps its prices and asks again every 30 seconds; checkout still compares the amount.
+- **3, the grant.** The month's grant only fills up to an amount, so someone who had used 300 on Free had 150 at the
+  trial's start, not 450. The change is one read in `lib/credits/ledger.ts`: the credits used this month before the start
+  are added to the amount asked for. No SQL. The month's total after the first payment stays 3,300. It costs SOCIA at
+  most 300 credits ($2.00) more, for a trial that is never paid.
+- **3, the limit.** `ai_spend` is one total a month, so the cost before the start is summed from the dated `ai_usage`
+  events, which now keep each call's cost (`micros`, in an existing JSON column). Rows from before this release are
+  priced again from their tokens. The start is the trial's end less three days, which is how checkout sells it.
+- **5.** The expiry is 31 minutes: Stripe refuses under 30 (its SDK's own text), and the minute is for the request.
+  Pages are looked for only while an account can still have one open (about an hour and a half after it was made), so
+  Stripe's list can't stop anyone else's sale. A half-price page that can't be closed stops the new checkout. The
+  closed credit top-up route does the same.
+- **8, Settings.** The date is now the first standard payment's, on the billing day: a trial from January 25 is half
+  price until April 28, not April 25.
+
+### Known limits, round 3
+- **For Noah to decide:** the offer goes to the first account made in a window. Someone who mistypes their email,
+  chooses "Use a different email" and signs up again has a second account, which gets nothing. Before round 3 the offer
+  went to the first one that signed in. Moving it from an account that was never confirmed would fix this.
+- The server can't tell who sent an account id. Naming someone else's account made in the same five minutes would give
+  that account the offer and use up the sender's own; the sender gains nothing.
+- A Checkout page opened in the claim's last minutes still takes payment for up to 31 minutes, unless another
+  checkout or finishing on Free closes it.
+- A trial that crosses the 1st gets the new month's 450 credits and $3, as in round 2: at most 900 credits and $6.
+- AI work in a trial that isn't charged in credits still counts toward the $3.
+- The comparison table on /pricing lists the credits of the price a new member pays that day, so with the first-visit
+  offer on screen it says 7,200 and 13,500; the cards and the offer say both. It doesn't change without a reload.
+- Inside the app, notes that name a plan's credits (`components/AppShell.tsx`, `components/ai/AiGate.tsx`) still read
+  the device's date, as on main.
+
+"Noah has to do, round 2" is unchanged.

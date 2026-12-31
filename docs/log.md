@@ -19,8 +19,11 @@ plan while signing up; it starts January 21, 2027, when the launch offer ends as
 - Trials started under the seven-day terms keep their end date, 800 credits and $7.
 - `/admin/billing-check`: the coupon with its amounts; after January 20, a launch price left in plan switching is "fix".
 
-**Checked.** Types, lint and unit tests, with Stripe and the database faked. Round 2 has not been run against Stripe
-or a database, or seen in a browser.
+- Round 3: the offer is recorded when the account is made, so the email can be confirmed in another browser. Prices
+  follow the server's date. The trial's 450 credits and $3 count from its start. Half-price Checkout pages are closed.
+
+**Checked.** Types, lint and unit tests, with Stripe and the database faked. Rounds 2 and 3 have not been run against
+Stripe or a database, or seen in a browser.
 
 **Open.** Sentinel and qa again. Noah: the coupon's id in Vercel before January 21, and the portal's prices on
 January 21 (both in the plan, "Noah has to do, round 2").
