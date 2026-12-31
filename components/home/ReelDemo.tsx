@@ -7,7 +7,7 @@ import { Pause, Play } from "lucide-react";
 // on its own only when motion is allowed and the person has not asked to save
 // data, and the button always lets them stop or start it.
 
-export default function ReelDemo({ src, poster }: { src: string; poster: string }) {
+export default function ReelDemo({ src, poster, label = "Example Reel: a latte being poured, shot on a phone" }: { src: string; poster: string; label?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
 
@@ -45,7 +45,7 @@ export default function ReelDemo({ src, poster }: { src: string; poster: string 
         loop
         playsInline
         preload="metadata"
-        aria-label="Example Reel: a latte being poured, shot on a phone"
+        aria-label={label}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
       />

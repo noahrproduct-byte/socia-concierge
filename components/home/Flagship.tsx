@@ -1,0 +1,294 @@
+import Link from "next/link";
+import { CalendarCheck, Check, Clapperboard, Search, ChartColumn, type LucideIcon } from "lucide-react";
+import { PlatformMark } from "@/components/system/PlatformMark";
+import FeatureIcon from "@/components/marketing/FeatureIcon";
+import { featureBySlug, planSentence } from "@/lib/marketing/features";
+import { PLANS, PLAN_ORDER } from "@/lib/plans";
+import { offlineReason } from "@/lib/platformStatus";
+import ManagerDemo from "./ManagerDemo";
+import ReelDemo from "./ReelDemo";
+import "./flagship.css";
+
+// The homepage's flagship sections (Noah's brief, 2026-12-31): one headline,
+// one sentence and one demonstration each. One example business, a pizza shop,
+// runs through all of them. The finished Reel was cut and rendered with
+// SOCIA's own video editor from the four clips shown beside it; every number
+// is an example and is labelled so. Which plan includes a feature comes from
+// lib/marketing/features.ts, never from here.
+
+const F = "/landing/film";
+const REEL_LABEL = "Example Reel made in SOCIA: a pizza pressed, stretched, loaded and taken out of the oven";
+
+/** A plain image: decorative stills, already sized, so next/image would add nothing. */
+const Still = ({ src, alt = "", className }: { src: string; alt?: string; className?: string }) => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <img src={src} alt={alt} className={className} loading="lazy" />
+);
+
+function Head({ id, title, line, slug, plan }: { id: string; title: string; line: string; slug?: string; plan?: string }) {
+  const f = slug ? featureBySlug(slug) : null;
+  return (
+    <div className="hf-head">
+      <h2 id={id} className="hm-h2">{title}</h2>
+      <p className="hm-lead">{line}</p>
+      {(plan || f?.gate) && <p className="hf-plan">{plan ?? planSentence({ ...f!, planNote: undefined })}</p>}
+    </div>
+  );
+}
+
+const JOBS: { icon: LucideIcon; did: string; what: string }[] = [
+  { icon: Search, did: "Researched", what: "3 rising ideas" },
+  { icon: CalendarCheck, did: "Planned", what: "3 videos this week" },
+  { icon: Clapperboard, did: "Edited", what: "4 clips into 1 Reel" },
+  { icon: ChartColumn, did: "Learned", what: "Process videos win" },
+];
+
+/** The first thing under the promise: a finished video and the work behind it. */
+export function HeroShow() {
+  return (
+    <figure className="hf-show" id="see">
+      <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
+      <ul>
+        {JOBS.map(({ icon: Icon, did, what }) => (
+          <li key={did}>
+            <Icon aria-hidden />
+            <span>{did}</span>
+            <b>{what}</b>
+          </li>
+        ))}
+      </ul>
+      <figcaption>Example: one week for a pizza shop</figcaption>
+    </figure>
+  );
+}
+
+export function Manager() {
+  return (
+    <section className="hf-dark" id="manager" aria-labelledby="hf-manager">
+      <div className="hm-wrap">
+        <Head id="hf-manager" title="Meet your AI social media manager." line="It knows your business. Ask it anything, and it gets to work." />
+        <ManagerDemo />
+        <p className="hf-note">Example conversation</p>
+      </div>
+    </section>
+  );
+}
+
+/** Everyone can edit; SOCIA making the first cut starts on the cheapest plan that includes any (lib/plans.ts). */
+const FIRST_CUT = `Edit on every plan. SOCIA makes the first cut from the ${PLANS[PLAN_ORDER.find((p) => PLANS[p].meters.video_builds !== 0) ?? "starter"].name} plan.`;
+
+const RAW = [
+  { img: "press", len: "0:15" },
+  { img: "stretch", len: "0:04" },
+  { img: "top", len: "0:15" },
+  { img: "bake", len: "0:35" },
+];
+
+export function Editor() {
+  return (
+    <section className="hm-section" id="editor" aria-labelledby="hf-editor">
+      <div className="hm-wrap hf-edit">
+        <Head id="hf-editor" plan={FIRST_CUT} title="Turn footage into professional content." line="Upload your clips. SOCIA picks the best moments, cuts them and adds the text." />
+        <div className="hf-turn">
+          <div className="hf-raw">
+            <h3>Your clips</h3>
+            <ul>
+              {RAW.map((r) => (
+                <li key={r.img}>
+                  <Still src={`${F}/${r.img}.jpg`} />
+                  <span>{r.len}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="hf-final">
+            <h3>Your Reel</h3>
+            <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
+          </div>
+        </div>
+        <p className="hf-note">Example, made with SOCIA&apos;s video editor. Every cut and word stays editable.</p>
+      </div>
+    </section>
+  );
+}
+
+const DUO = "/landing/creators/podcast-duo.jpg";
+const CLIPS = [
+  { at: "4:12", left: 10, width: 5, pos: "24%", text: "We almost closed" },
+  { at: "18:40", left: 44, width: 4, pos: "76%", text: "Then it went wild" },
+  { at: "31:05", left: 74, width: 6, pos: "50%", text: "Start before ready", both: true },
+];
+
+export function Clipper() {
+  return (
+    <section className="hm-section" id="clipper" aria-labelledby="hf-clipper">
+      <div className="hm-wrap">
+        <Head id="hf-clipper" slug="ai-clipper" title="One video. Multiple clips." line="SOCIA finds the strongest moments, reframes them and adds captions." />
+        <div className="hf-clip">
+          <div className="hf-long">
+            <Still src={DUO} alt="Two people recording a podcast, filmed wide" />
+            <span>42:10</span>
+            <div className="hf-bar" aria-hidden>
+              {CLIPS.map((c) => <i key={c.at} style={{ left: `${c.left}%`, width: `${c.width}%` }} />)}
+            </div>
+          </div>
+          <ul className="hf-cuts">
+            {CLIPS.map((c) => (
+              <li key={c.at}>
+                <div className={c.both ? "is-both" : undefined}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={DUO} alt="" loading="lazy" style={{ objectPosition: `${c.pos} 50%` }} />
+                  <b>{c.text}</b>
+                </div>
+                <span>From {c.at}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="hf-note">Example</p>
+      </div>
+    </section>
+  );
+}
+
+const SCORES: [string, number][] = [["Hook", 58], ["Pacing", 81], ["Visuals", 88]];
+const RISING = [
+  { img: "pepperoni", x: "4.9×", what: "Close-up, no talking" },
+  { img: "stretch", x: "3.2×", what: "One take, one skill" },
+];
+
+export function Insight() {
+  return (
+    <section className="hm-section" id="insight" aria-labelledby="hf-insight">
+      <div className="hm-wrap">
+        <Head id="hf-insight" title="Know what's worth making." line="See what works in your niche, and what to fix before you post." />
+        <div className="hf-two">
+          <article className="hf-card">
+            <h3>Know what&apos;s working in your niche.</h3>
+            <ul className="hf-rise">
+              {RISING.map((r) => (
+                <li key={r.img}>
+                  <Still src={`${F}/${r.img}.jpg`} />
+                  <b>{r.x} their usual views</b>
+                  <span>{r.what}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="hf-next"><span>Your version</span> Film the pepperoni going on, close up, in one take.</p>
+          </article>
+          <article className="hf-card">
+            <h3>Know what makes your content work.</h3>
+            <div className="hf-rate">
+              <Still src={`${F}/box.jpg`} />
+              <dl>
+                {SCORES.map(([k, v]) => (
+                  <div key={k} className={v < 70 ? "is-low" : undefined}>
+                    <dt>{k}</dt>
+                    <dd>{v}<span> of 100</span></dd>
+                    <i aria-hidden><u style={{ width: `${v}%` }} /></i>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <p className="hf-next"><span>Fix first</span> Put your hook on screen in the first second.</p>
+          </article>
+        </div>
+        <p className="hf-note">Examples. Trend research is {planSentence({ ...featureBySlug("trend-discovery")!, planNote: undefined }).toLowerCase().replace("the starter", "the Starter").replace("the growth", "the Growth")}</p>
+      </div>
+    </section>
+  );
+}
+
+const DAYS = [
+  { day: "Mon", img: "press", title: "Pressing the dough", state: "Posted" },
+  { day: "Wed", img: "stretch", title: "The hand stretch", state: "Ready to post" },
+  { day: "Fri", img: "pepperoni", title: "Loading a pepperoni", state: "To film", open: true },
+];
+
+export function Planner() {
+  return (
+    <section className="hm-section" id="planner" aria-labelledby="hf-planner">
+      <div className="hm-wrap hf-side">
+        <Head id="hf-planner" title="Always know what to post next." line="A weekly plan with ideas, a shot list and who films what." />
+        <div>
+          <ul className="hf-week">
+            {DAYS.map((d) => (
+              <li key={d.day} className={d.open ? "is-open" : undefined}>
+                <span className="hf-day">{d.day}</span>
+                <Still src={`${F}/${d.img}.jpg`} />
+                <b>{d.title}</b>
+                <span className="hf-state">{d.state === "Posted" && <Check aria-hidden />}{d.state}</span>
+                {d.open && (
+                  <ol>
+                    <li>Hands over the dough, close up</li>
+                    <li>Pepperoni going on, one take</li>
+                    <li>Slide it into the oven</li>
+                  </ol>
+                )}
+                {d.open && <p>Maya is filming. Due Thursday.</p>}
+              </li>
+            ))}
+          </ul>
+          <p className="hf-note">Example. The free plan includes one plan a month.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+const LOOP = [
+  ["Research", "your niche"],
+  ["Plan", "your week"],
+  ["Make", "the videos"],
+  ["Publish", "on schedule"],
+  ["Learn", "from results"],
+];
+
+export function Connected() {
+  return (
+    <section className="hm-section" id="how" aria-labelledby="hf-how">
+      <div className="hm-wrap">
+        <Head id="hf-how" title="One system. It learns as you post." line="Your results shape the next plan." />
+        <ol className="hf-loop">
+          {LOOP.map(([a, b]) => <li key={a}><b>{a}</b><span>{b}</span></li>)}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+const MORE = [
+  ["ai-captions-and-hooks", "Captions and hashtags"],
+  ["social-media-scheduling", "Scheduling"],
+  ["content-calendar", "Calendar"],
+  ["analytics-reporting", "Analytics"],
+  ["social-media-inbox", "Comments and replies"],
+  ["team-members", "Team"],
+  ["approval-workflows", "Approvals"],
+  ["multi-brand-workspaces", "Multiple brands"],
+  ["client-reports", "Reports"],
+  ["ai-assistants", "Claude and ChatGPT"],
+] as const;
+
+export function Included() {
+  const all = ["instagram", "facebook", "youtube", "tiktok"] as const;
+  const name = { instagram: "Instagram", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+  const open = all.filter((p) => (p === "facebook" || p === "tiktok" ? !offlineReason(p) : true));
+  return (
+    <section className="hm-section" id="platforms" aria-labelledby="hf-more">
+      <div className="hm-wrap">
+        <Head id="hf-more" title="Everything else, in the same place." line="Post to every channel and keep your team in step." />
+        <ul className="hf-plat">
+          {open.map((p) => <li key={p}><PlatformMark platform={p} brand /> {name[p]}</li>)}
+        </ul>
+        <ul className="hf-more">
+          {MORE.map(([slug, label]) => {
+            const f = featureBySlug(slug)!;
+            return <li key={slug}><FeatureIcon name={f.icon} size={20} /> {label}</li>;
+          })}
+        </ul>
+        <p className="hf-all"><Link href="/features" className="hm-link-ink">See every feature and which plan includes it</Link></p>
+      </div>
+    </section>
+  );
+}

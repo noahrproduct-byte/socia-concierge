@@ -26,21 +26,21 @@ twelve more sections. The Manager, video editor and clipper are not the first th
 9. Supporting features: a compact list, no demos.
 10. Pricing (unchanged component and numbers), FAQ, final Start for free.
 Removed from the homepage: the ten-part explorer, Problem, Evidence, Orbit, Today window, Steps, Engine, Transform,
-Results, assistants. Their components stay if /features pages use them; otherwise delete.
+Results, assistants. The unused ones and their styles are deleted; FeatureExplorer stays, the /features pages use its previews.
 
 ## Honesty decisions
 - lib/marketing/features.ts is the source for status: Guided creation, AI animations, Autopilot and live stream clips are
   beta; Editing DNA is coming soon and is not advertised.
 - "Viral" is not promised: the clipper finds strong moments.
-- Finished video: rendered locally with SOCIA's own video composition from the cafe footage already in public/landing.
-  Labelled as an example. Not used: the files in Noah's Downloads (another business's brand, or origin not provable).
+- Finished video: Noah's own four pizza clips, cut by hand and rendered with SOCIA's own video composition. Labelled as an
+  example. Noah must agree to its public use. Not used: files in his Downloads (another brand, or origin not provable).
 - All example screens are labelled "Example", as on the current page.
 
 ## Steps
-- [ ] Verify each claim in code (Manager actions, clipper, rater, trends, planner assignments)
-- [ ] Render the example video and its raw clips
-- [ ] Build sections, phone first
-- [ ] Tests: type check, lint, lib/antiSlop.test.ts, lib/designBudget.test.ts, features tests
+- [x] Verify each claim in code (Manager actions, clipper, rater, trends, planner assignments)
+- [x] Render the example video and its raw clips
+- [x] Build sections, phone first
+- [x] Tests: type check, lint, lib/antiSlop.test.ts, lib/designBudget.test.ts, features tests
 - [ ] Browser: 375, 768, desktop; light and dark if the page has both; keyboard; reduced motion; signed out and in
 - [ ] Journey: hero button to signup, pricing buttons, sign in
 - [ ] Sentinel and qa, screenshots to Noah, pull request only on his word

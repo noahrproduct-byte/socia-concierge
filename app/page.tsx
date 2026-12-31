@@ -12,10 +12,10 @@ const yearlyOnSale = () => YEARLY_ON_SALE && (["starter", "growth", "pro", "scal
 
 
 const TAGLINE =
-  `SOCIA reads your ${openPlatformsText()} accounts, compares them with the competitors you follow, and tells you what to post next, why it should work and when to publish.`;
+  `SOCIA researches your market, plans your week, edits your videos and manages your posts on ${openPlatformsText()}. Start for free.`;
 
 export const metadata = {
-  title: "SOCIA: know what to post next",
+  title: "SOCIA: your AI social media team",
   description: TAGLINE,
 };
 

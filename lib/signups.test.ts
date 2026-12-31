@@ -19,7 +19,7 @@ describe("closed sign-ups", () => {
   it("sends start buttons to sign-up now that sign-ups are open", () => {
     expect(SIGNUPS_OPEN).toBe(true);
     expect(START_HREF).toBe("/signup");
-    expect(START_LABEL).toBe("Get started free");
+    expect(START_LABEL).toBe("Start for free");
   });
 
   it("lets in a new account with no team while sign-ups are open, without reading the database", async () => {
