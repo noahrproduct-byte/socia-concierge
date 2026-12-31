@@ -63,7 +63,8 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
   let containerId = post.container_id;
   let attempts = post.attempts;
   let status: string = post.status;
-  // A container made in this call has never been sent a publish call, so whatever goes wrong below, nothing is live.
+  // A container made in this call has never been sent a publish call, so nothing went out from this container.
+  // (An earlier container of the same post may have: a person can save a can't-tell post again.)
   let madeHere = false;
   if (!containerId) {
     if (!(await claimPost(supabase, post.id, { attempts, status }, { status: "publishing", error: null }, { noContainer: true }))) {
@@ -151,7 +152,7 @@ export async function directCandidates(svc: Supa, now: Date): Promise<{ rows: Sc
   const iso = now.toISOString();
   const due = await svc.from("scheduled_posts").select("*").in("status", ["scheduled", "publishing"]).lte("scheduled_at", iso).order("scheduled_at", { ascending: true }).limit(20);
   if (due.error) return { rows: [], error: due.error };
-  // Ahead of their date and in flight: oldest touch first, so none is starved. If this read fails the due ones still run.
+  // Ahead of their date and in flight, oldest touch first. If this read fails the due ones still run.
   const early = await svc.from("scheduled_posts").select("*").eq("status", "publishing").gt("scheduled_at", iso).order("updated_at", { ascending: true }).limit(20);
   return { rows: [...((due.data ?? []) as ScheduledPost[]), ...((early.error ? [] : early.data ?? []) as ScheduledPost[])], error: null };
 }
