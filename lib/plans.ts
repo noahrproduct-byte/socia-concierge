@@ -467,7 +467,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     limits: { workspaces: 1, competitors: 2, team_members: 1, analytics_history_days: 30, ...STUDIO_LIMITS.free, studio_storage_gb: 5, assistant_requests_per_minute: 10, assistant_posts_per_hour: 0, ...STREAM_LIMITS.free },
     meters: { ask_socia: 10, content_studio: 5, content_generation: 6, account_audit: 1, content_plan: 1, content_ideas: 2, content_build: 3, video_builds: 0, animated_videos: 0, music_tracks: 0, voiceovers: 0, assistant_requests: 100 },
     features: featuresOf("free"),
-    cta: "Get started free",
+    cta: "Start for free",
   },
   starter: {
     id: "starter",

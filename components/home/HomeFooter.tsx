@@ -27,7 +27,7 @@ export default function HomeFooter({ onHome = true }: { onHome?: boolean }) {
               <li><Link href="/pricing">Pricing</Link></li>
               <li><a href={`${home}#how`}>How it works</a></li>
               <li><a href={`${home}#platforms`}>Platforms</a></li>
-              <li><a href={`${home}#assistants`}>AI assistants</a></li>
+              <li><a href={`${home}#manager`}>SOCIA Manager</a></li>
             </ul>
           </div>
           <div>
