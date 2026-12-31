@@ -53,6 +53,8 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
   const root = useRef<HTMLDivElement>(null);
   const film = useRef<{ leave: () => void; unmute: () => void } | null>(null);
   const skip = useRef<HTMLButtonElement>(null);
+  // When a pointer press on Sound on started the sound: the click that follows it (if the button is still there) is left alone.
+  const pressedAt = useRef(-Infinity);
   const [still, setStill] = useState(false);
   // Both in state, not set on the element by hand: a re-render would otherwise drop them.
   const [on, setOn] = useState(false);
@@ -244,6 +246,7 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
         // Pressing Sound on starts the sound before the click lands, and the button goes with it: focus moves to Skip intro first, and the press doesn't focus the button.
         if (hit.closest(".intro-btn")) {
           e.preventDefault();
+          pressedAt.current = performance.now();
           skip.current?.focus();
         }
         film.current?.unmute();
@@ -280,9 +283,9 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
           <button
             type="button"
             className="intro-btn"
-            onClick={(e) => {
-              // A pointer press already started the sound (onPointerDown above); this is Enter or Space.
-              if (e.detail !== 0) return;
+            onClick={() => {
+              // A pointer press already started the sound (onPointerDown above). Any other way in (Enter, Space, assistive tech) starts it here.
+              if (performance.now() - pressedAt.current < 1000) return;
               // This button goes once the sound starts: focus moves to Skip intro first, so it stays in the film.
               skip.current?.focus();
               film.current?.unmute();
