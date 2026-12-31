@@ -6,8 +6,8 @@ import { Clock } from "lucide-react";
 // An example conversation with SOCIA Manager. The
 // three questions are the three things it does (components/manager): it builds
 // the week in the Planner, reads results against the account's own usual, and
-// proposes a change to the goals, which
-// waits for approval (lib/manager/changes.ts). The answers are written here; no AI is called.
+// proposes a change to the brand's growth priorities, which
+// waits for approval (lib/manager/changes.ts, field "goals"). The answers are written here; no AI is called.
 
 const ASKS = [
   { id: "plan", ask: "Plan my week", answer: "Three videos. You can film them all in one morning." },
@@ -48,13 +48,22 @@ export default function ManagerDemo() {
             </ul>
           )}
           {a.id === "results" && (
-            <dl className="hf-cmp">
-              <div><dt>Making the food</dt><dd>1.8× your usual views</dd><i style={{ width: "100%" }} /></div>
-              <div><dt>Menu photos</dt><dd>0.7× your usual views</dd><i style={{ width: "39%" }} /></div>
-            </dl>
+            <>
+              <dl className="hf-cmp">
+                <div><dt>Making the food</dt><dd>1.8× your usual views</dd><i style={{ width: "100%" }} /></div>
+                <div><dt>Talking to camera</dt><dd>1.1× your usual views</dd><i style={{ width: "61%" }} /></div>
+                <div><dt>Menu photos</dt><dd>0.7× your usual views</dd><i style={{ width: "39%" }} /></div>
+              </dl>
+              <p className="hf-then">So all three of this week&apos;s videos show you making it.</p>
+            </>
           )}
           {a.id === "goal" && (
-            <p className="hf-saved"><Clock aria-hidden /> More weekday lunches. Waiting for your approval.</p>
+            <>
+              <dl className="hf-goal">
+                <div><dt>Growth priorities</dt><dd>More weekday lunches</dd></div>
+              </dl>
+              <p className="hf-saved"><Clock aria-hidden /> Waiting for your approval. Nothing changes until you say yes.</p>
+            </>
           )}
         </div>
     </div>

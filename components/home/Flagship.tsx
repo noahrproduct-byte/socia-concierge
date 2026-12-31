@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarCheck, Check, Clapperboard, Search, ChartColumn, type LucideIcon } from "lucide-react";
+import { ArrowDown, CalendarCheck, Check, Clapperboard, Search, ChartColumn, type LucideIcon } from "lucide-react";
 import { PlatformMark } from "@/components/system/PlatformMark";
 import FeatureIcon from "@/components/marketing/FeatureIcon";
 import { featureBySlug, planSentence } from "@/lib/marketing/features";
@@ -77,12 +77,16 @@ export function Manager() {
 /** Everyone can edit; SOCIA making the first cut starts on the cheapest plan that includes any (lib/plans.ts). */
 const FIRST_CUT = `Edit on every plan. SOCIA makes the first cut from the ${PLANS[PLAN_ORDER.find((p) => PLANS[p].meters.video_builds !== 0) ?? "starter"].name} plan.`;
 
+/** The four clips the example Reel was cut from, with their real lengths in seconds. */
 const RAW = [
-  { img: "press", len: "0:15" },
-  { img: "stretch", len: "0:04" },
-  { img: "top", len: "0:15" },
-  { img: "bake", len: "0:35" },
+  { img: "press", sec: 15 },
+  { img: "stretch", sec: 4 },
+  { img: "top", sec: 15 },
+  { img: "bake", sec: 35 },
 ];
+/** public/landing/film/pizza-reel.mp4 runs 10.4 s. */
+const REEL_SEC = 10;
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
 export function Editor() {
   return (
@@ -91,18 +95,19 @@ export function Editor() {
         <Head id="hf-editor" plan={FIRST_CUT} title="Turn footage into professional content." line="Upload your clips. SOCIA picks the best moments, cuts them and adds the text." />
         <div className="hf-turn">
           <div className="hf-raw">
-            <h3>Your clips</h3>
+            <h3>Your clips <span>{RAW.length} clips, {clock(RAW.reduce((n, r) => n + r.sec, 0))} of footage</span></h3>
             <ul>
               {RAW.map((r) => (
                 <li key={r.img}>
                   <Still src={`${F}/${r.img}.jpg`} />
-                  <span>{r.len}</span>
+                  <span>{clock(r.sec)}</span>
                 </li>
               ))}
             </ul>
           </div>
+          <ArrowDown className="hf-arrow" aria-hidden />
           <div className="hf-final">
-            <h3>Your Reel</h3>
+            <h3>Your Reel <span>{clock(REEL_SEC)}</span></h3>
             <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
           </div>
         </div>
