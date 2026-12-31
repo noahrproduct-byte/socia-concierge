@@ -37,7 +37,8 @@ export async function loadSound(signal: AbortSignal, src = "/welcome/welcome-sou
         await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 120))]);
         if (ctx.state !== "running") return false;
         if (ended) return true;
-        stop();
+        // Already playing (a press and its click both asked): it carries on, not started twice.
+        if (source) return true;
         source = ctx.createBufferSource();
         source.buffer = buffer;
         source.connect(gain);
