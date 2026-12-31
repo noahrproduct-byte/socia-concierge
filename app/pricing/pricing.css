@@ -134,9 +134,8 @@
 .pr-table thead th.pr-th-feature { text-align: left; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--so-dimmer); font-weight: 700; }
 .pr-th-name { display: block; font-size: 14px; font-weight: 600; color: var(--so-text); }
 .pr-th-price { display: block; font-size: 12px; color: var(--so-dimmer); margin-top: 2px; font-variant-numeric: tabular-nums; }
-/* The first-visit offer adds a line to the plan header; the category row sticks below it. */
+/* The first-visit offer adds a line to the plan header. */
 .pr-table:has(.pr-th-then) .pr-th-price { white-space: nowrap; }
-.pr-table:has(.pr-th-then) .pr-cat th { top: 70px; }
 .pr-table thead th.popular, .pr-table td.popular { background: var(--hm-recessed); }
 .pr-table tbody th[scope="row"] { font-weight: 500; color: var(--so-text); min-width: 200px; }
 .pr-table th[scope="row"] { text-align: left; }
@@ -145,7 +144,8 @@
   padding: 0;
   text-align: left;
   position: sticky;
-  top: 52px;
+  /* The plan header's own height, measured (components/pricing/headHeight.ts); not sticky until it is known. */
+  top: var(--pr-head-h);
   z-index: 4;
 }
 .pr-cat-btn {
@@ -197,10 +197,9 @@
   .pr-scroll-hint { display: block; }
   .pr-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .pr-table { min-width: 640px; }
-  .pr-table th:first-child, .pr-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--so-surface); }
-  .pr-table thead th.pr-th-feature { background: var(--so-surface); }
-  .pr-table .pr-cat th { position: sticky; left: 0; background: var(--so-surface); }
-  .pr-table tbody th[scope="row"] { min-width: 170px; max-width: 200px; }
+  /* From the back: the cells, the pinned labels, the stuck category row (4), the plan header (6), its pinned corner. */
+  .pr-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--so-surface); min-width: 170px; max-width: 200px; }
+  .pr-table thead th.pr-th-feature { left: 0; z-index: 7; }
 }
 @media (max-width: 640px) {
   .pr-grid { grid-template-columns: 1fr; }

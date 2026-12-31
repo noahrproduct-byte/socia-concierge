@@ -9,12 +9,13 @@
 // never from the device's date or from when the module was loaded.
 
 import { YEARLY_ON_SALE, YEARLY_PER_MONTH, money } from "@/lib/yearly";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Info } from "lucide-react";
 import { PLANS, SALE_ORDER, formatPrice, type PlanId } from "@/lib/plans";
 import { COMPARISON, type Cell } from "@/lib/pricingTable";
 import { OFFER_MONTHS, centsText } from "@/lib/visitOffer";
 import { usdText, STANDARD_PRICE } from "@/lib/launch";
+import { followHeadHeight } from "./headHeight";
 import { useShownCredits } from "./Launch";
 import { useShownPrice } from "./visitOfferClock";
 
@@ -60,14 +61,17 @@ export default function ComparisonTable() {
       else next.add(cat);
       return next;
     });
+  const wrap = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLTableRowElement>(null);
+  useEffect(() => (wrap.current && head.current ? followHeadHeight(wrap.current, head.current) : undefined), []);
 
   return (
     <>
       <p className="pr-scroll-hint">Swipe sideways to compare every plan.</p>
-    <div className="pr-table-wrap">
+    <div className="pr-table-wrap" ref={wrap}>
       <table className="pr-table">
         <thead>
-          <tr>
+          <tr ref={head}>
             <th scope="col" className="pr-th-feature">Feature</th>
             {SALE_ORDER.map((id) => (
               <th key={id} scope="col" className={PLANS[id].popular ? "popular" : undefined}>
