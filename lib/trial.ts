@@ -1,10 +1,11 @@
-// The Growth free trial (Noah, 2026-12-22): seven days of Growth, card required,
-// for a person's first subscription only. After day 7 Stripe charges the price
-// the person started at (a launch price is kept while subscribed, lib/launch.ts).
+// The Growth free trial (Noah, 2026-12-22): three days of Growth (seven until
+// 2026-12-31), card required, for a person's first subscription only. After day 3
+// Stripe charges the price the person started at (a launch price is kept while
+// subscribed, lib/launch.ts). A trial already running keeps the end Stripe holds.
 //
 // What a trial may cost SOCIA is held down: until the first payment the account
-// gets a quarter of Growth's month (TRIAL_CREDITS and TRIAL_AI_CAP_USD, both about
-// a week at full use); the first payment opens the full month (the monthly grant
+// gets a quarter of Growth's month (TRIAL_CREDITS and TRIAL_AI_CAP_USD, both sized
+// when the trial was seven days); the first payment opens the full month (the monthly grant
 // tops the credits up, lib/credits/ledger.ts). Everything in Growth is unlocked.
 //
 // Pure: no Stripe, no database. The checkout route asks Stripe as well, since a
@@ -14,7 +15,7 @@ import { MONTHLY_CREDITS } from "./credits/config";
 
 /** The one plan sold with a trial. */
 export const TRIAL_PLAN: PlanId = "growth";
-export const TRIAL_DAYS = 7;
+export const TRIAL_DAYS = 3;
 /** The AI cost ceiling during the trial, in dollars (Growth's month is $28). Noah, 2026-12-22. */
 export const TRIAL_AI_CAP_USD = 7;
 /**
@@ -40,7 +41,7 @@ export type TrialHistory = {
 
 /**
  * One trial per person: only someone who has never had a subscription or a trial.
- * When Stripe was asked and couldn't answer (null), no trial: never a free week by mistake.
+ * When Stripe was asked and couldn't answer (null), no trial: never a free trial by mistake.
  */
 export function trialEligible(h: TrialHistory, askedStripe = false): boolean {
   if (h.hasSubscription || h.trialEnd) return false;

@@ -1,4 +1,4 @@
-// The Growth free trial at checkout (Noah, 2026-12-22): seven days, card collected, Growth monthly
+// The Growth free trial at checkout (Noah, 2026-12-22): three days, card collected, Growth monthly
 // only, and only for someone who has never had a subscription or a trial, by SOCIA's profile and
 // by Stripe's own list.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,12 +40,12 @@ beforeEach(() => {
 });
 
 describe("Growth trial at checkout", () => {
-  it("gives a first-time Growth subscriber seven days, with the card still collected", async () => {
+  it("gives a first-time Growth subscriber three days, with the card still collected", async () => {
     const r = await POST(req({ plan: "growth", interval: "month" }));
     expect(r.status).toBe(200);
     expect((await r.json()).trial).toBe(true);
-    expect(last().subscription_data.trial_period_days).toBe(7);
-    expect(last().subscription_data.metadata.trial).toBe("7d");
+    expect(last().subscription_data.trial_period_days).toBe(3);
+    expect(last().subscription_data.metadata.trial).toBe("3d");
     expect(last().payment_method_collection).toBe("always");
   });
   it("gives no trial on any other plan", async () => {
@@ -68,7 +68,7 @@ describe("Growth trial at checkout", () => {
     await POST(req({ plan: "growth", interval: "month" }));
     expect(last().subscription_data.trial_period_days).toBeUndefined();
   });
-  it("gives no trial when Stripe's list can't be read (never a free week by mistake)", async () => {
+  it("gives no trial when Stripe's list can't be read (never a free trial by mistake)", async () => {
     subs = null;
     const r = await POST(req({ plan: "growth", interval: "month" }));
     expect(r.status).toBe(200);

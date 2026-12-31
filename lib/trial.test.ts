@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TRIAL_AI_CAP_USD, TRIAL_CREDITS, inTrial, trialEligible, trialOffered, trialTerms } from "./trial";
+import { TRIAL_AI_CAP_USD, TRIAL_CREDITS, TRIAL_CTA, TRIAL_DAYS, inTrial, trialEligible, trialOffered, trialTerms } from "./trial";
 import { CREDIT_USD, MARGIN, MONTHLY_CREDITS } from "./credits/config";
 import { PLANS } from "./plans";
 
@@ -19,8 +19,12 @@ describe("Growth trial rules", () => {
     expect(trialEligible({ ...fresh, stripeSubscriptions: null }, true)).toBe(false);
   });
   it("states its terms plainly: the days, the smaller allowance, the price after, and how to stop it", () => {
-    expect(trialTerms("$34.99")).toBe("7 days free, with 800 AI credits to try it. Then $34.99 a month and the full 3,300 credits; cancel before then and nothing is charged.");
+    expect(trialTerms("$34.99")).toBe("3 days free, with 800 AI credits to try it. Then $34.99 a month and the full 3,300 credits; cancel before then and nothing is charged.");
     expect(trialTerms("$34.99")).not.toMatch(/\u2014/);
+  });
+  it("lasts three days (Noah, 2026-12-31)", () => {
+    expect(TRIAL_DAYS).toBe(3);
+    expect(TRIAL_CTA).toBe("Start 3-day free trial");
   });
   it("knows a trialing subscription", () => {
     expect(inTrial("trialing")).toBe(true);
