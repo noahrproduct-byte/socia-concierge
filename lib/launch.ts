@@ -50,7 +50,13 @@ export const LAUNCH_PRICE: Record<PaidPlanId, number> = {
 
 export const launchOn = (now: number = Date.now()): boolean => now < LAUNCH_ENDS_AT;
 
+/** Milliseconds until the offer ends, 0 once it has. The server sends it with a page, so the page needn't trust the device's clock. */
+export const launchLeft = (now: number = Date.now()): number => Math.max(0, LAUNCH_ENDS_AT - now);
+
 const cents = (usd: number) => Math.round(usd * 100);
+
+/** A plan's monthly price in cents, during the offer or after it. */
+export const periodCents = (plan: PlanId, launch: boolean): number => (plan === "free" ? 0 : cents((launch ? LAUNCH_PRICE : STANDARD_PRICE)[plan]));
 
 /** The monthly price a new member pays right now, in USD (0 for Free). */
 export function priceNow(plan: PlanId, now: number = Date.now()): number {

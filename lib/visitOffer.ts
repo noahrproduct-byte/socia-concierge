@@ -70,6 +70,8 @@ export function trialOfferTerms(halfCents: number): string {
 
 /** What POST /api/offer answers. Only "open" and "claimed" show anything. Times are the server's, in ms. */
 export type OfferView =
+  /** The launch offer still runs, for this long. Any other answer means it is over. */
+  | { status: "launch"; endsIn: number }
   /** No offer for this person, or it isn't set up. */
   | { status: "off" }
   | { status: "open"; now: number; endsAt: number; prices: OfferPrices }
@@ -178,6 +180,16 @@ export function halfPriceEnds(sub: OfferSubscription): number | null {
 }
 
 /**
+ * The first payment on or after the coupon's end, so the first at the standard price. Payments fall on the
+ * subscription's billing day: with a trial that is the day it ended, days later than the coupon counts from.
+ */
+export function firstFullPayment(billingAnchor: number, couponEnds: number): number {
+  let n = 0;
+  while (n < OFFER_MONTHS + 1 && addMonths(billingAnchor, n) < couponEnds) n++;
+  return addMonths(billingAnchor, n);
+}
+
+/**
  * Whether the period that began at `periodStart` was billed at half price. A period billed just before the
  * coupon ends is half price to its last day. When a date is missing the answer is yes: the smaller allowance,
  * never the larger.
@@ -198,9 +210,18 @@ export function halfPriceCents(sub: OfferSubscription, unitCents: number): numbe
   return cents > 0 && plan && plan in STANDARD_PRICE && standardCents(plan) === unitCents ? cents : null;
 }
 
-/** When a Checkout page opened with the offer stops taking payment, in Stripe's seconds: when the claim
- *  ends, but no sooner than Stripe's minimum allows (30 minutes after the page is made). */
-export function offerCheckoutExpiresAt(until: number, now: number): number {
-  const sec = (ms: number) => Math.floor(ms / 1000);
-  return Math.max(sec(now) + 31 * 60, sec(until));
+/**
+ * How long a Checkout page with the offer takes payment, in seconds: the shortest Stripe allows. Its limit is 30
+ * minutes after Stripe creates the page (stripe SDK, Checkout.SessionCreateParams expires_at); the minute on top
+ * is for the request's way there and for clocks that differ, since a moment under 30 minutes is refused.
+ */
+export const OFFER_PAGE_SEC = 31 * 60;
+
+/** When a Checkout page opened with the offer stops taking payment, in Stripe's seconds. Counted from now, whatever is left of the claim. */
+export const offerCheckoutExpiresAt = (now: number): number => Math.floor(now / 1000) + OFFER_PAGE_SEC;
+
+/** Whether an account can still have a half-price Checkout page open: none is made after its claim's last moment. Yes when its age isn't known. */
+export function offerPageMayBeOpen(createdAt: string | null | undefined, now: number): boolean {
+  const until = claimUntil(createdAt);
+  return until === null || now < until + OFFER_PAGE_SEC * 1000 + 60_000;
 }

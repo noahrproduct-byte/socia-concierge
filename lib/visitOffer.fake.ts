@@ -35,29 +35,42 @@ export function fakeStripe(coupon: () => unknown = () => RIGHT_COUPON) {
 }
 export const asStripe = (x: unknown) => x as Stripe;
 
-type Row = { id: number; user_id: string; name: string; props: Record<string, unknown> };
-/** product_events in memory; onboarding_state and profiles as given. */
-export function fakeDb(x: { finished?: string[] | "error"; subscription?: string | null; customer?: string } = {}) {
-  const rows: Row[] = [];
-  const state = { down: false, saveFails: false, reads: 0, /** runs once just before a row is stored: another account getting there first */ beforeInsert: null as null | (() => void) };
+type Row = Record<string, unknown>;
+export type Account = { id: string; created_at: string };
+/**
+ * product_events in memory; onboarding_state and profiles as given; `accounts`: the auth server's own. Like a real
+ * database it returns rows in no useful order unless one is asked for (here: newest first), and holds an unfinished
+ * onboarding row for everybody, so a read that forgets its order or its completed_at filter goes wrong.
+ */
+export function fakeDb(x: { finished?: string[] | "error"; subscription?: string | null; customer?: string | null; accounts?: Account[] } = {}) {
+  const rows: { id: number; user_id: string; name: string; props: Record<string, unknown> }[] = [];
+  const state = { down: false, saveFails: false, reads: 0, lookups: [] as string[], /** runs once just before a row is stored: another account getting there first */ beforeInsert: null as null | (() => void) };
   const add = (user_id: string, props: Record<string, unknown>) => { rows.push({ id: rows.length + 1, user_id, name: "visit_offer_claimed", props }); };
-  const from = (table: string) => {
-    const eq: [string, string][] = [];
+  const table = (name: string): Row[] => {
+    if (name === "product_events") return [...rows].reverse();
+    if (name === "onboarding_state") return [{ id: "s0", user_id: "*", completed_at: null }, ...(Array.isArray(x.finished) ? x.finished : []).map((u, i) => ({ id: `s${i + 1}`, user_id: u, completed_at: "2027-01-25T18:30:00.000Z" }))];
+    return [{ user_id: "*", stripe_subscription_id: x.subscription ?? null, stripe_customer_id: x.customer === undefined ? "cus_1" : x.customer }];
+  };
+  const value = (r: Row, k: string) => (k === "props->>window" ? (r.props as Row).window : r[k]);
+  const from = (name: string) => {
+    const tests: ((r: Row) => boolean)[] = [];
+    let sort: { k: string; up: boolean } | null = null;
     const answer = () => {
       state.reads++;
-      if (table === "onboarding_state") {
-        if (x.finished === "error") return { data: null, error: { message: "down" } };
-        return { data: (x.finished ?? []).includes(eq.find(([k]) => k === "user_id")?.[1] ?? "") ? [{ id: "s" }] : [], error: null };
-      }
-      if (state.down) return { data: null, error: { message: "down" } };
-      const value = (r: Row, k: string) => (k === "props->>window" ? r.props.window : (r as unknown as Record<string, unknown>)[k]);
-      return { data: rows.filter((r) => eq.every(([k, v]) => value(r, k) === v)), error: null };
+      if (state.down && name !== "onboarding_state") return { data: null, error: { message: "down" } };
+      if (name === "onboarding_state" && x.finished === "error") return { data: null, error: { message: "down" } };
+      const found = table(name).filter((r) => tests.every((t) => t(r)));
+      const by = sort;
+      if (by) found.sort((a, b) => (Number(value(a, by.k)) - Number(value(b, by.k))) * (by.up ? 1 : -1));
+      return { data: found, error: null };
     };
     const q = {
-      select: () => q, not: () => q, order: () => q,
-      eq: (k: string, v: string) => { eq.push([k, v]); return q; },
+      select: () => q,
+      not: (k: string, op: string, v: unknown) => { if (op !== "is") throw new Error(`not ${op}`); tests.push((r) => value(r, k) !== v); return q; },
+      order: (k: string, by: { ascending: boolean }) => { sort = { k, up: by.ascending }; return q; },
+      eq: (k: string, v: string) => { tests.push((r) => value(r, k) === v || (k === "user_id" && r.user_id === "*")); return q; },
       limit: async (n: number) => { const a = answer(); return { ...a, data: a.data?.slice(0, n) ?? null }; },
-      maybeSingle: async () => ({ data: { stripe_subscription_id: x.subscription ?? null, stripe_customer_id: x.customer ?? "cus_1" }, error: null }),
+      maybeSingle: async () => { const a = answer(); return { ...a, data: a.data?.[0] ?? null }; },
       insert: async (row: { user_id: string; props: Record<string, unknown> }) => {
         state.beforeInsert?.(); state.beforeInsert = null;
         if (state.saveFails) return { error: { message: "no" } };
@@ -67,5 +80,10 @@ export function fakeDb(x: { finished?: string[] | "error"; subscription?: string
     };
     return q;
   };
-  return { svc: { from } as unknown as import("@supabase/supabase-js").SupabaseClient, rows, state, add };
+  const auth = { admin: { getUserById: async (id: string) => {
+    state.lookups.push(id);
+    const user = (x.accounts ?? []).find((a) => a.id === id) ?? null;
+    return { data: { user }, error: user ? null : { message: "User not found" } };
+  } } };
+  return { svc: { from, auth } as unknown as import("@supabase/supabase-js").SupabaseClient, rows, state, add };
 }

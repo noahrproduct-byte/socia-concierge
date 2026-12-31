@@ -9,8 +9,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { OFFER_META, claimUntil, couponProblems, halfPriceCents, halfPriceEnds, qualifies, standardCents, type Claim, type CouponFacts, type OfferPrices } from "./visitOffer";
-import type { PaidPlanId } from "./launch";
+import { OFFER_META, SIGNUP_GRACE_MS, claimUntil, couponProblems, firstFullPayment, halfPriceCents, halfPriceEnds, offerPageMayBeOpen, qualifies, standardCents, windowEnd, type Claim, type CouponFacts, type OfferPrices } from "./visitOffer";
+import { launchOn, type PaidPlanId } from "./launch";
 import { SALE_ORDER } from "./plans";
 import { resolvePriceId } from "./stripe";
 import type { ProductEventName } from "./events";
@@ -158,8 +158,9 @@ async function holderOf(svc: Supa, windowId: string): Promise<string | null> {
 }
 
 /**
- * The account's claim. It is stored the first time the server sees a qualifying account with its
- * cookie, and read back without the cookie after that, so a second device works. One window is redeemed
+ * The account's claim. It is stored when the account is created (claimAtSignUp), or else the first time the
+ * server sees a qualifying account signed in with its cookie, and read back without the cookie after that, so
+ * another browser or device works. One window is redeemed
  * by one account: the first claim stored for its id wins, also when two are stored at the same moment.
  * It ends an hour after the account was created (worked out from the account, never from what is stored)
  * or when sign-up is finished, whichever comes first: finished with a plan, checkout has nothing more to
@@ -194,9 +195,59 @@ export async function claimFor(svc: Supa, user: { id: string; created_at?: strin
   return (await finishedSignUp(svc, user.id)) ? { state: "expired" } : { state: "claimed", until };
 }
 
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * The offer on a live subscription, from Stripe: the standard amount, the half amount and when the half price
- * ends (null once the next payment is at the standard price). null: this subscription never had the offer.
+ * An account was just created in the browser that holds this window: store its claim now, before its email is
+ * confirmed, since the link in that email may open in another browser. Nobody is signed in yet, so the id is
+ * only what the browser says: it is used to look the account up, and the auth server's own creation time
+ * decides, with claimFor's rules (one account per window, one window per account). For anything else, and for
+ * the made-up id Supabase answers with when the address already has an account, nothing is stored and nothing
+ * is said. Never throws.
+ */
+export async function claimAtSignUp(svc: Supa, win: OfferWindow | null, accountId: unknown, now: number = Date.now()): Promise<void> {
+  if (!win || typeof accountId !== "string" || !ACCOUNT_ID.test(accountId)) return;
+  // The page sends this as soon as the account exists: long after the window there is nothing to look up.
+  if (now > windowEnd(win.startMs) + 2 * SIGNUP_GRACE_MS) return;
+  try {
+    const { data, error } = await svc.auth.admin.getUserById(accountId);
+    if (error || !data?.user) return;
+    await claimFor(svc, data.user, win, now);
+  } catch (e) {
+    console.error("[offer] the claim couldn't be stored at sign-up:", (e as Error)?.message ?? e);
+  }
+}
+
+/**
+ * Close a customer's open Checkout pages that carry the offer, so none is paid after another page was made or
+ * the claim ended; `all` closes every open page. A page is known by its coupon, and by what checkout wrote on it
+ * in case the coupon's id was changed since. Throws when Stripe can't: a page that won't close may have just been paid.
+ */
+export async function closeOfferPages(stripe: Stripe, customer: string, all = false): Promise<void> {
+  const coupon = visitCouponId();
+  const open = await stripe.checkout.sessions.list({ customer, status: "open", limit: 100 });
+  for (const s of open.data) {
+    const carries = Boolean(s.metadata?.[OFFER_META.key]) || (coupon !== null && (s.discounts ?? []).some((d) => (typeof d.coupon === "string" ? d.coupon : d.coupon?.id) === coupon));
+    if (all || carries) await stripe.checkout.sessions.expire(s.id);
+  }
+}
+
+/** Sign-up was finished, which ends the claim: this person's half-price Checkout pages close with it. Never throws. */
+export async function closeOfferPagesAfterSignUp(stripe: Stripe | null, svc: Supa | null, user: { id: string; created_at?: string | null }, now: number = Date.now()): Promise<void> {
+  if (!stripe || !svc || launchOn(now) || !offerPageMayBeOpen(user.created_at, now)) return;
+  try {
+    const { data, error } = await svc.from("profiles").select("stripe_customer_id").eq("user_id", user.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    const customer = (data as { stripe_customer_id?: string | null } | null)?.stripe_customer_id;
+    if (customer) await closeOfferPages(stripe, customer);
+  } catch (e) {
+    console.error("[offer] open half-price checkout pages couldn't be closed:", (e as Error)?.message ?? e);
+  }
+}
+
+/**
+ * The offer on a live subscription, from Stripe: the standard amount, the half amount and the day of the first
+ * payment at the standard price, which a trial puts some days after the coupon's own end (null once the next payment is at the standard price). null: this subscription never had the offer.
  * unknown: it can't be told, so no amount is stated.
  */
 export type OfferOnPlan = { fullCents: number; half: { cents: number; endsAt: string } | null } | "unknown" | null;
@@ -228,7 +279,7 @@ export async function offerOnPlan(stripe: Stripe | null, svc: Supa | null, userI
     if (item.current_period_end >= ends) return { fullCents: full, half: null };
     // Half price is due by the dates, but the discount isn't there (removed by hand): no amount is stated.
     const cents = discount == null ? null : halfPriceCents(sub, full);
-    return cents == null ? "unknown" : { fullCents: full, half: { cents, endsAt: new Date(ends * 1000).toISOString() } };
+    return cents == null ? "unknown" : { fullCents: full, half: { cents, endsAt: new Date(firstFullPayment(sub.billing_cycle_anchor ?? item.current_period_end, ends) * 1000).toISOString() } };
   } catch (e) {
     console.error("[offer] the plan's discount couldn't be read:", (e as Error)?.message ?? e);
     return "unknown";

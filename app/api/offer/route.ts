@@ -6,7 +6,7 @@ import { checkoutAvailable } from "@/lib/plans";
 import { readBillingInfo } from "@/lib/billing";
 import { trialEligible } from "@/lib/trial";
 import { SIGNUPS_OPEN } from "@/lib/signups";
-import { launchOn } from "@/lib/launch";
+import { launchLeft, launchOn } from "@/lib/launch";
 import { windowEnd, windowOpen, type OfferView } from "@/lib/visitOffer";
 import { OFFER_COOKIE_MAX_AGE, claimFor, newWindow, offerCookieName, offerCookieValue, offerWindow, sameOrigin, visitOfferPrices, type OfferWindow } from "@/lib/visitOfferServer";
 
@@ -16,10 +16,11 @@ export const runtime = "nodejs";
 // signed out, the first call starts the visitor's five minutes in a signed
 // cookie, and no later call restarts them. Signed in, it answers for the
 // account's own claim and starts nothing.
-//   POST -> OfferView: off | open | over | claimed | expired, with the server's clock and Stripe's amounts
-// It answers "off" whenever checkout couldn't give the offer, so a page never
-// promises it then, while the launch offer runs (lib/launch.ts), and to a request
-// from another site, which arrives without the visitor's cookie.
+//   POST -> OfferView: launch | off | open | over | claimed | expired, with the server's clock and Stripe's amounts
+// While the launch offer runs (lib/launch.ts) it says only that, and for how long: a
+// page whose device has the wrong date follows it. It answers "off" whenever checkout
+// couldn't give the offer, so a page never promises it then, and to a request from
+// another site, which arrives without the visitor's cookie.
 export async function POST(req: Request) {
   const answer = (v: OfferView, win?: OfferWindow) => {
     const res = NextResponse.json(v, { headers: { "Cache-Control": "no-store" } });
@@ -29,7 +30,9 @@ export async function POST(req: Request) {
     return res;
   };
 
-  if (launchOn() || !sameOrigin(req)) return answer({ status: "off" });
+  const asked = Date.now();
+  if (launchOn(asked)) return answer({ status: "launch", endsIn: launchLeft(asked) });
+  if (!sameOrigin(req)) return answer({ status: "off" });
   const stripe = getStripe();
   const svc = createServiceClient();
   if (!stripe || !svc || !checkoutAvailable()) return answer({ status: "off" });

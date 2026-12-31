@@ -20,7 +20,7 @@ const stripe = {
   customers: { create: vi.fn() },
   subscriptions: { list: vi.fn(async () => ({ data: [] })) },
   billingPortal: { sessions: { create: vi.fn() } },
-  checkout: { sessions: { create: vi.fn(async (p: Record<string, unknown>) => { created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }) } },
+  checkout: { sessions: { list: vi.fn(async () => ({ data: [] })), create: vi.fn(async (p: Record<string, unknown>) => { created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }) } },
 };
 let resolvedId: string | null = "price_launch";
 const resolveCalls: unknown[][] = [];

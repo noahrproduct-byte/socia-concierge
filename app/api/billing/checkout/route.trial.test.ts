@@ -22,7 +22,7 @@ const stripe = {
   customers: { create: vi.fn() },
   subscriptions: { list: vi.fn(async () => { if (!subs) throw new Error("Stripe is down"); return subs; }) },
   billingPortal: { sessions: { create: vi.fn() } },
-  checkout: { sessions: { create: vi.fn(async (p: Record<string, unknown>) => { created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }) } },
+  checkout: { sessions: { list: vi.fn(async () => ({ data: [] })), create: vi.fn(async (p: Record<string, unknown>) => { created.push(p); return { id: "cs_1", url: "https://checkout.stripe.com/x" }; }) } },
 };
 vi.mock("@/lib/stripe", async (orig) => ({ ...(await orig<typeof import("@/lib/stripe")>()), getStripe: () => stripe, resolvePriceId: async () => "price_x" }));
 vi.mock("@/lib/launch", async (orig) => ({ ...(await orig<typeof import("@/lib/launch")>()), priceNowCents: () => cents }));

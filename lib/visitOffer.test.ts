@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLAIM_MS, OFFER_CREDITS, OFFER_META, OFFER_TERMS, OFFER_WINDOW_MS, SIGNUP_GRACE_MS, claimUntil, clockText, couponProblems, halfPriceCents, halfPriceEnds, msLeft, offerAtCheckout, offerCheckoutExpiresAt, paysHalf, priceMoved, priceMovedText, qualifies, trialOfferTerms, windowOpen, type CouponFacts } from "./visitOffer";
+import { CLAIM_MS, OFFER_CREDITS, OFFER_META, OFFER_TERMS, OFFER_WINDOW_MS, SIGNUP_GRACE_MS, claimUntil, clockText, couponProblems, firstFullPayment, halfPriceCents, halfPriceEnds, msLeft, offerAtCheckout, offerCheckoutExpiresAt, offerPageMayBeOpen, paysHalf, priceMoved, priceMovedText, qualifies, trialOfferTerms, windowOpen, type CouponFacts } from "./visitOffer";
 
 // The offer starts when the launch offer ends (January 21, 2027).
 const START = Date.parse("2027-01-25T18:00:00.000Z");
@@ -60,9 +60,28 @@ describe("redeeming", () => {
     expect(priceMovedText("Growth", 6999, null)).toBe("Growth is $69.99 a month, not the price this page showed. Nothing was charged. Choose Growth again to continue at $69.99.");
     expect(priceMovedText("Growth", 3500, 6999)).toBe("Growth is $35.00 a month for your first 3 months, then $69.99 a month, not the price this page showed. Nothing was charged. Choose Growth again to continue at $35.00.");
   });
-  it("closes the Checkout page with the claim, or at Stripe's 30-minute minimum when that is later", () => {
-    expect(offerCheckoutExpiresAt(until, START)).toBe(until / 1000);
-    expect(offerCheckoutExpiresAt(until, until - MIN)).toBe((until - MIN) / 1000 + 31 * 60);
+  it("keeps a Checkout page open no longer than Stripe's 30-minute minimum, with a minute for the request", () => {
+    for (const now of [START, until - MIN]) {
+      const open = offerCheckoutExpiresAt(now) - now / 1000;
+      expect(open).toBeGreaterThan(30 * 60);
+      expect(open).toBeLessThanOrEqual(31 * 60);
+    }
+  });
+  it("can have such a page open until the last one made has closed, and when the account's age isn't known", () => {
+    const made = iso(START);
+    const lastClosed = offerCheckoutExpiresAt(START + CLAIM_MS - 1) * 1000;
+    expect(offerPageMayBeOpen(made, lastClosed)).toBe(true);
+    expect(offerPageMayBeOpen(made, START + 24 * 60 * MIN)).toBe(false);
+    expect(offerPageMayBeOpen(null, START)).toBe(true);
+  });
+  it("pays the standard price first on the billing day at or after the coupon's end", () => {
+    const sec = (s: string) => Date.parse(s) / 1000;
+    const ends = sec("2027-04-25T18:00:00Z");
+    // No trial: the billing day is the coupon's own.
+    expect(firstFullPayment(sec("2027-01-25T18:00:00Z"), ends)).toBe(ends);
+    // Three days of trial move the payments: January 28, February 28 and March 28 are half price, April 28 isn't.
+    expect(firstFullPayment(sec("2027-01-28T18:00:00Z"), ends)).toBe(sec("2027-04-28T18:00:00Z"));
+    expect(firstFullPayment(sec("2027-01-31T18:00:00Z"), sec("2027-04-28T18:00:00Z"))).toBe(sec("2027-04-30T18:00:00Z"));
   });
 });
 

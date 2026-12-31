@@ -165,12 +165,62 @@ describe("the account's claim", () => {
   });
 });
 
+describe("the claim stored at sign-up", () => {
+  const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
+  const inside = iso(START + 2 * MIN);
+  const now = START + 2 * MIN + 1000;
+  const held = (d: ReturnType<typeof fakeDb>) => d.rows.map((r) => r.user_id);
+  it("is there before the email is confirmed, by the auth server's own creation time", async () => {
+    const d = fakeDb({ accounts: [{ id: A, created_at: inside }] });
+    await s.claimAtSignUp(d.svc, win(), A, now);
+    expect(d.rows.map((r) => [r.user_id, r.props.window])).toEqual([[A, ID]]);
+    // Another browser, no cookie: read back.
+    expect((await s.claimFor(d.svc, { id: A, created_at: inside }, null, now)).state).toBe("claimed");
+  });
+  it("is nothing for an account created before the window or after it", async () => {
+    for (const made of [START - 1, START + 5 * MIN + MIN + 1, START - 300 * 24 * 60 * MIN]) {
+      const d = fakeDb({ accounts: [{ id: A, created_at: iso(made) }] });
+      await s.claimAtSignUp(d.svc, win(), A, START + 6 * MIN + 2000);
+      expect(held(d)).toEqual([]);
+    }
+  });
+  it("is nothing for a made-up id (Supabase answers with one when the address has an account), or for what isn't an id", async () => {
+    const d = fakeDb({ accounts: [{ id: A, created_at: inside }] });
+    await s.claimAtSignUp(d.svc, win(), B, now);
+    for (const bad of [null, undefined, 7, "", "u1", { id: A }, `${A}' or 1=1`]) await s.claimAtSignUp(d.svc, win(), bad, now);
+    expect(held(d)).toEqual([]);
+    expect(d.state.lookups).toEqual([B]);
+  });
+  it("is nothing without a window, and looks nobody up long after one", async () => {
+    const d = fakeDb({ accounts: [{ id: A, created_at: inside }] });
+    await s.claimAtSignUp(d.svc, null, A, now);
+    await s.claimAtSignUp(d.svc, win(), A, START + 20 * MIN);
+    expect(held(d)).toEqual([]);
+    expect(d.state.lookups).toEqual([]);
+  });
+  it("is one per window and one per account, however often it is sent", async () => {
+    const d = fakeDb({ accounts: [{ id: A, created_at: inside }, { id: B, created_at: inside }] });
+    await s.claimAtSignUp(d.svc, win(), A, now);
+    await s.claimAtSignUp(d.svc, win(), A, now);
+    await s.claimAtSignUp(d.svc, win(), B, now);
+    expect(held(d)).toEqual([A]);
+    // Another visitor's window doesn't replace the one the account has.
+    await s.claimAtSignUp(d.svc, win(START, "b".repeat(32)), A, now);
+    expect(d.rows.map((r) => r.props.window)).toEqual([ID]);
+  });
+  it("throws nothing when the auth server or the database is down", async () => {
+    const d = fakeDb({ accounts: [{ id: A, created_at: inside }] }); d.state.down = true;
+    await expect(s.claimAtSignUp(d.svc, win(), A, now)).resolves.toBeUndefined();
+    await expect(s.claimAtSignUp({ auth: { admin: { getUserById: async () => { throw new Error("down"); } } } } as never, win(), A, now)).resolves.toBeUndefined();
+  });
+});
+
 describe("the offer on a paying plan, for Settings", () => {
   const sec = (ms: number) => ms / 1000;
   const end = sec(Date.parse("2027-04-25T18:00:00.000Z"));
   const sub = (periodEnd: string, x: Record<string, unknown> = {}) => ({
     metadata: { plan: "pro", visit_offer: "50pct-3mo", visit_offer_cents: "5000" }, start_date: sec(START), discounts: [{ end }],
-    items: { data: [{ current_period_end: sec(Date.parse(periodEnd)), price: { unit_amount: 9999 } }] }, ...x,
+    billing_cycle_anchor: sec(START), items: { data: [{ current_period_end: sec(Date.parse(periodEnd)), price: { unit_amount: 9999 } }] }, ...x,
   });
   const stripe = (answer: unknown) => asStripe({ subscriptions: { retrieve: async () => { if (!answer) throw new Error("down"); return answer; } } });
   const held = () => { const d = fakeDb({ subscription: "sub_1" }); d.add("u1", { window: ID }); return d.svc; };
@@ -178,6 +228,10 @@ describe("the offer on a paying plan, for Settings", () => {
     expect(await s.offerOnPlan(stripe(sub("2027-02-25T18:00:00Z")), held(), "u1")).toEqual({ fullCents: 9999, half: { cents: 5000, endsAt: iso(end * 1000) } });
     expect(await s.offerOnPlan(stripe(sub("2027-04-25T18:00:00Z")), held(), "u1")).toEqual({ fullCents: 9999, half: null });
     expect(await s.offerOnPlan(stripe(sub("2027-05-25T18:00:00Z", { discounts: [] })), held(), "u1")).toEqual({ fullCents: 9999, half: null });
+  });
+  it("ends, after a trial, on the day of the first full payment, not the coupon's own last day", async () => {
+    const trial = sub("2027-01-28T18:00:00Z", { billing_cycle_anchor: sec(Date.parse("2027-01-28T18:00:00.000Z")) });
+    expect(await s.offerOnPlan(stripe(trial), held(), "u1")).toEqual({ fullCents: 9999, half: { cents: 5000, endsAt: "2027-04-28T18:00:00.000Z" } });
   });
   it("says unknown rather than guess: Stripe or the claim unreadable, the plan changed, the discount gone early", async () => {
     expect(await s.offerOnPlan(stripe(null), held(), "u1")).toBe("unknown");

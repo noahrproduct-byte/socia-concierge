@@ -77,6 +77,7 @@ describe("is Stripe ready to take a payment", () => {
     const lines = assessBilling(f, NOW);
     expect(lines.find((l) => l.id === "portal-switch")).toMatchObject({ state: "info" });
     expect(lines.find((l) => l.id === "portal-switch")?.detail).toContain("Starter $39.99");
+    expect(lines.find((l) => l.id === "portal-switch")?.detail).toContain("Scale $159.99) and remove the launch prices from it.");
     expect(lines.find((l) => l.id === "promos-offer")).toMatchObject({ state: "info" });
     expect(assessBilling(f, AFTER).some((l) => l.id === "portal-switch" || l.id === "promos-offer")).toBe(false);
   });

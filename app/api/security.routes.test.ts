@@ -5,6 +5,7 @@
 // This proves no route forgot its authentication check.
 
 import { describe, it, expect, vi, beforeAll } from "vitest";
+import { launchOn } from "@/lib/launch";
 
 // A Supabase client with no session: no user, empty reads, refused writes.
 function anonClient() {
@@ -60,6 +61,9 @@ const PUBLIC_OK = new Set([
   "/api/waitlist/count GET",
   // The first-visit offer's clock (lib/visitOffer.ts): starts or reads the visitor's own signed cookie, nothing about anyone. Checked below.
   "/api/offer POST",
+  // The same offer, recorded for an account just created (lib/visitOfferServer.ts claimAtSignUp): always the same empty answer, and nothing
+  // happens without the signed cookie of the window the account was created in.
+  "/api/offer/signup POST",
 ]);
 
 const routes: Record<string, () => Promise<unknown>> = (import.meta as unknown as { glob: (p: string[]) => Record<string, () => Promise<unknown>> }).glob(["../**/route.ts", "../../oauth/**/route.ts", "../../mcp/route.ts", "../../auth/**/route.ts", "../../.well-known/**/route.ts"]);
@@ -135,7 +139,9 @@ describe("every route without a signed-in user", () => {
   it("returns nothing from the routes that answer 200 when signed out", () => {
     expect(results.find((r) => r.route === "/api/profile GET")?.body).toBe(JSON.stringify({ profile: null }));
     expect(results.find((r) => r.route === "/api/plans GET")?.body).toBe(JSON.stringify({ plans: [] }));
-    expect(results.find((r) => r.route === "/api/offer POST")?.body).toBe(JSON.stringify({ status: "off" }));
+    // Which period it is (the pricing page says the same), and nothing about the visitor: the request came from another site.
+    expect(JSON.parse(results.find((r) => r.route === "/api/offer POST")?.body ?? "null")).toEqual(launchOn() ? { status: "launch", endsIn: expect.any(Number) } : { status: "off" });
+    expect(results.find((r) => r.route === "/api/offer/signup POST")?.status).toBe(204);
   });
 
   it("refuses the cron jobs, webhooks and connect callbacks without their secret or state", () => {

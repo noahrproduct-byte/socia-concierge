@@ -3,6 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { readOnboarding, saveOnboarding } from "@/lib/growthStore";
 import { isStep, resumeStep } from "@/lib/onboarding";
+import { createServiceClient } from "@/lib/supabase/service";
+import { getStripe } from "@/lib/stripe";
+import { closeOfferPagesAfterSignUp } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
@@ -35,5 +38,7 @@ export async function POST(req: Request) {
     for (const [k, v] of Object.entries(body.mark as Record<string, unknown>)) if (/^[a-z_]{1,40}$/.test(k) && typeof v === "boolean") mark[k] = v;
   }
   const res = await saveOnboarding(ctx, { step: isStep(body.step) ? body.step : undefined, mark, completed: body.completed === true });
+  // Finishing sign-up ends the person's first-visit offer: a half-price Checkout page left open closes too.
+  if (res.ok && body.completed === true && ctx.ownerId === user.id) await closeOfferPagesAfterSignUp(getStripe(), createServiceClient(), user);
   return res.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: res.error }, { status: 503 });
 }

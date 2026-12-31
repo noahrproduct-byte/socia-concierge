@@ -79,9 +79,9 @@ describe("a visitor", () => {
   });
   it("has nothing while the launch offer runs: no clock, no cookie, signed in or not", async () => {
     vi.setSystemTime(LAUNCH_ENDS_AT - 1);
-    expect(await call()).toMatchObject({ body: { status: "off" }, set: null });
+    expect(await call()).toMatchObject({ body: { status: "launch", endsIn: 1 }, set: null });
     user = { id: "u1", created_at: new Date(NOW).toISOString() }; claim = { state: "claimed", until: NOW + 60 * MIN };
-    expect(await call()).toMatchObject({ body: { status: "off" }, set: null });
+    expect(await call()).toMatchObject({ body: { status: "launch", endsIn: 1 }, set: null });
     user = null;
     vi.setSystemTime(LAUNCH_ENDS_AT);
     expect((await call()).body).toMatchObject({ status: "open", endsAt: LAUNCH_ENDS_AT + 5 * MIN });
