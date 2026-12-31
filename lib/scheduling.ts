@@ -200,3 +200,27 @@ export async function claimPost(
 /** Instagram's 24-hour publishing cap is 100 API-published posts. SOCIA stays
  *  well inside it and reports the count rather than silently dropping posts. */
 export const DAILY_PUBLISH_CAP = 25;
+
+/**
+ * Whether a publish call's failure leaves the post's fate unknown: no answer at all, or Instagram's "unknown error"
+ * (1) and "service unavailable" (2), which can follow a publish that went through. Every other code is a refusal.
+ */
+export function publishFateUnknown(code: number | undefined): boolean {
+  return code == null || code === 1 || code === 2;
+}
+
+/**
+ * When a person saves a failed post again, its container is normally dropped so the next publish starts clean.
+ * Not for a post SOCIA could not confirm (`unconfirmed`, the sentence stored in `error`): that container is the only
+ * way to ask Instagram whether the post went out, and a new one would be a second post. It is kept only while what
+ * the container holds is unchanged; new media, caption or format needs a new container.
+ */
+export function keepsContainer(
+  cur: Pick<ScheduledPost, "status" | "error" | "container_id" | "caption" | "media_path" | "media_type">,
+  next: { caption?: unknown; media_path?: unknown; media_type?: unknown },
+  unconfirmed: string,
+): boolean {
+  if (cur.status !== "failed" || !cur.container_id || cur.error !== unconfirmed) return false;
+  const same = (k: "caption" | "media_path" | "media_type") => next[k] === undefined || next[k] === cur[k];
+  return same("caption") && same("media_path") && same("media_type");
+}

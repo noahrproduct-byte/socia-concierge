@@ -3,8 +3,8 @@
 // Moved out of app/api/schedule/publish/route.ts so it can be tested; the route calls publishOne for each due post.
 
 import { createContainer, containerStatus, publishContainer, mediaPermalink, canPublish, igRetryable } from "@/lib/igPublish";
-import { IG_UNCONFIRMED_MESSAGE } from "./unconfirmed";
-import { nextAction, MAX_ATTEMPTS, publishHeld, publishFailureIsFinal, claimPost, type ScheduledPost } from "@/lib/scheduling";
+import { IG_STILL_PROCESSING, IG_UNCONFIRMED_MESSAGE } from "./unconfirmed";
+import { nextAction, MAX_ATTEMPTS, publishHeld, publishFailureIsFinal, publishFateUnknown, claimPost, type ScheduledPost } from "@/lib/scheduling";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -63,12 +63,15 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
   let containerId = post.container_id;
   let attempts = post.attempts;
   let status: string = post.status;
+  // A container made in this call has never been sent a publish call, so whatever goes wrong below, nothing is live.
+  let madeHere = false;
   if (!containerId) {
     if (!(await claimPost(supabase, post.id, { attempts, status }, { status: "publishing", error: null }, { noContainer: true }))) {
       return { id: post.id, result: HELD };
     }
     attempts += 1;
     status = "publishing";
+    madeHere = true;
     const c = await createContainer(igUserId, conn.access_token, {
       mediaType: post.media_type, mediaUrl: post.media_url, caption: post.caption,
     });
@@ -85,16 +88,19 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
   while (Date.now() - started < budgetMs) {
     const s = await containerStatus(containerId, conn.access_token);
     if (!s.ok) {
-      // A status check that could not be read (network, a rate limit) says nothing about the post: a container whose
-      // publish call was cut off may already be live. So one bad read never marks it failed. It is read again on the
-      // next run, each read counted like a publish try, and when the tries run out the post says SOCIA can't tell.
+      // A status check that could not be read (no answer, a rate limit, a passing Instagram fault) says nothing about
+      // the post: a container whose publish call was cut off may already be live. So one bad read never marks it
+      // failed. It is read again on the next run (the job picks up every post in flight: directCandidates), each read
+      // counted like a publish try. When the tries run out the post says SOCIA can't tell, unless the container was
+      // made in this very call: then no publish call was ever sent and Instagram's own reason stands.
       if (igRetryable(s.code)) {
         if (!(await claimPost(supabase, post.id, { attempts, status }, { status: "publishing", error: s.error }))) {
           return { id: post.id, result: HELD };
         }
         attempts += 1;
+        status = "publishing";
         if (!publishFailureIsFinal(attempts)) return { id: post.id, result: `status unreadable, will read again: ${s.error}` };
-        await setPost(supabase, post.id, { status: "failed", error: IG_UNCONFIRMED_MESSAGE });
+        await setPost(supabase, post.id, { status: "failed", error: madeHere ? s.error : IG_UNCONFIRMED_MESSAGE });
         return { id: post.id, result: `status unreadable, gave up: ${s.error}` };
       }
       await setPost(supabase, post.id, { status: "failed", error: s.error });
@@ -107,7 +113,7 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
       return { id: post.id, result: `processing ${s.value.status_code}` };
     }
     if (action === "done") {
-      await setPost(supabase, post.id, { status: "published" });
+      await setPost(supabase, post.id, { status: "published", error: null });
       return { id: post.id, result: "already published" };
     }
     // Step 3 — publish. Claimed too: a run that resumed this container while
@@ -121,9 +127,9 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
       // Every try counts, so a container Instagram keeps refusing ends as
       // failed with its reason instead of sitting in "publishing" for good.
       const terminal = publishFailureIsFinal(attempts);
-      // An answer that never arrived (no Instagram code) on the last try leaves the post's fate unknown: say so,
-      // not "failed" with a network error, which invites posting it a second time.
-      await setPost(supabase, post.id, { status: terminal ? "failed" : "publishing", error: terminal && p.code == null ? IG_UNCONFIRMED_MESSAGE : p.error });
+      // On the last try, a failure that leaves the post's fate unknown (no answer, or Instagram's own "unknown
+      // error") says so, not "failed" with a network error, which invites posting it a second time.
+      await setPost(supabase, post.id, { status: terminal ? "failed" : "publishing", error: terminal && publishFateUnknown(p.code) ? IG_UNCONFIRMED_MESSAGE : p.error });
       return { id: post.id, result: `publish error: ${p.error}` };
     }
     const permalink = await mediaPermalink(p.value.id, conn.access_token);
@@ -131,5 +137,20 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
     return { id: post.id, result: "published" };
   }
   // Out of time while Instagram is still processing — resume next run.
-  return { id: post.id, result: "still processing" };
+  return { id: post.id, result: IG_STILL_PROCESSING };
+}
+
+/**
+ * The rows the publisher job may work on: scheduled posts whose time has come, and every post already in flight,
+ * whatever its date. Publish now leaves a post's date as it was, so one dated next week that is still processing, or
+ * whose status could not be read, would otherwise wait until that date, locked in the Calendar, and by then its
+ * container (good for a day) has expired. Posts with destinations are in these rows too; the caller leaves them out.
+ */
+export async function directCandidates(svc: Supa, now: Date): Promise<{ rows: ScheduledPost[]; error: unknown }> {
+  const iso = now.toISOString();
+  const due = await svc.from("scheduled_posts").select("*").in("status", ["scheduled", "publishing"]).lte("scheduled_at", iso).order("scheduled_at", { ascending: true }).limit(20);
+  if (due.error) return { rows: [], error: due.error };
+  // Ahead of their date and in flight: oldest touch first, so none is starved. If this read fails the due ones still run.
+  const early = await svc.from("scheduled_posts").select("*").eq("status", "publishing").gt("scheduled_at", iso).order("updated_at", { ascending: true }).limit(20);
+  return { rows: [...((due.data ?? []) as ScheduledPost[]), ...((early.error ? [] : early.data ?? []) as ScheduledPost[])], error: null };
 }

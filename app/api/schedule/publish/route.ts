@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isDue, DAILY_PUBLISH_CAP, GRACE_HOURS, type ScheduledPost } from "@/lib/scheduling";
-import { publishOne } from "@/lib/publishing/instagramDirect";
+import { directCandidates, publishOne } from "@/lib/publishing/instagramDirect";
 import { runDailySnapshots, type SnapshotRun } from "@/lib/snapshotJob";
 import { runFacebookDailySnapshots, type PlatformSnapshotRun } from "@/lib/platformSnapshots";
 import { runYouTubeDailySnapshots } from "@/lib/youtubeSnapshots";
@@ -140,15 +140,8 @@ async function run(req: Request) {
     .order("scheduled_at", { ascending: true })
     .limit(500);
   const staleRows = (stale ?? []) as { id: string; user_id: string }[];
-  const { data: candidates, error } = await svc
-    .from("scheduled_posts")
-    .select("*")
-    .in("status", ["scheduled", "publishing"])
-    .lte("scheduled_at", now.toISOString())
-    .order("scheduled_at", { ascending: true })
-    .limit(20);
+  const { rows: candidateRows, error } = await directCandidates(svc, now);
   if (error) return dbErrorResponse("schedule/publish", error);
-  const candidateRows = (candidates ?? []) as ScheduledPost[];
 
   // Parents with destination rows belong to the destination runner below;
   // the legacy sweep and loop never touch them. Read once for both lists.
