@@ -7,20 +7,29 @@ import { Pause, Play } from "lucide-react";
 // on its own only when motion is allowed and the person has not asked to save
 // data, and the button always lets them stop or start it.
 
-export default function ReelDemo({ src, poster }: { src: string; poster: string }) {
+export default function ReelDemo({ src, poster, label = "Example Reel: a latte being poured, shot on a phone", name = "example Reel" }: { src: string; poster: string; label?: string; name?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  /** Paused by the person: scrolling away and back doesn't start it again. */
+  const stopped = useRef(false);
+  const message = useRef<HTMLParagraphElement>(null);
+  const control = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const v = ref.current;
     if (!v) return;
+    // It can have failed before this code ran.
+    if (v.error) setFailed(true);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (reduced || saveData) return;
+    // Nothing starts or repeats unasked with either setting; it still pauses off screen.
+    const still = Boolean(reduced || saveData);
+    if (still) v.loop = false;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) void v.play().catch(() => {});
-        else v.pause();
+        if (e.isIntersecting && !still && !stopped.current) void v.play().catch(() => {});
+        else if (!e.isIntersecting) v.pause();
       },
       { threshold: 0.4 },
     );
@@ -31,6 +40,7 @@ export default function ReelDemo({ src, poster }: { src: string; poster: string 
   const toggle = () => {
     const v = ref.current;
     if (!v) return;
+    stopped.current = !v.paused;
     if (v.paused) void v.play().catch(() => {});
     else v.pause();
   };
@@ -45,13 +55,22 @@ export default function ReelDemo({ src, poster }: { src: string; poster: string 
         loop
         playsInline
         preload="metadata"
-        aria-label="Example Reel: a latte being poured, shot on a phone"
+        aria-label={label}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onError={() => {
+          // The button goes, so focus moves to the message instead of being lost.
+          if (document.activeElement === control.current) message.current?.focus();
+          setFailed(true);
+          setPlaying(false);
+        }}
       />
-      <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={playing ? "Pause the example Reel" : "Play the example Reel"}>
-        {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
-      </button>
+      <p className="hf-failed" role="status" ref={message} tabIndex={-1}>{failed ? "This video didn't load." : ""}</p>
+      {!failed && (
+        <button ref={control} type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
+          {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
+        </button>
+      )}
     </div>
   );
 }
