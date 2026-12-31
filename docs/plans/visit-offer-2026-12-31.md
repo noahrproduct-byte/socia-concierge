@@ -122,3 +122,85 @@ the new offer, so neither homepage file needs more than it has.
 - Pro and Scale at the offer's half price come with the standard price's larger credits and AI ceiling (credits
   follow the plan's price, not the discount): Pro 7,200 credits at $49.99, where a launch member gets 4,800.
 - `TRIAL_CREDITS` (800) and `TRIAL_AI_CAP_USD` ($7) were sized for 7 days and are unchanged for 3.
+
+
+## Round 2 (2026-12-31 evening): Noah's later decisions and the first review
+
+Sentinel FAILED a050ab88 (two must-fix). qa passed what it could run (types, lint, tests, build, offer states faked in
+the browser); nothing was run against Stripe. Noah then decided the points below. They override everything above
+where they differ.
+
+### Noah's decisions
+- **The five-minute offer starts January 21, 2027.** The launch offer runs to its stated end (January 20, 11:59 PM
+  Central) exactly as on main: prices, panel, terms, checkout, waitlist emails, billing check. This keeps the public
+  promise and the waitlist emails' promise without any list of who was told what.
+- Launch members' plan changes keep launch prices until January 20; standard prices after. No existing subscription
+  is repriced or changed by this branch.
+- Nobody paying half price gets the larger standard allowance. Pro 4,800 and Scale 9,000 while the 50% is active;
+  7,200 and 13,500 once they pay the standard price. Say both on the offer.
+- Trial: **3 days, 450 credits, $3 AI limit** (450 credits cost SOCIA $3.00). People already in a trial keep what
+  they were told: their 7 days (Stripe holds the end), the 800 credits already granted, the $7 limit.
+- Stripe settings, logic and wording must agree for every pricing change. No merge, deploy, billing action or change
+  to a subscription without his word.
+
+### Design changes
+1. **Two periods, one switch.** `lib/launch.ts` goes back to main's (end `2027-01-21T00:00:00-06:00`, helpers
+   restored). While `launchOn(now)`: everything behaves as on main and the visit offer is off for everyone (no
+   cookie set, `/api/offer` answers off). From the end: standard prices and the visit offer, if the coupon is ready.
+   The four exports of `components/pricing/Launch.tsx` render the launch offer before and the visit offer after, and
+   pages switch at the moment without a reload, as main's `useEndClock` does.
+2. **The page tells checkout what it showed.** Every checkout request carries the monthly amount in cents the page
+   displayed for that plan. The server works out what it would charge; if that differs, it creates no session and
+   answers with the amount that applies now and a plain message; the page shows it and the person chooses again.
+   No silent fall back to another price, in either direction, in either period. A request without the field
+   behaves as today (no comparison); every caller in the app sends it. The page asks the server again when it
+   becomes visible and when its clock ends.
+3. **The clock can't be restarted.** A window starts only on a same-origin request (Sec-Fetch-Site same-origin, or
+   Origin equal to the site's own; otherwise no cookie and "off"). In production the cookie is `__Host-socia_offer`.
+   Every cookie of that name in the request is read and the earliest valid start wins; a valid one is never replaced.
+4. **One offer per visitor.** The signed cookie carries a random id. A claim stores it and is refused when another
+   account already holds a claim with the same id.
+5. **One discounted checkout at a time.** Before a session with the coupon is created, the customer's other open
+   Checkout Sessions are expired.
+6. **The half price comes from Stripe, not arithmetic.** Stripe does not document how it rounds 50% of a price
+   ending in .99. The readiness check asks Stripe for the discounted amount of each plan's standard monthly price
+   with the coupon (a preview, which creates nothing), caches it, and those are the figures shown, checked at
+   checkout and listed by the billing check. No answer from Stripe: no offer.
+7. **Coupon missing or broken: standard price for everyone,** offer shown to nobody. The refusal "for up to an hour"
+   is removed; point 2 covers a page that still shows the offer.
+8. **Credits follow what the person pays.** A subscription with the visit-offer coupon active gets
+   `MONTHLY_CREDITS`; without it, `planCredits` for its price as today. The same for the extra AI limit that goes
+   with full-price credits. Launch members and the November full-price members are unchanged.
+9. **Trial constants** 3, 450, $3, with the old trial kept for people already in one.
+10. **Billing check.** Before the end: as on main, plus the coupon line. After: a launch price still offered in the
+    portal's plan switching is "fix", with the reason (a member with the coupon could switch to it and pay half of
+    half). Noah removes those in Stripe on January 21.
+11. `/pricing`'s promo code line is not shown to someone holding the offer. The open-window terms add "Finishing
+    sign-up on the free plan ends it."
+
+### Written reasons (anti-slop P1 that stay)
+- The crossed-out price on the offer is the plan's real standard price, which the member pays from month four.
+- The offer appears after a request, so it can move the page down when the answer is slow. Kept: showing it only
+  after the server confirms a real, running window is what keeps it honest.
+
+### Known limits (kept, stated)
+- Clearing cookies, a private window or another browser gives a new five minutes.
+- A Checkout page opened in the last minutes takes payment for up to 30 minutes more (Stripe's minimum).
+- Rotating the service role key ends every open window (old cookies fail their signature); the next visit starts one.
+- Found by qa on main's homepage, not this branch: `button.hmx-node` overflows at 320 and 375 px, and the header's
+  menu button sits past the edge at 320 px. The `home-flagship` branch replaces that page.
+
+### Build, round 2
+- [ ] 1 Two periods (launch restored; visit offer from the end)
+- [ ] 2 Shown amount sent to checkout, refusal on a difference, page re-asks
+- [ ] 3 Same-origin start, `__Host-` cookie, earliest valid cookie wins
+- [ ] 4 One claim per cookie id
+- [ ] 5 Other open Checkout Sessions expired
+- [ ] 6 Offer amounts from Stripe's preview
+- [ ] 7 Coupon not ready: standard, no refusal
+- [ ] 8 Credits and AI limit by what the person pays
+- [ ] 9 Trial 3 days, 450 credits, $3; old trials kept
+- [ ] 10 Billing check for both periods
+- [ ] 11 Promo line, terms line
+- [ ] Tests named missing by the review; types, lint, guard tests
+- [ ] Sentinel and qa again. Push and pull request on a pass (Noah's word, 2026-12-31). No merge.
