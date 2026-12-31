@@ -17,7 +17,7 @@ import "./flagship.css";
 // lib/marketing/features.ts, never from here.
 
 const F = "/landing/film";
-const REEL_LABEL = "Example Reel made in SOCIA: a pizza pressed, stretched, loaded and taken out of the oven";
+const REEL_LABEL = "Example Reel, cut by hand: a pizza pressed, stretched, loaded and taken out of the oven";
 
 /** A plain image: decorative stills, already sized, so next/image would add nothing. */
 const Still = ({ src, alt = "", className }: { src: string; alt?: string; className?: string }) => (
@@ -194,7 +194,7 @@ export function Insight() {
           </article>
         </div>
         <p className="hf-note">Examples. Trend research starts on {PLANS[FEATURE_MIN_PLAN[featureBySlug("trend-discovery")!.gate!]].name}.{" "}
-          <Link href="/features/video-rater" className="hm-link-ink">How the rating works</Link></p>
+          <Link href="/features/video-rater" className="hm-link-ink">What the rating checks</Link></p>
       </div>
     </section>
   );
