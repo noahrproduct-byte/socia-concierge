@@ -19,7 +19,7 @@ vi.mock("@/lib/plans", async (orig) => ({ ...(await orig<typeof import("@/lib/pl
 let claim: Claim = { state: "none" };
 let half: Record<string, number> | null = null;
 let coupon: string | null = "coupon_50";
-const claimFor = vi.fn(async () => claim);
+const claimFor = vi.fn(async (): Promise<Claim> => claim);
 vi.mock("@/lib/visitOfferServer", async (orig) => ({ ...(await orig<typeof import("@/lib/visitOfferServer")>()), claimFor: () => claimFor(), offerWindow: () => null, visitCouponId: () => coupon, visitOfferPrices: async () => half }));
 
 let subs: { data: { status: string }[] } | null = { data: [] };
@@ -71,12 +71,15 @@ async function told(r: Response, cents: number) {
   expect(created).toHaveLength(0);
 }
 
-/** The earlier page may have just been paid: the answer can't say nothing was charged, for anyone. */
-async function pageOpen(r: Response) {
+/** An earlier page is there and won't close: it may have just been completed, with a payment or only a trial. */
+const OPEN = "A checkout page you opened earlier couldn't be closed, so we didn't open a new one. If you just finished on that page, your plan will show here soon. Otherwise try again in a minute.";
+/** Stripe couldn't say whether there is one: a first checkout isn't told of an earlier page. */
+const UNCHECKED = "We couldn't start the checkout. Try again in a minute.";
+async function pagesLeft(r: Response, sentence: string) {
   expect(r.status).toBe(503);
-  const { error } = await r.json();
-  expect(error).toBe("A checkout page you opened earlier couldn't be closed, so we didn't open a new one. If you just paid on it, check your email for the receipt; your plan will show here soon. Otherwise try again in a minute.");
-  expect(error).not.toMatch(/nothing was charged/i);
+  expect((await r.json()).error).toBe(sentence);
+  expect(sentence).not.toMatch(/nothing was charged|receipt|paid/i);
+  expect(created).toHaveLength(0);
 }
 
 describe("a live claim", () => {
@@ -109,10 +112,24 @@ describe("a live claim", () => {
   });
   it("makes no page when the others can't be closed (one may have just been paid)", async () => {
     openPages = [{ id: "cs_a" }]; expireFails = true;
-    await pageOpen(await buy("starter", 2000));
+    await pagesLeft(await buy("starter", 2000), OPEN);
     openPages = "error";
-    expect((await buy("starter", 2000)).status).toBe(503);
+    await pagesLeft(await buy("starter", 2000), UNCHECKED);
+    claim = { state: "none" };
+    await pagesLeft(await buy("starter", 3999), UNCHECKED);
+  });
+  it("is looked at again once this start is stored: lost or unreadable by then, no page is made", async () => {
+    claimFor.mockResolvedValueOnce(claim).mockResolvedValueOnce({ state: "none" });
+    await told(await buy("starter", 2000), 3999);
+    // Also when the request didn't say what it showed.
+    claimFor.mockResolvedValueOnce(claim).mockResolvedValueOnce({ state: "none" });
+    await told(await buy("starter"), 3999);
+    claimFor.mockResolvedValueOnce(claim).mockResolvedValueOnce({ state: "unknown" });
+    const r = await buy("starter", 2000);
+    expect(r.status).toBe(503);
+    expect((await r.json()).error).toContain("couldn't check whether your account has the first-visit offer");
     expect(created).toHaveLength(0);
+    expect(stripe.checkout.sessions.list).not.toHaveBeenCalled();
   });
   it("charges nothing when Stripe refuses the page", async () => {
     fails = true;
@@ -188,8 +205,7 @@ describe("a half-price page left open", () => {
   });
   it("that won't close stops the sale, with a plain sentence: it may have just been paid", async () => {
     claim = { state: "expired" }; openPages = [half1]; expireFails = true;
-    await pageOpen(await buy("starter", 3999));
-    expect(created).toHaveLength(0);
+    await pagesLeft(await buy("starter", 3999), OPEN);
   });
   it("isn't looked for when the account is too old to have one, so Stripe's list can't stop that sale", async () => {
     claim = { state: "none" }; madeAt = new Date(NOW - 24 * 60 * MIN).toISOString(); openPages = "error";

@@ -1,12 +1,15 @@
 // The first-visit offer from the first visit to Stripe's page, through the real /api/offer, the real claim and the
 // real checkout: only sign-in, Stripe and the database are stand-ins (lib/visitOffer.fake.ts).
+import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FAKE_HALF, RIGHT_COUPON, fakeDb, fakeStripe, stubPrices, type Account } from "@/lib/visitOffer.fake";
+import { FAKE_HALF, RIGHT_COUPON, fakeDb, fakeStripe, interleave, orders, stubPrices, type Account } from "@/lib/visitOffer.fake";
 import { LAUNCH_ENDS_AT } from "@/lib/launch";
 import type { OfferView } from "@/lib/visitOffer";
 
 type User = { id: string; email: string; created_at: string };
 let user: User | null = null;
+/** Who is signed in for one request among several at once. */
+const who = new AsyncLocalStorage<User>();
 let finished: string[] = [];
 let accounts: Account[] = [];
 let db = fakeDb();
@@ -23,7 +26,7 @@ const stripe = {
     create: vi.fn(async (params: Record<string, unknown>) => { const id = `cs_${pages.length + 1}`; pages.push({ id, params }); openPages.push(id); return { id, url: `https://checkout.stripe.com/${id}` }; }),
   } },
 };
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user }, error: null }) } }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: who.getStore() ?? user }, error: null }) } }) }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db.svc }));
 vi.mock("@/lib/billing", () => ({ readBillingInfo: async () => ({ plan: "free", hasSubscription: false, trialEnd: null }), hasLiveSubscription: () => false, saveCustomerId: async () => {} }));
 let limiter: (key: string, limit: number) => "ok" | "limited" | "unavailable" = () => "ok";
@@ -54,7 +57,7 @@ async function visit(): Promise<OfferView> {
 }
 const buy = async (plan: string, shownCents: number) => {
   const r = await checkoutRoute(new Request("https://sociaos.com/api/billing/checkout", { method: "POST", headers: headers(), body: JSON.stringify({ plan, interval: "month", shownCents }) }));
-  return { status: r.status, body: (await r.json()) as { url?: string; code?: string; cents?: number } };
+  return { status: r.status, body: (await r.json()) as { url?: string; code?: string; cents?: number; half?: boolean } };
 };
 /** An account made and signed in at once: a provider's sign-in, which comes back to this browser. */
 const signUp = (id: string): void => { const at = new Date().toISOString(); accounts.push({ id, created_at: at, email_confirmed_at: at, last_sign_in_at: at }); user = { id, email: `${id}@example.com`, created_at: at }; };
@@ -209,10 +212,11 @@ describe("a second account made in the same five minutes (Noah, 2026-12-31)", ()
     expect(await signedOut(cookie)).toEqual({ status: "taken", now: NOW + 3 * MIN, until: NOW + 62 * MIN });
     expect(await getsCoupon(B)).toBe(true);
   });
-  it("the first account confirming after the move has no offer, with the cookie or without it, and the second keeps it", async () => {
+  it("the first account confirming after the second one did has no offer, with the cookie or without it, and the second keeps it", async () => {
     await visit(); await form(A); at(MIN); await form(B);
     const cookie = jar!;
-    at(2 * MIN); confirmElsewhere(A);
+    at(2 * MIN); confirmElsewhere(B);
+    at(3 * MIN); confirmElsewhere(A);
     expect((await visit()).status).toBe("off");
     jar = cookie;
     expect((await visit()).status).toBe("off");
@@ -221,6 +225,46 @@ describe("a second account made in the same five minutes (Noah, 2026-12-31)", ()
     await form(A); expect(await getsCoupon(A)).toBe(false);
     expect(await getsCoupon(B)).toBe(true);
     expect(pages.filter((p) => p.params.discounts)).toHaveLength(1);
+  });
+  it("both confirmed, the first account first: it keeps the offer, though the second was made after it", async () => {
+    await visit(); await form(A); at(MIN); await form(B);
+    at(2 * MIN); confirm(A); expect((await visit()).status).toBe("claimed");
+    at(3 * MIN); confirm(B); expect((await visit()).status).toBe("off");
+    expect(await getsCoupon(B)).toBe(false);
+    expect(await getsCoupon(A)).toBe(true);
+  });
+  it("two checkouts side by side, by two accounts that each had the offer: one page carries the coupon, in every order of steps", async () => {
+    let raced = 0;
+    for (const pick of orders(40, 60)) {
+      user = null; jar = null; pages = []; openPages = []; accounts = []; db = fakeDb({ finished, accounts });
+      await visit(); await form(A); await form(B);
+      const cookie = jar!;
+      // A confirmed first, but its row is lost: B has the offer until A is seen signed in with this browser's cookie.
+      at(MIN); confirm(A); at(2 * MIN); confirm(B); db.rows.shift(); jar = cookie;
+      const of = (id: string) => ({ id, email: "a@example.com", created_at: accounts.find((x) => x.id === id)!.created_at });
+      const answers = await interleave(db, [A, B].map((id) => () => who.run(of(id), () => buy("pro", FAKE_HALF.pro))), pick);
+      expect(pages.filter((p) => p.params.discounts)).toHaveLength(1);
+      expect(pages).toHaveLength(1);
+      expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+      expect(answers.find((r) => r.status === 409)!.body).toMatchObject({ code: "price_changed", cents: 9999, half: false });
+      if (db.rows.filter((r) => r.name === "visit_offer_started").length === 2) raced++;
+    }
+    // In some of them both really stored a start.
+    expect(raced).toBeGreaterThan(0);
+  }, 30_000);
+  it("no page with the coupon is made when the start can't be stored; the next try gets it", async () => {
+    await visit(); await form(A); confirm(A);
+    expect((await visit()).status).toBe("claimed");
+    db.state.saveFails = true;
+    expect((await buy("pro", FAKE_HALF.pro)).status).toBe(503);
+    expect(pages).toHaveLength(0);
+    db.state.saveFails = false;
+    expect(await getsCoupon(A)).toBe(true);
+  });
+  it("a price the page didn't show right stores no start", async () => {
+    await visit(); await form(A); confirm(A);
+    expect((await buy("pro", 9999)).status).toBe(409);
+    expect(db.rows.some((r) => r.name === "visit_offer_started")).toBe(false);
   });
   it("the first account confirmed: nothing moves, and the page says so instead of showing an open offer", async () => {
     await visit(); await form(A);

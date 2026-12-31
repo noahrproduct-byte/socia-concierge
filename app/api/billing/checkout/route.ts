@@ -9,12 +9,13 @@ import { supporterPromotionCode } from "@/lib/waitlist/discount";
 import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 import { TRIAL_DAYS, trialEligible, trialOffered } from "@/lib/trial";
-import { OFFER_META, OFFER_PERCENT_OFF, PAGE_STILL_OPEN, offerAtCheckout, offerCheckoutExpiresAt, offerPageMayBeOpen, priceMoved, priceMovedText } from "@/lib/visitOffer";
+import { OFFER_META, OFFER_PERCENT_OFF, PAGES_LEFT_TEXT, offerAtCheckout, offerCheckoutExpiresAt, offerPageMayBeOpen, priceMoved, priceMovedText } from "@/lib/visitOffer";
 import { claimFor, closeOfferPages, offerWindow, visitCouponId, visitOfferPrices } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
 const OFFER_REFUSED = `Your ${OFFER_PERCENT_OFF}% off couldn't be applied, so nothing was charged. Try again in a minute, or contact us and we'll sort it out.`;
+const OFFER_UNCHECKED = "We couldn't check whether your account has the first-visit offer, so nothing was charged. Try again in a minute.";
 
 // Start a Stripe Checkout for a paid plan. Body: { plan, interval, shownCents }.
 // shownCents is the monthly amount the page showed for that plan. When checkout
@@ -120,7 +121,7 @@ export async function POST(req: Request) {
   });
   if (visit.use === "refuse") {
     console.error("[billing] first-visit offer couldn't be checked:", visit.why);
-    return NextResponse.json({ error: "We couldn't check whether your account has the first-visit offer, so nothing was charged. Try again in a minute." }, { status: 503 });
+    return NextResponse.json({ error: OFFER_UNCHECKED }, { status: 503 });
   }
   // The amount on the page is the amount charged, in both periods, or nothing is.
   const monthly = visit.use === "offer" ? visit.cents : interval === "month" ? want : Math.round(want / 12);
@@ -128,15 +129,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: priceMovedText(PLANS[plan].name, monthly, visit.use === "offer" ? want : null), code: "price_changed", plan, cents: monthly, half: visit.use === "offer" }, { status: 409 });
   }
   const visitCoupon = visit.use === "offer" ? visitCouponId() : null;
+  // This start is stored before a page with the coupon is made, and who has the offer is worked out again after:
+  // of two accounts made in one visitor's five minutes, one gets the coupon. The other is told the price it pays.
+  if (visitCoupon) {
+    const still = await claimFor(svc, user, offerWindow(req), now, true);
+    if (still.state === "unknown") return NextResponse.json({ error: OFFER_UNCHECKED }, { status: 503 });
+    if (still.state !== "claimed") return NextResponse.json({ error: priceMovedText(PLANS[plan].name, want, null), code: "price_changed", plan, cents: want, half: false }, { status: 409 });
+  }
   // One discounted page at a time: before a page with the offer, this person's other open Checkout pages stop
   // taking payment; before any other page, the ones with the offer do. Only a new account can have one open.
   if (!offer && (visitCoupon || offerPageMayBeOpen(user.created_at, now))) {
-    try {
-      await closeOfferPages(stripe, customer, visitCoupon !== null);
-    } catch (e) {
-      console.error("[billing] open checkout pages couldn't be closed:", (e as Error)?.message ?? e);
-      return NextResponse.json({ error: PAGE_STILL_OPEN }, { status: 503 });
-    }
+    const pages = await closeOfferPages(stripe, customer, visitCoupon !== null);
+    if (pages !== "closed") return NextResponse.json({ error: PAGES_LEFT_TEXT[pages] }, { status: 503 });
   }
   const closesAt = visit.use === "offer" ? offerCheckoutExpiresAt(Date.now()) : checkoutExpiresAt(now);
   // One of the waitlist's first 100, after launch: their personal discount, applied for them

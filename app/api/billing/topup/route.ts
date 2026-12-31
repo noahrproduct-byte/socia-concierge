@@ -9,7 +9,7 @@ import { recordEvent } from "@/lib/planGuard";
 import { TOPUP_PACKS, type TopupKey } from "@/lib/credits/config";
 import { topupPriceId, topupsOpen } from "@/lib/credits/topups";
 import { launchOn } from "@/lib/launch";
-import { PAGE_STILL_OPEN, offerPageMayBeOpen } from "@/lib/visitOffer";
+import { PAGES_LEFT_TEXT, offerPageMayBeOpen } from "@/lib/visitOffer";
 import { closeOfferPages } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
@@ -45,12 +45,8 @@ export async function POST(req: Request) {
   }
   // As the plan checkout does: a half-price page left open closes before another page is made.
   if (!launchOn() && offerPageMayBeOpen(user.created_at, Date.now())) {
-    try {
-      await closeOfferPages(stripe, customer);
-    } catch (e) {
-      console.error("[billing] open checkout pages couldn't be closed:", (e as Error)?.message ?? e);
-      return NextResponse.json({ error: PAGE_STILL_OPEN }, { status: 503 });
-    }
+    const pages = await closeOfferPages(stripe, customer);
+    if (pages !== "closed") return NextResponse.json({ error: PAGES_LEFT_TEXT[pages] }, { status: 503 });
   }
   try {
     const session = await stripe.checkout.sessions.create({
