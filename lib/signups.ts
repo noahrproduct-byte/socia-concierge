@@ -16,7 +16,7 @@ export const SIGNUPS_CLOSED_AT = "2026-12-06T03:45:49Z";
 
 /** Where a signed-out "start" button goes, and what it says. */
 export const START_HREF = SIGNUPS_OPEN ? "/signup" : "/waitlist";
-export const START_LABEL = SIGNUPS_OPEN ? "Get started free" : "Join the waitlist";
+export const START_LABEL = SIGNUPS_OPEN ? "Start for free" : "Join the waitlist";
 
 /** Where a closed-out account is sent: a route that signs it out, then the waitlist. */
 export const CLOSED_OUT_PATH = "/auth/closed";

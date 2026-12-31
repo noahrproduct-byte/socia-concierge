@@ -6,7 +6,7 @@ import { INTRO_COOKIE, INTRO_SEEN_KEY } from "@/lib/intro";
 import SociaIntro from "./SociaIntro";
 
 // Plays the intro film over the page it leads into, once. The server only
-// renders this when it is due (lib/intro.ts), so the black first frame is in
+// renders this when it is due (lib/intro.ts), so the film's first frame is in
 // the HTML and nothing behind it shows first. Finishing or skipping sets a
 // cookie for this browser and, when signed in, writes the time to the
 // account, so no other device replays it. A new account whose browser already

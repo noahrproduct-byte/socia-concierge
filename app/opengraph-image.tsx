@@ -6,7 +6,7 @@ import { ImageResponse } from "next/og";
 // so every element with more than one child is display:flex on purpose.
 
 export const runtime = "edge";
-export const alt = "SOCIA: Your AI Social Strategist";
+export const alt = "SOCIA: your entire AI social media team";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -48,10 +48,10 @@ export default function OpengraphImage() {
 
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ display: "flex", fontSize: 62, fontWeight: 800, letterSpacing: "-2px", lineHeight: 1.1, maxWidth: 900 }}>
-            Know what to post before you post it.
+            Your entire AI social media team. In one place.
           </div>
           <div style={{ display: "flex", marginTop: 24, fontSize: 28, color: "#a6afc3", maxWidth: 880, lineHeight: 1.4 }}>
-            Your AI social strategist: content, audience and competitors, turned into what to post and when.
+            Plan your week, edit your videos, post them and see what works.
           </div>
         </div>
 
