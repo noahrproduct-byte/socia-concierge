@@ -2,25 +2,28 @@
 
 Newest first. One entry per change: what was wrong, the cause, what changed, how it was checked, and what is still open.
 
-## 2026-12-31: First-visit offer, standard prices back, 3-day trial (branch `visit-offer`, not merged)
+## 2026-12-31: First-visit offer from January 21, 3-day trial now (branch `visit-offer`, not merged)
 
-**What was asked.** Noah: standard prices again, and 50% off for a new visitor who joins within five minutes; the
-offer is redeemed by choosing a plan while signing up; the free trial is 3 days. Plan and decisions:
-`docs/plans/visit-offer-2026-12-31.md`.
+**What was asked.** Noah: 50% off the first 3 months for a new visitor who joins within five minutes and chooses a
+plan while signing up; it starts January 21, 2027, when the launch offer ends as published. The free trial is 3 days,
+450 credits and $3 of AI from now. Plan, decisions and known limits: `docs/plans/visit-offer-2026-12-31.md`.
 
 **What changed.**
-- The launch offer is over (`lib/launch.ts`): standard prices everywhere. Launch members keep theirs.
-- A visitor's five minutes start once, in a signed cookie (`POST /api/offer`), and never restart. An account made
-  in them has up to an hour, or until sign-up is finished, to choose a paid monthly plan.
-- Checkout adds the coupon in `VISIT_OFFER_COUPON_ID` to the standard price, or refuses and charges nothing.
-  Without that id, or if Stripe says the coupon isn't 50% off for 3 months, nobody is shown the offer.
-- `/admin/billing-check` has a line for the coupon. Settings states the half price and when it ends.
-- `TRIAL_DAYS` is 3. Trials already running keep their end date.
+- Until the end of January 20 (Central) prices, terms, checkout and emails are as on main. From then: standard
+  prices, and the offer for a new visitor if the coupon in `VISIT_OFFER_COUPON_ID` is ready.
+- Checkout is told the amount the page showed. If it would charge another, it charges nothing and says the amount
+  that applies now.
+- The five minutes start once, from SOCIA's own page, in a signed cookie; one account per window; one open Checkout
+  page with the coupon at a time. The half price is Stripe's own figure (an invoice preview), not arithmetic.
+- At half price Pro gets 4,800 credits and Scale 9,000; 7,200 and 13,500 from the first standard payment.
+- Trials started under the seven-day terms keep their end date, 800 credits and $7.
+- `/admin/billing-check`: the coupon with its amounts; after January 20, a launch price left in plan switching is "fix".
 
-**Checked.** Types, lint and unit tests only, with Stripe mocked. Not run against Stripe, not seen in a browser.
+**Checked.** Types, lint and unit tests, with Stripe and the database faked. Round 2 has not been run against Stripe
+or a database, or seen in a browser.
 
-**Open.** Noah: put the coupon's id (not its name) in Vercel before merging, confirm the amounts on a first real checkout, and the four points
-under "For Noah to decide" in the plan. Browser checks, sentinel and qa.
+**Open.** Sentinel and qa again. Noah: the coupon's id in Vercel before January 21, and the portal's prices on
+January 21 (both in the plan, "Noah has to do, round 2").
 
 ## 2026-12-22: A 7-day free trial on Growth
 

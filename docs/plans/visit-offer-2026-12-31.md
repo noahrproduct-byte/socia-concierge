@@ -95,7 +95,7 @@ the new offer, so neither homepage file needs more than it has.
 - [x] Trial of 3 days, and every text that states its length
 - [ ] Browser checks, sentinel, qa. Pull request only on Noah's word.
 
-## Noah has to do, before it can work live
+## Noah has to do, before it can work live (round 1; replaced by "Noah has to do, round 2" at the end)
 - The coupon is made ("Socia50", 50% off, repeating, 3 months). Put its **id** (not its name) in Vercel as
   `VISIT_OFFER_COUPON_ID`, for the same Stripe mode as the key, and redeploy. Merging before that ends the half
   price and shows no offer.
@@ -191,16 +191,55 @@ where they differ.
   menu button sits past the edge at 320 px. The `home-flagship` branch replaces that page.
 
 ### Build, round 2
-- [ ] 1 Two periods (launch restored; visit offer from the end)
-- [ ] 2 Shown amount sent to checkout, refusal on a difference, page re-asks
-- [ ] 3 Same-origin start, `__Host-` cookie, earliest valid cookie wins
-- [ ] 4 One claim per cookie id
-- [ ] 5 Other open Checkout Sessions expired
-- [ ] 6 Offer amounts from Stripe's preview
-- [ ] 7 Coupon not ready: standard, no refusal
-- [ ] 8 Credits and AI limit by what the person pays
-- [ ] 9 Trial 3 days, 450 credits, $3; old trials kept
-- [ ] 10 Billing check for both periods
-- [ ] 11 Promo line, terms line
-- [ ] Tests named missing by the review; types, lint, guard tests
+- [x] 1 Two periods (launch restored; visit offer from the end)
+- [x] 2 Shown amount sent to checkout, refusal on a difference, page re-asks
+- [x] 3 Same-origin start, `__Host-` cookie, earliest valid cookie wins
+- [x] 4 One claim per cookie id
+- [x] 5 Other open Checkout Sessions expired
+- [x] 6 Offer amounts from Stripe's preview
+- [x] 7 Coupon not ready: standard, no refusal
+- [x] 8 Credits and AI limit by what the person pays
+- [x] 9 Trial 3 days, 450 credits, $3; old trials kept
+- [x] 10 Billing check for both periods
+- [x] 11 Promo line, terms line
+- [x] Tests named missing by the review; types, lint, guard tests
 - [ ] Sentinel and qa again. Push and pull request on a pass (Noah's word, 2026-12-31). No merge.
+
+### Deviations, round 2
+- **8, no new column.** `profiles.subscription_price_cents` ("the monthly price each subscriber pays") records the
+  half amount while the offer is active (`lib/billing.ts` stateFromSubscription), so the monthly grant and the AI
+  limit follow it with no other change and no SQL. The price goes back to the full one with the first update Stripe
+  sends in a period billed after the coupon's three months. "Active" is worked out from the `visit_offer` metadata
+  checkout writes and the subscription's start date, not from the discount object, which Stripe may drop days
+  before the last half-price period ends. A missing date means the smaller allowance.
+- **8, the launch line.** The half price can be the same amount as a launch price, so `isLaunchPrice` can't tell them
+  apart from the amount. Settings rules out an offer member first (from the claim and Stripe) and shows no launch
+  line when that can't be read.
+- **9, which trials are old.** The profile has a trial's end but not its start. The start is read from
+  `billing_events` (the webhook's record of `customer.subscription.created`), only for an account in a trial
+  (`lib/trialTerms.ts`). When it can't be read, a trial with more than 3.5 days left is old, any other is new. An old
+  trial that crosses the 1st gets 800 credits for the new month, not 450: that is what it was told.
+- **9, no headroom.** 450 credits cost SOCIA $3.00 and the limit is $3, so background work in a trial can reach the
+  limit before the last credits are spent. Plans have a quarter of headroom; this follows the decision as given.
+- **2, what is compared.** The monthly amount of the plan. The waitlist's personal 25% code (after the launch offer) is
+  applied on Stripe's page on top, as on main; it only lowers the price and the page never showed it.
+- **2 and 7, when the claim or the billing history can't be read:** a page that showed the standard price is sold the
+  standard price; any other request is refused with nothing charged, for that moment only.
+- **5** closes every open Checkout page of the customer, a credit top-up's too (top-ups are not on sale). Two checkout
+  requests sent at the same instant can still each make a page.
+- **4** uses the event row's order, with no unique index: two accounts claiming one window within the same few
+  milliseconds could both be told "claimed"; checkout reads it again and gives it to one.
+- **Privacy page:** it names the offer's cookie now, with the date it is used from (January 21, 2027).
+- **Homepage cards:** the credits line in `components/home/Home.tsx` (another branch's file) is worked out when the
+  server starts, so a server running across January 21 says 4,800 and 9,000 until it restarts, and with the offer on
+  screen it says the standard credits. The offer panel and the line under the price state both amounts.
+
+### Noah has to do, round 2
+- Before merging: nothing in Stripe. Members in a trial now and launch members are untouched.
+- Any time before January 21: put the coupon's **id** in Vercel as `VISIT_OFFER_COUPON_ID` (same Stripe mode as the
+  key) and redeploy; then open `/admin/billing-check`. It must say the coupon is right and list the four amounts
+  Stripe gives. If the key is a restricted one, it needs permission for invoices (the preview) and coupons.
+- On January 21, 2027: in Stripe's Customer Portal, set plan switching to the standard prices and remove the launch
+  prices. Keep the prices themselves active. The billing check says "fix" until this is done.
+- After it: one real checkout with the offer, to see the amount on Stripe's page.
+- Every sale of a paid plan needs each plan's standard monthly price active in Stripe (the billing check lists them).
