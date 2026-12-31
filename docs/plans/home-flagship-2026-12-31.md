@@ -90,8 +90,23 @@ Later the same day Noah said "generate them yourself", so nobody films. One exam
       four 4 s clips of the work. The people are not real; the page says the footage is made with AI, twice.
 - [x] The Reel (10.4 s) was cut by hand and rendered with SOCIA's own composition, and the page says so. The hero rows
       say what SOCIA does (Researches, Plans, Edits, Learns), so none claims it made this Reel.
-- [x] The struck-out line shows what lib/studioClips/speech.ts really removes: false starts, fillers, dead air.
+- [x] The struck-out line shows what the editor leaves out: false starts by instruction (lib/studioClips/analysis.ts), fillers and
+      dead air by lib/studioClips/speech.ts.
 - [x] Pizza files deleted; Manager, research, rating and Planner examples moved to the flower shop.
 - [x] Hero buttons wrap at 320 px. Left over there: the launch offer ticket (already on main) is 4 px too wide.
 - [ ] Optional: a real SOCIA make from these clips (paid, quote Noah first), then the "by hand" notes can go.
 - [ ] Sentinel and qa on the final page, then the pull request
+
+## Many kinds of people (Noah, 2026-12-31, evening)
+
+Noah: "Just show a variety of things, like a restaurant, a barber, a content creator, an influencer."
+
+- [x] The first screen shows five example Reels, each named: florist, restaurant, barber, creator, influencer. One button stops
+      or starts them all; reduced motion and data saving leave them still (components/home/ReelWall.tsx).
+- [x] Each section is a different person: Manager a restaurant, editor the florist's messy take, research a barber, rating a
+      creator, Planner an influencer. The Clipper keeps the podcast picture.
+- [x] Four new 4 s clips made with AI (112 Higgsfield credits of the 198 left), rendered through SOCIA's own composition. Every
+      section that shows an AI-made person says so, and the first screen says they are not customers.
+- [x] From the review of 9e021b0b: the research card has the product's line (whose, platform, views, multiple); the Planner uses its
+      own states ("Needs footage", "Film by Thu"); Clipper marks are under a minute long; the share card has the new promise.
+- [ ] One sentinel and one qa run on this commit, then the pull request.

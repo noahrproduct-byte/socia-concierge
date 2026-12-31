@@ -13,13 +13,13 @@ import { Clock } from "lucide-react";
 const ASKS = [
   { id: "plan", ask: "Plan my week", answer: "Three videos this week, each with a shot list." },
   { id: "results", ask: "What's working?", answer: "Reels. They get 1.8× your median views on Instagram." },
-  { id: "goal", ask: "We want more wedding orders", answer: "Here's the new goal. Once you approve it, your next plan aims for it." },
+  { id: "goal", ask: "We want more weekday lunches", answer: "Here's the new goal. Once you approve it, your next plan aims for it." },
 ] as const;
 
 const WEEK = [
-  { day: "Mon", title: "Trimming the tulips", img: "stems" },
-  { day: "Wed", title: "Building a bouquet", img: "arrange" },
-  { day: "Fri", title: "Wrapping an order", img: "wrap" },
+  { day: "Mon", title: "Tossing the pasta", img: "restaurant-1" },
+  { day: "Wed", title: "Plating up", img: "restaurant-2" },
+  { day: "Fri", title: "Straight to the table", img: "restaurant-3" },
 ];
 
 /** Example rows in the shape the Manager reports: each format against the account's median, with its post count. */
@@ -72,7 +72,7 @@ export default function ManagerDemo() {
           {a.id === "goal" && (
             <>
               <dl className="hf-goal">
-                <div><dt>Growth priorities</dt><dd>More wedding orders</dd></div>
+                <div><dt>Growth priorities</dt><dd>More weekday lunches</dd></div>
               </dl>
               <p className="hf-saved"><Clock aria-hidden /> Waiting for your approval. Nothing changes until you say yes.</p>
             </>

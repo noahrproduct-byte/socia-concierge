@@ -13,20 +13,19 @@
 .hf-offer { display: grid; justify-items: center; }
 .hf-free { margin: 0; font-size: var(--hm-fs-sm); color: var(--hm-ash); }
 
-/* the finished video and the work behind it */
-.hf-show { margin: 0; display: grid; grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); gap: 12px 16px; align-items: center; }
-.hf-show ul { list-style: none; margin: 0; padding: 0; display: grid; }
-.hf-show li { display: grid; grid-template-columns: 20px 1fr; gap: 0 10px; padding: 14px 0; border-bottom: 1px solid var(--hm-border); }
-.hf-show li:last-child { border-bottom: 0; }
-.hf-show li svg { width: 18px; height: 18px; margin-top: 2px; color: var(--hm-accent); }
-.hf-show li span { font-size: var(--hm-fs-sm); color: var(--hm-ash); }
-.hf-show li b { grid-column: 2; font-size: var(--hm-fs-body); line-height: 1.3; }
+/* the example Reels: one large, four small */
+.hf-show { margin: 0; display: grid; gap: 12px; }
+.hf-wall { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.hf-tile { position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--hm-r-btn); background: var(--hm-recessed); }
+.hf-tile:first-child { grid-column: span 2; grid-row: span 2; aspect-ratio: auto; border-radius: var(--hm-r-card); }
+.hf-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.hf-tile span { position: absolute; bottom: 6px; left: 6px; padding: 1px 6px; border-radius: 4px; background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-mono); }
+.hf-tile:first-child span { top: 12px; bottom: auto; left: 12px; }
 .hf-show figcaption, .hf-note { font-size: var(--hm-fs-label); color: var(--hm-smoke); margin: 0; }
-.hf-show figcaption { grid-column: 1 / -1; }
 .hf-note { margin-top: 16px; }
 
-.hf-show .hm-reel, .hf-take .hm-reel, .hf-final .hm-reel { width: 100%; max-width: none; margin: 0; aspect-ratio: 9 / 16; border-radius: var(--hm-r-card); overflow: hidden; }
-.hf-show .hm-reel video, .hf-take .hm-reel video, .hf-final .hm-reel video { width: 100%; height: 100%; object-fit: cover; }
+.hf-take .hm-reel, .hf-final .hm-reel { width: 100%; max-width: none; margin: 0; aspect-ratio: 9 / 16; border-radius: var(--hm-r-card); overflow: hidden; }
+.hf-take .hm-reel video, .hf-final .hm-reel video { width: 100%; height: 100%; object-fit: cover; }
 
 .hf-head { display: grid; gap: 12px; margin-bottom: 28px; }
 .hf-head .hm-h2 { font-size: clamp(34px, 3.8vw, 52px); max-width: 16ch; }
@@ -113,6 +112,8 @@
 .hf-week > li { display: grid; grid-template-columns: 34px 48px 1fr; gap: 0 12px; align-items: center; padding: 14px 0; }
 .hf-week > li + li { border-top: 1px solid var(--hm-rule); }
 .hf-week img { width: 48px; height: 64px; object-fit: cover; border-radius: var(--hm-r-badge); grid-row: span 2; }
+.hf-empty { width: 48px; height: 64px; grid-row: span 2; display: grid; place-items: center; background: var(--hm-canvas); border-radius: var(--hm-r-badge); color: var(--hm-smoke); }
+.hf-empty svg { width: 20px; height: 20px; }
 .hf-day { grid-row: span 2; font-size: var(--hm-fs-sm); }
 .hf-week b { align-self: end; line-height: 1.3; }
 .hf-state { display: flex; align-items: center; gap: 4px; align-self: start; font-size: var(--hm-fs-sm); }
@@ -170,3 +171,8 @@
 }
 
 .hf-all a { display: inline-block; padding-block: 12px; }
+
+/* the narrowest phones: the longest name still fits its small Reel */
+@media (max-width: 350px) {
+  .hf-tile:not(:first-child) span { left: 2px; bottom: 2px; padding-inline: 3px; font-size: 10px; }
+}
