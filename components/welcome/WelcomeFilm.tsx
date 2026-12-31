@@ -104,6 +104,7 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       if (still) {
         t.fromTo(q(".wf-sentence"), { opacity: 0 }, { opacity: 1, duration: 0.6 }, 0.2)
           .call(opening, undefined, STILL_END - 0.5)
+          .call(() => controls(false), undefined, STILL_END - 0.5)
           .to(el, { opacity: 0, duration: 0.5 }, STILL_END - 0.5);
         return t;
       }
@@ -216,7 +217,16 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
       tabIndex={-1}
       aria-label="Welcome to SOCIA"
       // A browser that held the sound back lets it start on any tap.
-      onPointerDown={(e) => muted && !(e.target as HTMLElement).closest(".wf-skip") && film.current?.unmute()}
+      onPointerDown={(e) => {
+        const hit = e.target as HTMLElement;
+        if (!muted || hit.closest(".wf-skip")) return;
+        // Pressing Sound on starts the sound before the click lands, and the button goes with it: focus moves to Skip first, and the press doesn't focus the button.
+        if (hit.closest(".wf-btn")) {
+          e.preventDefault();
+          skip.current?.focus();
+        }
+        film.current?.unmute();
+      }}
     >
       <p className="wf-sr">SOCIA. Your social media team is ready.</p>
       <div className="wf-paper" aria-hidden>
@@ -242,7 +252,9 @@ export default function WelcomeFilm({ onOpening, onDone }: { onOpening: () => vo
           <button
             type="button"
             className="wf-btn"
-            onClick={() => {
+            onClick={(e) => {
+              // A pointer press already started the sound (onPointerDown above); this is Enter or Space.
+              if (e.detail !== 0) return;
               // This button goes once the sound starts: focus moves to Skip first, so it stays in the film.
               skip.current?.focus();
               film.current?.unmute();
