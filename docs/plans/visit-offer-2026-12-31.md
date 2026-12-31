@@ -243,3 +243,58 @@ where they differ.
   prices. Keep the prices themselves active. The billing check says "fix" until this is done.
 - After it: one real checkout with the offer, to see the amount on Stripe's page.
 - Every sale of a paid plan needs each plan's standard monthly price active in Stripe (the billing check lists them).
+
+## Round 3 (2026-12-31 night): the second review's findings
+
+Noah, 2026-12-31: "yes, do the third round and count only after the trial starts". Draft pull request 704 is open at
+48e1f38e and says the review failed; this round is pushed to the same branch. No merge.
+
+### Noah's decision
+- The trial's $3 AI limit counts only AI used from the moment the trial starts, not the whole calendar month. Trials
+  on the old terms (7 days, 800 credits, $7) stay exactly as on main.
+
+### Design changes
+1. **The offer is recorded at sign-up (must-fix).** When an account is created in a browser that holds a valid, open
+   window, the claim is stored then, before any email is confirmed, so the plan step shows the offer in whatever
+   browser or app the person confirms in. The server decides, never the browser's word alone: the request must be
+   same-origin and carry the signed window cookie; the account must exist and its creation time (the auth server's)
+   must fall inside that window; one claim per window id and one per account still hold; anything else stores
+   nothing and says nothing. An account id sent by a browser is only ever used to look the account up. Sign-up
+   through a provider that returns to the same browser keeps working as now. If the claim cannot be stored at
+   sign-up (request lost), the existing path (signed-in account seen with the cookie) still stores it.
+2. **The price on a card never follows the device clock alone.** The period a page shows is the one the server
+   rendered or the one the server last answered. When the device clock disagrees with it, or the page comes back
+   into view after the end, the page asks the server and follows the answer. With a correct clock in the launch
+   period no request to `/api/offer` is made, as now.
+3. **Trial limit from the trial's start.** For a trial on the new terms, AI cost recorded before the trial's start
+   does not count toward the $3. A person who starts the trial has the 450 credits the terms promise from that
+   moment; if making that true needs more than a small change to the grant, stop and report with the numbers
+   instead of changing the ledger. Stated limit that stays: AI work during the trial that is not charged in credits
+   still counts toward the $3.
+4. **One credits figure per plan on the homepage.** After merging main (the new homepage, pull request 703), the
+   homepage's plan cards and the offer line agree, as `/pricing` does, and the figure is not fixed when the server
+   starts.
+5. **A half-price Checkout page does not outlive the claim.** Creating any Checkout Session for a customer first
+   expires that customer's other open sessions that carry the offer coupon; finishing sign-up on Free expires them
+   too; a session with the coupon gets the shortest expiry Stripe allows (verify the minimum in the installed SDK or
+   Stripe's documentation, no guessing).
+6. **No raw error text on a plan card.** A failed checkout request shows a fixed sentence, never the browser's
+   exception message (anti-slop P0; main has it in `PlanCta.tsx`).
+7. **Main merged in.** `origin/main` (e353242c) is merged into the branch; `components/pricing/launch.css` keeps
+   both sides' rules. The homepage's 320 px ticket fix still holds with the first-visit ticket.
+8. Small: the checkout route reads the launch clock once per request; a card whose offer came from checkout's answer
+   shows the later standard price in the trial line; Settings does not say half price "until" a date that the
+   trial moves; `lib/billingCheck.ts` sentence "…). and remove the launch prices" reads as one sentence.
+
+### Build, round 3
+- [ ] Merge main, resolve `launch.css`, type check
+- [ ] 1 Claim at sign-up, with tests: confirm in another browser gets the offer; account created outside the window
+      gets nothing; a made-up or someone else's account id gets nothing; two accounts on one window
+- [ ] 2 Period from the server, with tests: device clock a month ahead in the launch period; a month behind after it
+- [ ] 3 Trial limit from the trial's start, with tests: cost before the start is ignored on new terms, counted on old
+- [ ] 4 Homepage credits
+- [ ] 5 Open half-price pages closed, with tests: standard checkout while one is open; finishing on Free
+- [ ] 6 Fixed error sentence
+- [ ] 8 Small points; a test for a request across midnight; a test from the webhook to the credit grant
+- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [ ] Sentinel and qa (third time, on Noah's word); push to the draft pull request
