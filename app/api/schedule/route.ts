@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getActiveConnection } from "@/lib/instagramSync";
-import { keepsContainer, readiness, type MediaType, type PostStatus } from "@/lib/scheduling";
-import { IG_UNCONFIRMED_MESSAGE } from "@/lib/publishing/unconfirmed";
+import { readiness, type MediaType, type PostStatus } from "@/lib/scheduling";
 import { getEntitlements, canUseFeature, checkFeature, type Entitlements } from "@/lib/entitlements";
 import type { PlanError } from "@/lib/planErrors";
 import { PLANS, type PlanId } from "@/lib/plans";
@@ -261,12 +260,10 @@ export async function PATCH(req: Request) {
   if (body.status === "cancelled") next.status = "cancelled";
 
   // Re-derive status from the facts; a failed post that gets new media or a
-  // new time goes back to scheduled with a clean slate. One SOCIA could not confirm keeps its
-  // container while its media and caption are unchanged (keepsContainer): the next publish asks Instagram about that
-  // container first, so a post that did go out is found, not posted again.
+  // new time goes back to scheduled with a clean slate.
   if (next.status !== "cancelled" && body.keep_draft && (cur.status === "draft" || cur.status === "failed")) {
     next.status = "draft";
-    if (cur.status === "failed") { next.error = null; if (!keepsContainer(cur, next, IG_UNCONFIRMED_MESSAGE)) next.container_id = null; }
+    if (cur.status === "failed") { next.error = null; next.container_id = null; }
   } else if (next.status !== "cancelled") {
     const merged = {
       media_url: (next.media_url as string | null | undefined) ?? cur.media_url,
@@ -275,7 +272,7 @@ export async function PATCH(req: Request) {
       status: (cur.status === "failed" ? "draft" : cur.status) as PostStatus,
     };
     next.status = promote(merged, plan.canSchedule);
-    if (cur.status === "failed") { next.error = null; if (!keepsContainer(cur, next, IG_UNCONFIRMED_MESSAGE)) next.container_id = null; }
+    if (cur.status === "failed") { next.error = null; next.container_id = null; }
     // A draft the publisher demoted for plan reasons carries that sentence in
     // `error`; once it can be scheduled again the note has served its purpose.
     if (cur.status === "draft" && next.status === "scheduled" && cur.error) next.error = null;

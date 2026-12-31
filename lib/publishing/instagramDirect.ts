@@ -92,13 +92,12 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
       // the post: a container whose publish call was cut off may already be live. So one bad read never marks it
       // failed. It is read again on the next run (the job picks up every post in flight: directCandidates), each read
       // counted like a publish try. When the tries run out the post says SOCIA can't tell, unless the container was
-      // made in this very call: then no publish call was ever sent and Instagram's own reason stands.
+      // made in this very call: then no publish call was ever sent, so the reason Instagram or the network gave is kept.
       if (igRetryable(s.code)) {
         if (!(await claimPost(supabase, post.id, { attempts, status }, { status: "publishing", error: s.error }))) {
           return { id: post.id, result: HELD };
         }
         attempts += 1;
-        status = "publishing";
         if (!publishFailureIsFinal(attempts)) return { id: post.id, result: `status unreadable, will read again: ${s.error}` };
         await setPost(supabase, post.id, { status: "failed", error: madeHere ? s.error : IG_UNCONFIRMED_MESSAGE });
         return { id: post.id, result: `status unreadable, gave up: ${s.error}` };
@@ -144,7 +143,9 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
  * The rows the publisher job may work on: scheduled posts whose time has come, and every post already in flight,
  * whatever its date. Publish now leaves a post's date as it was, so one dated next week that is still processing, or
  * whose status could not be read, would otherwise wait until that date, locked in the Calendar, and by then its
- * container (good for a day) has expired. Posts with destinations are in these rows too; the caller leaves them out.
+ * container (good for a day) has expired. Posts with destinations are in these rows too; the caller leaves them out,
+ * so they can take up some of the 20 places. Posts whose time has come always run first. A post still processing is
+ * not written to while it waits, so it stays at the front of the early rows until Instagram finishes with it.
  */
 export async function directCandidates(svc: Supa, now: Date): Promise<{ rows: ScheduledPost[]; error: unknown }> {
   const iso = now.toISOString();

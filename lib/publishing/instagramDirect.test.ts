@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // Nothing reaches Instagram: the three calls are stand-ins. igRetryable is the real rule.
@@ -12,7 +14,7 @@ vi.mock("@/lib/igPublish", async (orig) => ({
 import { containerStatus, createContainer, publishContainer } from "@/lib/igPublish";
 import { directCandidates, publishOne } from "./instagramDirect";
 import { IG_NOT_CONFIRMED_YET, IG_STILL_PROCESSING, IG_UNCONFIRMED_MESSAGE } from "./unconfirmed";
-import { MAX_ATTEMPTS, keepsContainer, publishFateUnknown, type ScheduledPost } from "../scheduling";
+import { MAX_ATTEMPTS, publishFateUnknown, type ScheduledPost } from "../scheduling";
 
 type Row = Record<string, unknown>;
 const status = containerStatus as unknown as ReturnType<typeof vi.fn>;
@@ -111,7 +113,7 @@ describe("a status check that could not be read", () => {
     expect(refused).toMatchObject({ status: "failed", error: "Error validating access token", attempts: 1 });
   });
 
-  it("a failed post that kept its container goes back in flight, so the job reads it again", async () => {
+  it("a failed post that still has a container is read first and goes back in flight, not given a second container", async () => {
     const row = base({ status: "failed", error: "Error validating access token" });
     status.mockResolvedValueOnce(unreadable);
     await run(row);
@@ -207,19 +209,24 @@ describe("what a publish failure says about the post", () => {
 });
 
 describe("saving a failed post again", () => {
-  const cur = { status: "failed" as const, error: IG_UNCONFIRMED_MESSAGE, container_id: "c1", caption: "Hello", media_path: "u1/v.mp4", media_type: "REELS" as const };
-  it("keeps the container of a post SOCIA could not confirm, while what it holds is unchanged", () => {
-    expect(keepsContainer(cur, {}, IG_UNCONFIRMED_MESSAGE)).toBe(true);
-    expect(keepsContainer(cur, { caption: "Hello", media_path: "u1/v.mp4", media_type: "REELS", scheduled_at: "2026-12-01T00:00:00Z" } as never, IG_UNCONFIRMED_MESSAGE)).toBe(true);
+  // Checked in the source: the route needs a signed-in session, which a unit test doesn't have.
+  const patch = readFileSync(join(process.cwd(), "app/api/schedule/route.ts"), "utf8");
+  it("always drops the container, whatever the failure was: a kept one could publish an old video or caption", () => {
+    expect(patch.match(/if \(cur\.status === "failed"\) \{ next\.error = null; next\.container_id = null; \}/g)?.length).toBe(2);
+    expect(patch).not.toMatch(/keepsContainer|IG_UNCONFIRMED_MESSAGE/);
   });
-  it("drops it when the caption, the media or the format changes, and for every other failure, as before", () => {
-    expect(keepsContainer(cur, { caption: "Hello!" }, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer(cur, { media_path: "u1/other.mp4" }, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer(cur, { media_type: "IMAGE" }, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer({ ...cur, error: "Video too long" }, {}, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer({ ...cur, error: null }, {}, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer({ ...cur, status: "draft" as never }, {}, IG_UNCONFIRMED_MESSAGE)).toBe(false);
-    expect(keepsContainer({ ...cur, container_id: null }, {}, IG_UNCONFIRMED_MESSAGE)).toBe(false);
+});
+
+describe("where the new parts are used", () => {
+  const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+  it("the publisher job takes its rows from directCandidates and nowhere else", () => {
+    const route = read("app/api/schedule/publish/route.ts");
+    expect(route).toMatch(/await directCandidates\(svc, now\)/);
+    expect(route).not.toMatch(/\.lte\("scheduled_at"/);
+  });
+  it("Publish now says still processing only for that answer, and not confirmed yet for the rest", () => {
+    const board = read("components/CalendarBoard.tsx");
+    expect(board).toMatch(/j\.result === IG_STILL_PROCESSING \? "Instagram is still processing the video\. The calendar updates when it's live\." : IG_NOT_CONFIRMED_YET/);
   });
 });
 

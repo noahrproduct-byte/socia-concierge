@@ -11,5 +11,8 @@ export const OUT_OF_TIME_MESSAGE = "SOCIA ran out of time before sending this to
 export const IG_UNCONFIRMED_MESSAGE = "Instagram didn't give SOCIA a clear answer about this post, so SOCIA can't tell whether it went out. Check your Instagram profile before posting it again.";
 /** What that publisher answers when the media is still being processed. Every other in-flight answer means "not confirmed yet". */
 export const IG_STILL_PROCESSING = "still processing";
-/** Shown after Publish now when the post is in flight for any reason other than processing. The publisher job reads it again by itself. */
-export const IG_NOT_CONFIRMED_YET = "Instagram hasn't confirmed this post yet. SOCIA checks again within a few minutes, and the calendar shows the result.";
+/**
+ * Shown after Publish now when the post is in flight for any reason other than processing. The publisher job reads it
+ * again by itself where that job is set up; the sentence promises no time, because the job may be missing or held back.
+ */
+export const IG_NOT_CONFIRMED_YET = "Instagram hasn't confirmed this post yet. The calendar shows the result.";
