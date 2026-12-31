@@ -27,22 +27,69 @@ with a five-minute clock from the moment they arrive.
 2. **The published date.** The live page says "Join by January 20, 2027". Replacing that offer before the 21st
    withdraws a stated term for anyone who read it and comes back. That happened once (November). Noah decides.
 
-## Decisions Noah owes (asked 2026-12-31)
-- [ ] Start: January 21, 2027 (when the published offer ends as stated), or as soon as this merges.
-- [ ] What "join in 5 minutes" means: create an account in time (then how long to subscribe), or pay in time.
-- [ ] How long the 50% lasts: while subscribed, a fixed number of months, or the first month.
-- [ ] After a visitor's five minutes: gone for good, or offered again after a set time.
+## Noah's decisions (2026-12-31, answered in the session)
+- Start: **as soon as it merges.** He was told this ends the published "join by January 20" offer early.
+- Joining: **create an account inside the five minutes, then 24 hours to subscribe** at the offer.
+- Discount: **50% off the first 3 months**, then the standard price.
+- After the five minutes: **gone for good** for that visitor.
+- He added "also make the wait trial 3 days for when they have to pay". Not clear whether that is the Growth free
+  trial (7 days today, lib/trial.ts) or the 24 hours above. **Asked; not built. Do not change lib/trial.ts.**
 
-## Build, once decided
-- [ ] `lib/visitOffer.ts` (pure): window length, state from a start time and now, terms text. Tests.
-- [ ] Signed cookie set on the first public page view (middleware or a small route); never reset while it exists.
-- [ ] Sign-up records "joined inside the window" on the profile (server checks the signed cookie). SQL file if a
-      column is needed; Noah runs it.
-- [ ] Checkout: the half price only for an account that qualified and is still inside its time to subscribe;
-      otherwise the standard price. Existing members keep their price. Waitlist coupon and trial rules restated.
-- [ ] Homepage, /pricing, onboarding: standard prices by default; the offer with its clock and terms only while the
-      visitor's window is open. Reduced motion: the clock still counts, nothing else moves. Screen readers: the time
-      left is not announced every second.
-- [ ] lib/billingCheck.ts still verifies both Stripe prices exist.
-- [ ] Tests, browser checks (signed out and in, phone and desktop, light and dark, keyboard), sentinel, qa.
-- [ ] Pull request only on Noah's word. Nothing in Stripe is created or changed by this branch.
+## Design
+**Money.** One Stripe coupon made by Noah in the Stripe Dashboard: 50% off, duration "repeating", 3 months. Its id
+goes in the env var `VISIT_OFFER_COUPON_ID` (Vercel, by Noah). Checkout puts it on the plan's standard monthly
+price. Until the id is set and Stripe confirms the coupon is exactly that, the offer is shown to nobody and
+everyone pays the standard price: nothing is promised that checkout can't give. This branch creates nothing in
+Stripe. 50% of $39.99, $69.99, $99.99, $159.99 rounds to $19.99, $34.99, $49.99, $79.99 under round-to-nearest;
+Noah confirms the figure on the first test checkout.
+
+**The launch offer ends** when this is live: `LAUNCH_ENDS_AT` moves to a past moment, so `launchOn()` is false.
+Members on a launch price keep it (Stripe keeps a subscription's price; `isLaunchPrice` unchanged). Every text that
+states January 20 or 21, 2027 as a current term is corrected.
+
+**The visitor's window.** Cookie `socia_offer` = `v1.<startMs>.<hmac>`, httpOnly, SameSite=Lax, Secure in
+production, 400 days, signed like lib/studioClips/refToken.ts (key from SUPABASE_SERVICE_ROLE_KEY, message
+`visit-offer:<startMs>`). `POST /api/offer` sets it on the first call and never restarts a valid one; a cookie that
+fails its signature is replaced (no better than clearing cookies). The window is 5 minutes from `startMs`.
+
+**The claim.** An account qualifies when its auth `created_at` is inside the window (plus 60 seconds for the form
+to send). The claim is stored by the server as a `product_events` row (`visit_offer_claimed`, props `{ started_at,
+until }`, `until` = account creation + 24 hours); the browser can't insert there. It is written the first time
+`/api/offer` or checkout sees the qualifying account with its cookie, and read back without the cookie afterwards,
+so a second device works. An account created outside a window never qualifies.
+
+**Checkout** (monthly only, first subscription only: same history test as the trial). Valid, unexpired claim and a
+ready coupon: `discounts: [{ coupon }]` on the standard price, no code box, metadata `visit_offer`. Claim valid but
+coupon not ready: refuse, charge nothing, say so. The claim wins over the waitlist first-100 code (Checkout takes
+one discount; the on-screen promise is kept; their personal code stays unused for later). The Growth trial still
+applies as today.
+
+**Screens.** Standard prices everywhere by default. While a visitor's window is open: the offer, the time left and
+the terms on the homepage and /pricing, and each paid plan's card shows the standard price crossed out, the half
+price "for your first 3 months", then the standard price. Signed in with a claim: "choose a plan by <time>" on
+/pricing, onboarding's plan step and Settings billing. After either runs out: nothing, standard prices.
+The time is plain text that updates each second: no flashing, no colour change near the end, not announced every
+second to screen readers. Terms beside it, always: "Create your free account before the time runs out, then choose
+a paid monthly plan within 24 hours. 50% off your first 3 months, then the standard price. One offer per visitor.
+When the time runs out, it does not come back."
+`components/pricing/Launch.tsx` keeps its four export names (the `home-flagship` branch imports them) and renders
+the new offer, so neither homepage file needs more than it has.
+
+## Build
+- [ ] `lib/visitOffer.ts` (pure, client-safe) and tests: lengths, window state, qualifying, claim end, offer price
+- [ ] `lib/visitOfferServer.ts`: cookie sign and verify, coupon id and readiness (cached a few minutes), claim read
+      and write through the service client; tests for sign, verify, tamper
+- [ ] `app/api/offer/route.ts` (POST, no-store): off | open | over | claimed | expired, with the times and the
+      server's clock
+- [ ] Checkout uses the claim; the decision is one pure function with tests
+- [ ] `lib/launch.ts` end moved to the past; texts and tests that state the old dates corrected
+- [ ] `lib/billingCheck.ts`: a line for the coupon (missing, wrong percent, wrong duration)
+- [ ] Offer components; homepage, /pricing, onboarding plan step, Settings billing
+- [ ] `ProductEventName` gains `visit_offer_claimed` (check supabase/*.sql for a name constraint; if there is one,
+      add a SQL file for Noah and say so)
+- [ ] Types, lint, the tests touched, `lib/antiSlop.test.ts`, `lib/designBudget.test.ts` (baseline never raised)
+- [ ] Browser checks, sentinel, qa. Pull request only on Noah's word.
+
+## Noah has to do, before it can work live
+- Make the coupon in Stripe (50% off, repeating, 3 months) and put its id in Vercel as `VISIT_OFFER_COUPON_ID`.
+- Say what "wait trial 3 days" means.
