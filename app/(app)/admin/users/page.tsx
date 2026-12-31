@@ -35,7 +35,7 @@ export default async function UsersAdminPage() {
         title="Users"
         sub={s ? `${count(s.total)} ${s.total === 1 ? "account" : "accounts"}, newest first. Only admins see this page.` : `${why} Only admins see this page.`}
       />
-      <p><Link href="/admin/signups">See where new sign-ups stop</Link></p>
+      <p><Link className="s-link" href="/admin/signups">See where new sign-ups stop</Link></p>
       <KpiStrip cols={4}>
         <KpiCell label="Accounts" value={s ? count(s.total) : null} reason={why} />
         <KpiCell label="Signed up in the last 7 days" value={s ? count(s.last7) : null} reason={why} />

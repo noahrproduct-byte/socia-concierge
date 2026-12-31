@@ -4,8 +4,9 @@
 //
 // Getting started and paying are counted apart because they are not one line:
 // the last setup step offers the paid plans, so a person can open checkout
-// before setup is finished. "Stopped here" is counted person by person (did
-// the step before, not this one), so it is never a subtraction of two totals.
+// before setup is finished. "Stopped" is each person's furthest point, so
+// everyone is counted once at most, and a person who skipped connecting (setup
+// allows it) and carried on did not stop there.
 import { isLiveSubscription, type AuthUserFact, type ProfileFact } from "./adminUsers";
 import { STEPS, STEP_LABEL, resumeStep, type Step } from "./onboarding";
 
@@ -26,20 +27,23 @@ export type SignupFacts = {
   members: Set<string> | null;
 };
 
-export type Count = { n: number; /** Did the step before, but not this one. */ stopped: number | null } | null;
+export type Count = { n: number; /** Got this far, but did not do this step. */ stopped: number | null } | null;
 export type PersonRow = { id: string; email: string | null; createdAt: string; got: string | null };
 
 export type SignupSteps = {
   total: number;
   /** Left out: SOCIA's own admins, and people who only joined someone else's brand. */
   leftOut: number;
+  /** False when a read failed, so people who only joined a brand can't be told apart and are counted. */
+  joinedKnown: boolean;
+  signedIn: Count;
   connected: Count;
   finished: Count;
   planned: Count;
   checkout: Count;
   paid: Count;
   trials: number | null;
-  /** Of the accounts that have not finished setup, the step each would come back to. */
+  /** Of the accounts that signed in but have not finished setup, the step each would come back to. */
   waiting: { step: Step; label: string; n: number }[] | null;
   people: PersonRow[];
 };
@@ -60,13 +64,6 @@ export function signupSteps(f: SignupFacts & { users: AuthUserFact[] }, period: 
     const age = now.getTime() - Date.parse(u.createdAt);
     return Number.isFinite(age) && (period === 0 || age < period * DAY);
   });
-  const people = recent
-    .filter((u) => {
-      if (admins.includes(u.email?.trim().toLowerCase() ?? "")) return false;
-      return !(f.members?.has(u.id) && !setupBy.has(u.id) && !f.connected?.has(u.id));
-    })
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-
   const done = {
     connected: f.connected && ((id: string) => f.connected!.has(id)),
     // An account with no saved progress finished the setup that came before progress was kept if it has a niche (needsOnboarding).
@@ -82,48 +79,72 @@ export function signupSteps(f: SignupFacts & { users: AuthUserFact[] }, period: 
       return Boolean(plan && plan !== "free" && isLiveSubscription(p?.subscriptionStatus));
     }),
   };
-  type Did = ((id: string) => boolean) | null;
-  const count = (did: Did, before: Did): Count =>
-    did && { n: people.filter((u) => did(u.id)).length, stopped: before && people.filter((u) => before(u.id) && !did(u.id)).length };
+  // Only an account with nothing of its own is left out as a member. When any of those reads failed, nobody is.
+  const joinedKnown = Boolean(f.members && done.connected && done.finished && done.planned && done.paid);
+  const onlyJoined = (id: string) =>
+    joinedKnown && f.members!.has(id) && !setupBy.has(id) && !done.connected!(id) && !done.finished!(id) && !done.planned!(id) && !done.paid!(id);
+  const people = recent
+    .filter((u) => !admins.includes(u.email?.trim().toLowerCase() ?? "") && !onlyJoined(u.id))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
-  const { finished, paid } = done;
+  const stepOf = (id: string): Step => {
+    const latest = [...(setupBy.get(id) ?? [])].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+    return resumeStep(latest ? { step: latest.step, answers: null, completed_at: null } : null);
+  };
+  /** The step each person stopped before; null once they have a Content Plan. */
+  const stop = (u: AuthUserFact): "signedIn" | "connected" | "finished" | "planned" | null => {
+    if (done.planned!(u.id)) return null;
+    if (done.finished!(u.id)) return "planned";
+    if (done.connected!(u.id) || stepOf(u.id) !== "connect") return "finished";
+    return u.lastSignInAt ? "connected" : "signedIn";
+  };
+  const stops = done.connected && done.finished && done.planned ? people.map(stop) : null;
+  const at = (step: ReturnType<typeof stop>) => stops && stops.filter((x) => x === step).length;
+
+  type Did = ((id: string) => boolean) | null;
+  const count = (did: Did, stopped: number | null): Count => did && { n: people.filter((u) => did(u.id)).length, stopped };
+
+  const { finished, paid, checkout } = done;
   const steps = new Map<Step, number>();
   if (finished) {
     for (const u of people) {
-      if (finished(u.id)) continue;
-      const latest = [...(setupBy.get(u.id) ?? [])].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-      const step = resumeStep(latest ? { step: latest.step, answers: null, completed_at: null } : null);
+      if (finished(u.id) || (!u.lastSignInAt && !setupBy.has(u.id))) continue;
+      const step = stepOf(u.id);
       steps.set(step, (steps.get(step) ?? 0) + 1);
     }
   }
 
   const allRead = Object.values(done).every(Boolean);
-  const got = (id: string): string | null =>
+  const got = ({ id, lastSignInAt }: AuthUserFact): string | null =>
     !allRead ? null
     : done.paid!(id) ? "Has a paid plan"
     : done.checkout!(id) ? "Opened checkout"
     : done.planned!(id) ? "Got a Content Plan"
     : done.finished!(id) ? "Finished setup"
     : done.connected!(id) ? "Connected an account"
-    : "Signed up only";
+    : lastSignInAt || setupBy.has(id) ? "Signed in"
+    : "Never signed in";
 
   return {
     total: people.length,
     leftOut: recent.length - people.length,
-    connected: count(done.connected, () => true),
-    finished: count(done.finished, done.connected),
-    planned: count(done.planned, done.finished),
-    checkout: count(done.checkout, null),
-    paid: count(done.paid, done.checkout),
+    joinedKnown,
+    signedIn: { n: people.filter((u) => u.lastSignInAt).length, stopped: at("signedIn") },
+    connected: count(done.connected, at("connected")),
+    finished: count(finished, at("finished")),
+    planned: count(done.planned, at("planned")),
+    checkout: count(checkout, null),
+    paid: count(paid, checkout && paid && people.filter((u) => checkout(u.id) && !paid(u.id)).length),
     trials: paid && people.filter((u) => paid(u.id) && profileBy.get(u.id)?.subscriptionStatus === "trialing").length,
     waiting: finished && STEPS.map((step) => ({ step, label: STEP_LABEL[step], n: steps.get(step) ?? 0 })).filter((s) => s.n > 0),
-    people: people.map((u) => ({ id: u.id, email: u.email, createdAt: u.createdAt, got: got(u.id) })),
+    people: people.map((u) => ({ id: u.id, email: u.email, createdAt: u.createdAt, got: got(u) })),
   };
 }
 
 /** The getting-started step that loses the most people. Null when a step couldn't be read, nobody stopped, or two tie. */
 export function biggestStop(s: SignupSteps): { step: string; stopped: number } | null {
   const all = [
+    { step: "signing in", c: s.signedIn },
     { step: "connecting an account", c: s.connected },
     { step: "finishing setup", c: s.finished },
     { step: "getting a Content Plan", c: s.planned },

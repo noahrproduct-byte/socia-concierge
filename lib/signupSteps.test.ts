@@ -3,7 +3,7 @@ import type { AuthUserFact } from "./adminUsers";
 import { biggestStop, parsePeriod, signupSteps, type SignupFacts } from "./signupSteps";
 
 const now = new Date("2026-12-31T12:00:00Z");
-const user = (id: string, createdAt = "2026-12-30T00:00:00Z") => ({ id, email: `${id}@example.com`, createdAt, lastSignInAt: null });
+const user = (id: string, createdAt = "2026-12-30T00:00:00Z") => ({ id, email: `${id}@example.com`, createdAt, lastSignInAt: createdAt as string | null });
 const setup = (userId: string, step: string, completedAt: string | null = null, updatedAt = "2026-12-30T01:00:00Z") => ({ userId, step, completedAt, updatedAt });
 const facts = (ids: string[], f: Partial<SignupFacts> = {}): SignupFacts & { users: AuthUserFact[] } => ({
   profiles: [], connected: new Set<string>(), setup: [], planned: new Set<string>(), checkout: new Set<string>(), members: new Set<string>(), ...f, users: ids.map((i) => user(i)),
@@ -22,10 +22,19 @@ describe("signupSteps", () => {
     expect(s.waiting).toEqual([{ step: "connect", label: "Connect", n: 1 }, { step: "goal", label: "Your goals", n: 1 }]);
   });
 
-  it("counts people who skipped connecting without a negative or false stop", () => {
-    const s = run(facts(["a"], { setup: [setup("a", "plan", "2026-12-30T02:00:00Z")] }));
+  it("doesn't count people who skipped connecting and carried on as stopped there", () => {
+    const s = run(facts(["done", "midway"], { setup: [setup("done", "plan", "2026-12-30T02:00:00Z"), setup("midway", "goal")] }));
+    expect(s.connected).toEqual({ n: 0, stopped: 0 });
+    expect(s.finished).toEqual({ n: 1, stopped: 1 });
+    expect(s.planned).toEqual({ n: 0, stopped: 1 });
+  });
+
+  it("counts people who never signed in apart from the Connect screen", () => {
+    const s = run({ ...facts([]), users: [{ ...user("a"), lastSignInAt: null }, user("b")] });
+    expect(s.signedIn).toEqual({ n: 1, stopped: 1 });
     expect(s.connected).toEqual({ n: 0, stopped: 1 });
-    expect(s.finished).toEqual({ n: 1, stopped: 0 });
+    expect(s.waiting).toEqual([{ step: "connect", label: "Connect", n: 1 }]);
+    expect(s.people.map((p) => p.got).sort()).toEqual(["Never signed in", "Signed in"]);
   });
 
   it("counts checkout apart from setup, and paid as live subscriptions only", () => {
@@ -53,6 +62,18 @@ describe("signupSteps", () => {
     const s = run(facts(["admin", "joined", "own", "x"], { members: new Set(["joined", "own"]), connected: new Set(["own"]) }), 30, ["admin@example.com"]);
     expect(s).toMatchObject({ total: 2, leftOut: 2 });
     expect(s.people.map((p) => p.id).sort()).toEqual(["own", "x"]);
+  });
+
+  it("keeps a member who pays or has a plan of their own", () => {
+    const s = run(facts(["pays", "plans", "joined"], { members: new Set(["pays", "plans", "joined"]), planned: new Set(["plans"]), profiles: [profile("pays", "pro", "active")] }));
+    expect(s).toMatchObject({ total: 2, leftOut: 1 });
+  });
+
+  it("counts members, and says so, when a read failed", () => {
+    for (const lost of ["members", "setup", "connected", "planned", "profiles"] as const) {
+      const s = run(facts(["joined", "own"], { members: new Set(["joined", "own"]), setup: [setup("own", "goal")], [lost]: null }));
+      expect(s, lost).toMatchObject({ total: 2, leftOut: 0, joinedKnown: false });
+    }
   });
 
   it("keeps to the period", () => {

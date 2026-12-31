@@ -16,12 +16,12 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
   const row = (label: string, c: Count) => (
     <tr>
       <td>{label}</td>
-      <td className="num">{c ? num(c.n) : "Not available"}</td>
-      <td className="num">{c?.stopped == null ? "Not available" : num(c.stopped)}</td>
+      {c ? <><td className="num">{num(c.n)}</td><td className="num">{c.stopped == null ? "Unknown" : num(c.stopped)}</td></> : <td className="num" colSpan={2}>Unknown</td>}
     </tr>
   );
   const most = biggestStop(s);
-  const out = s.leftOut ? ` Left out: ${num(s.leftOut)} ${s.leftOut === 1 ? "account" : "accounts"} belonging to SOCIA's admins or to people who only joined someone else's brand.` : "";
+  const whose = s.joinedKnown ? "SOCIA's admins or to people who only joined someone else's brand" : "SOCIA's admins";
+  const out = `${s.joinedKnown ? "" : " Something couldn't be read, so people who only joined someone else's brand are counted here too."}${s.leftOut ? ` Left out: ${num(s.leftOut)} ${s.leftOut === 1 ? "account" : "accounts"} belonging to ${whose}.` : ""}`;
 
   if (s.total === 0) return <Card><Empty>No sign-ups in this period.{out}</Empty></Card>;
 
@@ -29,7 +29,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
     <>
       <KpiStrip cols={4}>
         <KpiCell label="Signed up" value={num(s.total)} />
-        {kpi("Connected an account", s.connected)}
+        {kpi("Has an account connected", s.connected)}
         {kpi("Finished setup", s.finished)}
         {kpi("Has a paid plan", s.paid, s.trials ? `${num(s.trials)} in a free trial` : undefined)}
       </KpiStrip>
@@ -42,13 +42,14 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
             <table className="s-table">
               <thead><tr><th scope="col">Step</th><th scope="col" className="num">Did it</th><th scope="col" className="num">Stopped</th></tr></thead>
               <tbody>
-                {row("Connected an account", s.connected)}
+                {row("Signed in", s.signedIn)}
+                {row("Has an account connected", s.connected)}
                 {row("Finished setup", s.finished)}
                 {row("Got a Content Plan", s.planned)}
               </tbody>
             </table>
           </TableWrap>
-          <CardSource>Stopped: did the step before it, but not this one.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
+          <CardSource>Stopped: got this far, but didn't do this step. People who skip connecting and carry on are not counted as stopped.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
         </Card>
 
         <Card>
@@ -56,20 +57,20 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
           <TableWrap>
             <table className="s-table">
               <tbody>
-                <tr><td>Opened checkout</td><td className="num">{s.checkout ? num(s.checkout.n) : "Not available"}</td></tr>
-                <tr><td>Opened checkout, no paid plan now</td><td className="num">{s.paid?.stopped == null ? "Not available" : num(s.paid.stopped)}</td></tr>
-                <tr><td>Has a paid plan now</td><td className="num">{s.paid ? num(s.paid.n) : "Not available"}</td></tr>
+                <tr><td>Opened checkout</td><td className="num">{s.checkout ? num(s.checkout.n) : "Unknown"}</td></tr>
+                <tr><td>Opened checkout, no paid plan now</td><td className="num">{s.paid?.stopped == null ? "Unknown" : num(s.paid.stopped)}</td></tr>
+                <tr><td>Has a paid plan now</td><td className="num">{s.paid ? num(s.paid.n) : "Unknown"}</td></tr>
               </tbody>
             </table>
           </TableWrap>
-          <CardSource>Counted apart from setup, because plans are offered before setup ends. A paid plan includes free trials; people who cancelled are not in it.</CardSource>
+          <CardSource>Counted apart from setup, because plans are offered before setup ends. A paid plan includes free trials; people who cancelled are not in it. Checkouts are known since October 3, 2026.</CardSource>
         </Card>
       </CardGrid>
 
       <CardGrid cols={2} style={{ marginTop: "var(--sp-5)" }}>
         <Card>
           <CardHeader title="Setup not finished" />
-          {s.waiting == null ? <Unavailable reason="Setup progress couldn't be read." /> : s.waiting.length === 0 ? <p>Everyone who signed up finished setup.</p> : (
+          {s.waiting == null ? <Unavailable reason="Setup progress couldn't be read." /> : s.waiting.length === 0 ? <p>Everyone who signed in finished setup.</p> : (
             <TableWrap>
               <table className="s-table">
                 <thead><tr><th scope="col">Waiting on this screen</th><th scope="col" className="num">People</th></tr></thead>
@@ -77,7 +78,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
               </table>
             </TableWrap>
           )}
-          <CardSource>Connect also holds people who never saved anything after signing up.</CardSource>
+          <CardSource>People who signed in but saved nothing are on Connect. People who never signed in are not here.</CardSource>
         </Card>
 
         <Card>
@@ -93,7 +94,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
             <thead><tr><th scope="col">Person</th><th scope="col">Furthest step</th></tr></thead>
             <tbody>
               {s.people.slice(0, SHOWN).map((p) => (
-                <tr key={p.id}><td>{p.email ?? "No email on the account"}<span className="sub">Signed up {day(p.createdAt)}</span></td><td>{p.got ?? "Not available"}</td></tr>
+                <tr key={p.id}><td style={{ overflowWrap: "anywhere" }}>{p.email ?? "No email on the account"}<span className="sub">Signed up {day(p.createdAt)}</span></td><td>{p.got ?? "Unknown"}</td></tr>
               ))}
             </tbody>
           </table>

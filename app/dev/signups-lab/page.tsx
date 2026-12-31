@@ -15,7 +15,7 @@ export default async function SignupsLab({ searchParams }: { searchParams: Promi
   const at = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
   const has = (n: number) => (unread ? null : new Set(ids.slice(0, n)));
   const s = signupSteps({
-    users: ids.map((id, i) => ({ id, email: `${id}@example.com`, createdAt: at(20 * i + 2), lastSignInAt: null })),
+    users: ids.map((id, i) => ({ id, email: `${id}@example.com`, createdAt: at(20 * i + 2), lastSignInAt: i < 16 ? at(1) : null })),
     profiles: unread ? null : ids.map((userId, i) => ({ userId, plan: i < 2 ? "growth" : "free", subscriptionStatus: i === 0 ? "active" : i === 1 ? "trialing" : null, niche: null })),
     connected: has(11),
     setup: unread ? null : ids.slice(0, 13).map((userId, i) => ({ userId, step: i < 8 ? "plan" : i < 11 ? "goal" : "connect", completedAt: i < 8 ? at(1) : null, updatedAt: at(1) })),
