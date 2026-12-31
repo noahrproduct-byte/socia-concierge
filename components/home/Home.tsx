@@ -85,7 +85,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
               <h1 id="hm-h1" className="hm-h1">
                 Your entire AI social media team. <em>In one place.</em>
               </h1>
-              <p className="hm-lead">SOCIA researches your market, plans your week, edits your videos and manages your posts.</p>
+              <p className="hm-lead">For creators and businesses. SOCIA researches your market, plans your week, edits your videos and manages your posts.</p>
               <div className="hm-hero-cta">
                 <Link href={startHref} className="hm-btn hm-btn--primary hm-btn--lg">
                   {startLabel} <ArrowRight aria-hidden />

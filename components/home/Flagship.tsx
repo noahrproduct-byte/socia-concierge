@@ -5,6 +5,7 @@ import FeatureIcon from "@/components/marketing/FeatureIcon";
 import { featureBySlug, planSentence } from "@/lib/marketing/features";
 import { FEATURE_MIN_PLAN, PLANS, PLAN_ORDER } from "@/lib/plans";
 import { offlineReason } from "@/lib/platformStatus";
+import { CATEGORY_INFO } from "@/lib/studio";
 import ManagerDemo from "./ManagerDemo";
 import ReelDemo from "./ReelDemo";
 import "./flagship.css";
@@ -37,10 +38,10 @@ function Head({ id, title, line, slug, plan }: { id: string; title: string; line
 }
 
 const JOBS: { icon: LucideIcon; did: string; what: string }[] = [
-  { icon: Search, did: "Researched", what: "3 rising ideas" },
+  { icon: Search, did: "Researched", what: "2 rising ideas" },
   { icon: CalendarCheck, did: "Planned", what: "3 videos this week" },
   { icon: Clapperboard, did: "Edited", what: "4 clips into 1 Reel" },
-  { icon: ChartColumn, did: "Learned", what: "Process videos win" },
+  { icon: ChartColumn, did: "Learned", what: "Reels do best" },
 ];
 
 /** The first thing under the promise: a finished video and the work behind it. */
@@ -66,7 +67,7 @@ export function Manager() {
   return (
     <section className="hm-section" id="manager" aria-labelledby="hf-manager">
       <div className="hm-wrap">
-        <Head id="hf-manager" title="Meet your AI social media manager." line="It knows your business. Ask it anything, and it gets to work." />
+        <Head id="hf-manager" title="Meet your AI social media manager." line="It knows your business. Ask for a plan, your results or a change of direction." />
         <ManagerDemo />
         <p className="hf-note">Example conversation</p>
       </div>
@@ -156,7 +157,12 @@ export function Clipper() {
   );
 }
 
-const SCORES: [string, number][] = [["Hook", 58], ["Pacing", 81], ["Visual interest", 88]];
+/** Written notes in the rater's own categories (lib/studio.ts CATEGORY_INFO). No scores: a number needs its method beside it. */
+const NOTES: { label: string; note: string; fix?: boolean }[] = [
+  { label: CATEGORY_INFO.hook.label, note: "The pizza shows up two seconds in. Nothing moves before it.", fix: true },
+  { label: CATEGORY_INFO.pacing.label, note: "The shot changes often. No slow stretch." },
+  { label: CATEGORY_INFO.visual.label, note: "Close framing, warm light, one clear subject." },
+];
 const RISING = [
   { img: "pepperoni", x: "4.9×", what: "Close-up, no talking" },
   { img: "stretch", x: "3.2×", what: "One take, one skill" },
@@ -186,16 +192,15 @@ export function Insight() {
             <div className="hf-rate">
               <Still src={`${F}/box.jpg`} />
               <dl>
-                {SCORES.map(([k, v]) => (
-                  <div key={k} className={v < 70 ? "is-low" : undefined}>
-                    <dt>{k}</dt>
-                    <dd>{v}<span> of 100</span></dd>
-                    <i aria-hidden><u style={{ width: `${v}%` }} /></i>
+                {NOTES.map((n) => (
+                  <div key={n.label} className={n.fix ? "is-low" : undefined}>
+                    <dt>{n.label}</dt>
+                    <dd>{n.note}</dd>
                   </div>
                 ))}
               </dl>
             </div>
-            <p className="hf-next"><span>Fix first</span> Put your hook on screen in the first second.</p>
+            <p className="hf-next"><span>Fix first</span> Open on the pizza. Cut the first two seconds.</p>
           </article>
         </div>
         <p className="hf-note">Examples. Trend research starts on {PLANS[FEATURE_MIN_PLAN[featureBySlug("trend-discovery")!.gate!]].name}.{" "}

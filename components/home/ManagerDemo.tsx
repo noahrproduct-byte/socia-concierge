@@ -5,13 +5,14 @@ import { Clock } from "lucide-react";
 
 // An example conversation with SOCIA Manager. The
 // three questions are the three things it does (components/manager): it builds
-// the week in the Planner, reads results against the account's own usual, and
+// the week in the Planner, compares the account's post formats with its own
+// median the way lib/manager/overview.ts words it (format, multiple, post count), and
 // proposes a change to the brand's growth priorities, which
 // waits for approval (lib/manager/changes.ts, field "goals"). The answers are written here; no AI is called.
 
 const ASKS = [
-  { id: "plan", ask: "Plan my week", answer: "Three videos. You can film them all in one morning." },
-  { id: "results", ask: "What's working?", answer: "Videos of you making the food. Do more of those." },
+  { id: "plan", ask: "Plan my week", answer: "Three videos this week, each with a shot list." },
+  { id: "results", ask: "What's working?", answer: "Reels. They get 1.8× your median views on Instagram." },
   { id: "goal", ask: "We want more weekday lunches", answer: "Here's the new goal. Once you approve it, your next plan aims for it." },
 ] as const;
 
@@ -19,6 +20,13 @@ const WEEK = [
   { day: "Mon", title: "Pressing the dough", img: "press" },
   { day: "Wed", title: "The hand stretch", img: "stretch" },
   { day: "Fri", title: "Loading a pepperoni", img: "pepperoni" },
+];
+
+/** Example rows in the shape the Manager reports: each format against the account's median, with its post count. */
+const FORMATS = [
+  { format: "Reels", posts: 14, multiple: 1.8 },
+  { format: "Carousels", posts: 6, multiple: 0.9 },
+  { format: "Photos", posts: 5, multiple: 0.6 },
 ];
 
 export default function ManagerDemo() {
@@ -50,11 +58,15 @@ export default function ManagerDemo() {
           {a.id === "results" && (
             <>
               <dl className="hf-cmp">
-                <div><dt>Making the food</dt><dd>1.8× your usual views</dd><i style={{ width: "100%" }} /></div>
-                <div><dt>Talking to camera</dt><dd>1.1× your usual views</dd><i style={{ width: "61%" }} /></div>
-                <div><dt>Menu photos</dt><dd>0.7× your usual views</dd><i style={{ width: "39%" }} /></div>
+                {FORMATS.map((f) => (
+                  <div key={f.format} className={f.multiple > 1 ? "is-up" : undefined}>
+                    <dt>{f.format} <span>{f.posts} posts</span></dt>
+                    <dd>{f.multiple}× your median views</dd>
+                    <i style={{ width: `${Math.round((f.multiple / FORMATS[0].multiple) * 100)}%` }} />
+                  </div>
+                ))}
               </dl>
-              <p className="hf-then">So all three of this week&apos;s videos show you making it.</p>
+              <p className="hf-then">So this week&apos;s plan is three Reels.</p>
             </>
           )}
           {a.id === "goal" && (

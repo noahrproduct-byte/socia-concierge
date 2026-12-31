@@ -58,20 +58,26 @@ Results, assistants. The unused ones and their styles are deleted; FeatureExplor
 
 ### Fixes for a third round
 Must-fix
-- [ ] Manager "What's working?": compare post formats the way the product does (lib/intel/overview.ts `whatWorks`,
+- [x] Manager "What's working?": compare post formats the way the product does (lib/intel/overview.ts `whatWorks`,
       lib/manager/overview.ts `working`): "Reels get 1.8x your median views on Instagram (14 posts)", with the post
       count on every row, and colour rows above 1x apart from rows below it.
-- [ ] Rating card: no bare scores. Replace Hook 58, Pacing 81, Visual interest 88 with the rater's written notes per
+- [x] Rating card: no bare scores. Replace Hook 58, Pacing 81, Visual interest 88 with the rater's written notes per
       category (the categories are real: lib/studio.ts `CATEGORY_INFO`), or give /features/video-rater the method,
       inputs and a sample. The first is smaller.
 Should-fix
 - [ ] Hero: "Edited: 4 clips into 1 Reel" sits beside a Reel cut by hand. Best fix is one real make through SOCIA from
       the same four clips (3 credits, Noah's word), then the caveat goes. Otherwise drop the row's claim.
-- [ ] Name both audiences once (standard section 11): creators and businesses.
-- [ ] "Ask it anything, and it gets to work" narrows to what the Manager does: plans, results, changes of direction.
+      NOT DONE, and no make was run: Noah dropped the pizza clips (next section), and the make screen priced it at
+      54 credits (51 to watch four new clips, 3 to make), not 3. Settle this row with the new footage.
+- [x] Name both audiences once (standard section 11): creators and businesses.
+- [x] "Ask it anything, and it gets to work" narrows to what the Manager does: plans, results, changes of direction.
 Nits
-- [ ] "3 rising ideas" in the hero, two shown in the research card.
-- [ ] "You can film them all in one morning" against a Planner that shows Monday already posted.
+- [x] "3 rising ideas" in the hero, two shown in the research card.
+- [x] "You can film them all in one morning" against a Planner that shows Monday already posted.
+
+Third round, 2026-12-31 (afternoon): the ticked items are in one commit, with the pizza wording kept for the footage
+swap to replace. Types, lint and the guard tests (29) pass; seen in the browser at 320, 375 and 1280. Sentinel and qa
+have NOT run on it: they run once, on the page with the new footage.
 
 ## Footage change (Noah, 2026-12-31)
 

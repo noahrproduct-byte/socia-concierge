@@ -46,9 +46,11 @@
 .hf-mini img { width: 36px; height: 48px; object-fit: cover; border-radius: var(--hm-r-badge); }
 .hf-cmp { margin: 0; display: grid; gap: 20px; }
 .hf-cmp div { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: var(--hm-fs-body); }
-.hf-cmp dd { margin: 0; color: var(--hm-ink); }
-.hf-cmp i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--hm-accent); }
-.hf-cmp div + div i { background: #dcdad4; }
+.hf-cmp dt span { display: block; font-size: var(--hm-fs-sm); color: var(--hm-ash); }
+.hf-cmp dd { margin: 0; color: var(--hm-ink); text-align: right; }
+.hf-cmp i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: #dcdad4; }
+.hf-cmp .is-up i { background: var(--hm-accent); }
+.hf-cmp .is-up dd { font-weight: 600; }
 .hf-saved { display: flex; align-items: flex-start; gap: 10px; margin: 0; color: var(--hm-ink); font-size: var(--hm-fs-body); }
 .hf-saved svg { width: 18px; height: 18px; color: var(--hm-accent); flex: none; }
 .hf-then { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--hm-rule); color: var(--hm-ink); font-size: var(--hm-fs-body); }
@@ -94,12 +96,10 @@
 .hf-rate { display: grid; grid-template-columns: 2fr 3fr; gap: 16px; align-items: center; }
 .hf-rate img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--hm-r-btn); }
 .hf-rate dl { margin: 0; display: grid; gap: 20px; }
-.hf-rate dl div { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: baseline; }
-.hf-rate dd { margin: 0; font-size: var(--hm-fs-sub); font-weight: 600; color: var(--hm-ink); font-variant-numeric: tabular-nums; }
-.hf-rate dd span { font-size: var(--hm-fs-label); font-weight: 400; color: var(--hm-smoke); }
-.hf-rate i { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--hm-recessed); overflow: hidden; }
-.hf-rate u { display: block; height: 100%; background: var(--hm-mist); }
-.hf-rate .is-low u { background: #c2410c; }
+.hf-rate dl div { display: grid; gap: 4px; padding-left: 12px; border-left: 2px solid var(--hm-rule); }
+.hf-rate dt { font-size: var(--hm-fs-sm); color: var(--hm-ash); }
+.hf-rate dd { margin: 0; font-size: var(--hm-fs-body); line-height: 1.4; color: var(--hm-ink); }
+.hf-rate .is-low { border-left-color: #c2410c; }
 .hf-next { margin: 0; padding-top: 16px; border-top: 1px solid var(--hm-rule); color: var(--hm-ink); }
 .hf-next span { display: block; font-size: var(--hm-fs-sm); color: var(--hm-ash); }
 
