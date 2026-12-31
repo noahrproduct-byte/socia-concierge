@@ -58,6 +58,8 @@ const PUBLIC_OK = new Set([
   "/api/l/[slug] POST",
   // The waitlist's live counter: one number, the count of signups, nothing about anyone (lib/waitlist/server.ts).
   "/api/waitlist/count GET",
+  // The first-visit offer's clock (lib/visitOffer.ts): starts or reads the visitor's own signed cookie, nothing about anyone. Checked below.
+  "/api/offer POST",
 ]);
 
 const routes: Record<string, () => Promise<unknown>> = (import.meta as unknown as { glob: (p: string[]) => Record<string, () => Promise<unknown>> }).glob(["../**/route.ts", "../../oauth/**/route.ts", "../../mcp/route.ts", "../../auth/**/route.ts", "../../.well-known/**/route.ts"]);
@@ -133,6 +135,7 @@ describe("every route without a signed-in user", () => {
   it("returns nothing from the routes that answer 200 when signed out", () => {
     expect(results.find((r) => r.route === "/api/profile GET")?.body).toBe(JSON.stringify({ profile: null }));
     expect(results.find((r) => r.route === "/api/plans GET")?.body).toBe(JSON.stringify({ plans: [] }));
+    expect(results.find((r) => r.route === "/api/offer POST")?.body).toBe(JSON.stringify({ status: "off" }));
   });
 
   it("refuses the cron jobs, webhooks and connect callbacks without their secret or state", () => {

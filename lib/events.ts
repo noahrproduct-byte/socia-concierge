@@ -28,13 +28,15 @@ export type ProductEventName =
   /** A person opened a brand: once a day per brand, under its owner, props.brand = workspace id or "default" (lib/backgroundAi/load.ts). Server only. */
   | "brand_opened"
   /** One scheduled job's pass through the active-brand rule, with its counts (lib/backgroundAi/load.ts). No user. Server only. */
-  | "background_ai_run";
+  | "background_ai_run"
+  /** An account created inside its visitor's five minutes holds the first-visit offer (lib/visitOfferServer.ts). Server only. */
+  | "visit_offer_claimed";
 
 export const PRODUCT_EVENT_NAMES: ProductEventName[] = [
   "free_audit_completed", "pricing_viewed", "upgrade_clicked", "checkout_started", "subscription_started",
   "subscription_upgraded", "subscription_downgraded", "subscription_cancelled", "usage_limit_reached",
   "feature_locked", "account_limit_reached", "competitor_limit_reached", "plan_keep_chosen", "ai_usage", "initial_plan",
-  "analysis_reused", "brand_opened", "background_ai_run",
+  "analysis_reused", "brand_opened", "background_ai_run", "visit_offer_claimed",
 ];
 
 export function isProductEventName(v: unknown): v is ProductEventName {

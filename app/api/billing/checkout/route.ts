@@ -9,8 +9,12 @@ import { supporterPromotionCode } from "@/lib/waitlist/discount";
 import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 import { TRIAL_DAYS, trialEligible, trialOffered } from "@/lib/trial";
+import { OFFER_MONTHS, OFFER_PERCENT_OFF, offerAtCheckout, offerCheckoutExpiresAt } from "@/lib/visitOffer";
+import { claimFor, offerStart, visitCouponId, visitCouponReady } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
+
+const OFFER_REFUSED = `Your ${OFFER_PERCENT_OFF}% off couldn't be applied, so nothing was charged. Try again in a minute, or contact us and we'll sort it out.`;
 
 // Start a Stripe Checkout for a paid plan. Body: { plan, interval }.
 // Sold through Stripe Managed Payments: Stripe (via Link) is the merchant of
@@ -88,14 +92,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ url: portal.url, portal: true });
   }
   // The Growth trial (lib/trial.ts): a first subscription only, by the profile and by Stripe.
-  const trial = trialOffered(plan, interval) && trialEligible({ hasSubscription: billing.hasSubscription, trialEnd: billing.trialEnd, stripeSubscriptions: existing ? existing.data.length : null }, true);
+  const history = { hasSubscription: billing.hasSubscription, trialEnd: billing.trialEnd, stripeSubscriptions: existing ? existing.data.length : null };
+  const trial = trialOffered(plan, interval) && trialEligible(history, true);
   // During the 50% launch offer no other discount is added on top (Noah, 2026-12-20): no code box,
   // and the waitlist's 25% (worth less than the launch price) waits until the offer ends.
   const offer = launchOn();
-  const closesAt = checkoutExpiresAt();
+  // The first-visit offer (lib/visitOffer.ts): a live claim gets the coupon on the standard price, or a
+  // refusal with nothing charged. Never the standard price in silence.
+  const claim = offer ? { state: "none" as const } : await claimFor(svc, user, offerStart(req));
+  const visit = offerAtCheckout({
+    interval,
+    now: Date.now(),
+    // With no coupon set the offer was never shown, so a claim that can't be read doesn't stop a sale.
+    claim: claim.state === "unknown" && !visitCouponId() ? { state: "none" } : claim,
+    // The trial's own history test; null when Stripe couldn't be asked.
+    firstSubscription: !trialEligible(history) ? false : existing ? trialEligible(history, true) : null,
+    couponReady: claim.state === "claimed" && (await visitCouponReady(stripe, true)),
+  });
+  if (visit.use === "refuse") {
+    console.error("[billing] first-visit offer couldn't be applied:", visit.why);
+    return NextResponse.json({ error: visit.why === "claim" ? "We couldn't check whether your account has the first-visit offer, so nothing was charged. Try again in a minute." : OFFER_REFUSED }, { status: 503 });
+  }
+  const visitCoupon = visit.use === "offer" ? visitCouponId() : null;
+  const closesAt = visit.use === "offer" ? offerCheckoutExpiresAt(visit.until, Date.now()) : checkoutExpiresAt();
   // One of the waitlist's first 100, after launch: their personal discount, applied for them
   // (Stripe takes either a set discount or a code box, not both).
-  const supporterCode = offer ? null : await supporterPromotionCode(stripe, svc, user, customer);
+  // The first-visit offer wins: it is what the screen promised, and their code stays unused for later.
+  const supporterCode = offer || visitCoupon ? null : await supporterPromotionCode(stripe, svc, user, customer);
   let session: Awaited<ReturnType<typeof stripe.checkout.sessions.create>>;
   try {
     session = await stripe.checkout.sessions.create({
@@ -104,20 +127,20 @@ export async function POST(req: Request) {
       client_reference_id: user.id,
       line_items: [{ price, quantity: 1 }],
       // The card is always collected, trial or not (Noah, 2026-12-22): a Growth trial
-      // bills the price on the pricing page after day 7 unless it is cancelled first.
+      // bills the price on the pricing page after day 3 unless it is cancelled first.
       // After the launch offer a person may enter a promotion code from SOCIA's
       // videos at checkout; codes, their discount and their end date are set in Stripe.
       payment_method_collection: "always",
-      // A page opened during the launch offer stops taking payment when the offer ends (lib/launch.ts).
+      // A page opened with an offer stops taking payment when that offer ends (lib/launch.ts, lib/visitOffer.ts).
       ...(closesAt ? { expires_at: closesAt } : {}),
       subscription_data: {
-        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}), ...(trial ? { trial: `${TRIAL_DAYS}d` } : {}) },
+        metadata: { user_id: user.id, plan, interval, ...(offer && interval === "month" ? { launch_offer: "2026-12" } : {}), ...(visitCoupon ? { visit_offer: `${OFFER_PERCENT_OFF}pct-${OFFER_MONTHS}mo` } : {}), ...(trial ? { trial: `${TRIAL_DAYS}d` } : {}) },
         ...(trial ? { trial_period_days: TRIAL_DAYS } : {}),
       },
       // Promotion codes work on monthly and yearly plans (Umar, 2026-11-21; monthly only
       // before, Noah 2026-11-17). A percent-off code comes off the whole first payment, so
       // on a yearly plan that is the year: limit a code in the Stripe Dashboard if it shouldn't.
-      ...(supporterCode ? { discounts: [{ promotion_code: supporterCode }] } : offer ? {} : { allow_promotion_codes: true }),
+      ...(visitCoupon ? { discounts: [{ coupon: visitCoupon }] } : supporterCode ? { discounts: [{ promotion_code: supporterCode }] } : offer ? {} : { allow_promotion_codes: true }),
       managed_payments: { enabled: true },
       success_url: fromOnboarding
         ? `${origin}/onboarding?billing=success&session_id={CHECKOUT_SESSION_ID}`
@@ -129,12 +152,13 @@ export async function POST(req: Request) {
     const err = e as { type?: string; code?: string; message?: string };
     console.error("[billing] checkout session failed:", err.type ?? "", err.code ?? "", err.message ?? e);
     const setup = /tax code|tax_code|managed payments|terms/i.test(err.message ?? "");
+    if (visitCoupon && !setup) return NextResponse.json({ error: OFFER_REFUSED }, { status: 502 });
     // A supporter is never quietly charged full price instead: they hear why, and nothing is charged.
     if (supporterCode && !setup) return NextResponse.json({ error: "Your early supporter discount couldn't be applied, so nothing was charged. Write to us and we'll sort it out." }, { status: 502 });
     return NextResponse.json({ error: setup ? "Checkout isn't fully set up yet. Nothing was charged; try again soon." : "Stripe couldn't start the checkout. Nothing was charged; try again." }, { status: 502 });
   }
   if (!session.url) return NextResponse.json({ error: "Stripe did not return a checkout page. Try again." }, { status: 502 });
 
-  recordEvent(supabase, user.id, "checkout_started", { plan, interval, trial });
+  recordEvent(supabase, user.id, "checkout_started", { plan, interval, trial, ...(visitCoupon ? { visit_offer: true } : {}) });
   return NextResponse.json({ url: session.url, trial });
 }

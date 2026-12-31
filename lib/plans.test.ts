@@ -15,12 +15,12 @@ const METERS = Object.keys(METER_LABEL) as MeterKey[];
 describe("plan configuration", () => {
   it("has the five confirmed plans at the confirmed prices, in order", () => {
     expect(PLAN_ORDER).toEqual(["free", "starter", "growth", "pro", "scale"]);
-    // The 50% launch offer (lib/launch.ts): launch prices to January 20, 2027, standard prices after.
+    // The 50% launch offer (lib/launch.ts): launch prices to December 30, 2026, standard prices after.
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.parse("2027-01-20T23:59:00-06:00"));
+      vi.setSystemTime(Date.parse("2026-12-30T23:59:00-06:00"));
       expect([PLANS.free, PLANS.starter, PLANS.growth, PLANS.pro, PLANS.scale].map((p) => p.priceMonthly)).toEqual([0, 19.99, 34.99, 49.99, 79.99]);
-      vi.setSystemTime(Date.parse("2027-01-21T00:00:00-06:00"));
+      vi.setSystemTime(Date.parse("2026-12-31T00:00:00-06:00"));
       expect([PLANS.free, PLANS.starter, PLANS.growth, PLANS.pro, PLANS.scale].map((p) => p.priceMonthly)).toEqual([0, 39.99, 69.99, 99.99, 159.99]);
     } finally { vi.useRealTimers(); }
     expect(PLANS.growth.popular).toBe(true);
@@ -176,7 +176,7 @@ describe("plan helpers", () => {
     expect(formatPrice(PLANS.free)).toBe("$0");
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      vi.setSystemTime(Date.parse("2027-01-05T12:00:00-06:00"));
+      vi.setSystemTime(Date.parse("2026-12-28T12:00:00-06:00"));
       expect(formatPrice(PLANS.pro)).toBe("$49.99");
       vi.setSystemTime(Date.parse("2027-02-01T12:00:00-06:00"));
       expect(formatPrice(PLANS.pro)).toBe("$99.99");

@@ -5,6 +5,7 @@ import type Stripe from "stripe";
 import { getStripe, priceIdFor, isProductId, resolvePriceId, type PaidPlan } from "./stripe";
 import { STANDARD_PRICE, launchOn, priceNowCents } from "./launch";
 import { SALE_ORDER, checkoutAvailable, type PlanId } from "./plans";
+import { readVisitCoupon, visitCouponId } from "./visitOfferServer";
 import type { BillingFacts, PriceFacts, PromoFacts } from "./billingCheck";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -46,7 +47,8 @@ export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
   };
   if (!stripe) return base;
   const paid = SALE_ORDER.filter((p): p is Exclude<PlanId, "free"> => p !== "free");
-  const [prices, yearly, hooks, portal, promos] = await Promise.all([
+  const couponId = visitCouponId();
+  const [prices, yearly, hooks, portal, promos, visitCoupon] = await Promise.all([
     Promise.all(paid.map((p) => priceFacts(stripe, p))),
     Promise.all(paid.map((p) => priceFacts(stripe, p, "year"))),
     stripe.webhookEndpoints.list({ limit: 50 }).then((r) => r.data.map((w) => ({ url: w.url, status: w.status, events: w.enabled_events })), (e) => { base.errors.push(`Webhook endpoints: ${msg(e)}`); return null; }),
@@ -75,6 +77,7 @@ export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
         couponValid: c?.valid ?? false, appliesTo: c?.applies_to?.products ?? [],
       };
     }), () => null),
+    couponId ? readVisitCoupon(stripe, couponId).then((coupon) => ({ coupon, error: null }), (e) => ({ coupon: null, error: msg(e) })) : null,
   ]);
-  return { ...base, prices, yearly, webhooks: hooks, portal, promos };
+  return { ...base, prices, yearly, webhooks: hooks, portal, promos, visitCoupon };
 }

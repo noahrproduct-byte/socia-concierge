@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assessBilling, readyToSell, SAAS_TAX_CODE, WEBHOOK_EVENTS, type BillingFacts, type PriceFacts } from "./billingCheck";
 
 // During the 50% launch offer (lib/launch.ts): checkout charges the launch price, and the standard price waits on the product.
-const NOW = Date.parse("2027-01-05T12:00:00-06:00");
-const AFTER = Date.parse("2027-01-21T00:00:00-06:00");
+const NOW = Date.parse("2026-12-28T12:00:00-06:00");
+const AFTER = Date.parse("2026-12-31T00:00:00-06:00");
 const STD: Record<string, number> = { starter: 3999, growth: 6999, pro: 9999, scale: 15999 };
 const price = (plan: PriceFacts["plan"], cents: number, extra: Partial<PriceFacts> = {}): PriceFacts => ({
   plan, configured: "product", error: null,
@@ -72,7 +72,7 @@ describe("is Stripe ready to take a payment", () => {
     const right = { ...good, portal: { ...good.portal!, productPrices: { prod_starter: ["price_starter"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } };
     expect(fixes(right)).toEqual([]);
   });
-  it("during the offer, reminds that plan switching moves to the standard prices on January 21 and that codes wait", () => {
+  it("during the offer, reminds that plan switching moves to the standard prices when it ends and that codes wait", () => {
     const f = { ...good, promos: [{ code: "SAVE10", percentOff: 10, amountOff: null, duration: "once", durationMonths: null, expiresAt: null, maxRedemptions: null, timesRedeemed: 0, couponValid: true, appliesTo: [], firstTimeOnly: false }] } as unknown as BillingFacts;
     const lines = assessBilling(f, NOW);
     expect(lines.find((l) => l.id === "portal-switch")).toMatchObject({ state: "info" });
@@ -97,7 +97,22 @@ describe("is Stripe ready to take a payment", () => {
     expect(fixes(after, AFTER)).toEqual([]);
     expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")).toMatchObject({ state: "info" });
     expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")?.detail).toContain("Starter");
+    // The launch offer's terms promised its members plan changes at launch prices to this day.
+    expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")?.detail).toContain("remove it after January 20, 2027");
     expect(assessBilling(good, NOW).some((l) => l.id === "portal-extra")).toBe(false);
+  });
+  it("judges the first-visit offer's coupon: missing is off, anything but 50% for 3 months is to fix", () => {
+    const right = { valid: true, percentOff: 50, amountOff: null, duration: "repeating", durationMonths: 3, appliesTo: [], redeemBy: null, maxRedemptions: null };
+    const line = (visitCoupon: BillingFacts["visitCoupon"]) => assessBilling({ ...good, visitCoupon }, NOW).find((l) => l.id === "visit-offer");
+    expect(line(undefined)).toBeUndefined();
+    expect(line(null)).toMatchObject({ state: "info" });
+    expect(line(null)?.detail).toContain("VISIT_OFFER_COUPON_ID");
+    expect(line({ coupon: right, error: null })).toMatchObject({ state: "ok" });
+    expect(line({ coupon: { ...right, percentOff: 40 }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining("40% off, not 50%") });
+    expect(line({ coupon: { ...right, duration: "forever", durationMonths: null }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining('"forever"') });
+    expect(line({ coupon: { ...right, durationMonths: 6 }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining("6 months, not 3") });
+    expect(line({ coupon: null, error: "No such coupon" })).toMatchObject({ state: "fix", detail: expect.stringContaining("No such coupon") });
+    expect(line({ coupon: { ...right, maxRedemptions: 100 }, error: null })).toMatchObject({ state: "ok", detail: expect.stringContaining("100 times") });
   });
   it("flags no webhook for this site and no portal", () => {
     expect(fixes({ ...good, webhooks: [{ url: "https://old.example.com/api/stripe/webhook", status: "enabled", events: ["*"] }], portal: null })).toEqual(["webhook", "portal"]);

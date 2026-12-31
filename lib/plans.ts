@@ -343,9 +343,9 @@ export type PlanConfig = {
   id: PlanId;
   name: string;
   /**
-   * USD per month a new member pays on a monthly plan right now (0 for Free): the launch price until the
-   * 50% launch offer ends on January 20, 2027, the standard price after (lib/launch.ts priceNow, read at
-   * the moment it is used). Subscribers keep the Stripe price they joined on; it never changes.
+   * USD per month a new member pays on a monthly plan right now (0 for Free): the standard price
+   * since the 50% launch offer ended on December 31, 2026 (lib/launch.ts priceNow, read at the moment it is
+   * used). The first-visit offer is a coupon on top (lib/visitOffer.ts), not a price. Subscribers keep the Stripe price they joined on; it never changes.
    */
   readonly priceMonthly: number;
   /**
