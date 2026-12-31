@@ -72,3 +72,15 @@ Should-fix
 Nits
 - [ ] "3 rising ideas" in the hero, two shown in the research card.
 - [ ] "You can film them all in one morning" against a Planner that shows Monday already posted.
+
+## Footage change (Noah, 2026-12-31)
+
+Noah does not want the pizza clips on the homepage. He chose "the messy take" instead: one person
+talking to their phone with the mistakes left in, then the same take as a finished Reel. Clips of a
+normal workday support the editor section.
+
+- [ ] Noah or Umar films the talking take and 8 to 10 workday clips
+- [ ] SOCIA makes the finished Reel (paid AI: tell Noah the cost and get his yes first)
+- [ ] Replace everything in `public/landing/film/` and the copy, labels and alt text that describe it.
+      Say "SOCIA edited this" only if SOCIA really made the cut
+- [ ] Recheck the page (sentinel, qa), new screenshots to Noah, pull request only on his word
