@@ -16,7 +16,7 @@ import "./flagship.css";
 // one sentence and one demonstration each. Five examples share them, so
 // more than one kind of customer sees themselves: a florist, a restaurant, a barber, a creator and an
 // influencer. The people and footage were made with AI, none is a customer, and the page says so. The
-// Reels were cut by hand (the four short ones are one clip each) and rendered with SOCIA's own composition, and the page says that too; the false
+// Reels were put together by hand (the florist's was cut from five clips, the other four are one clip each with words) and rendered with SOCIA's own composition, and the page says that too; the false
 // start the florist's Reel drops is what the editor is told to leave out (lib/studioClips/analysis.ts, "leave out
 // false starts") and the fillers what lib/studioClips/speech.ts drops. Every number
 // is an example and is labelled so. Which plan includes a feature comes from

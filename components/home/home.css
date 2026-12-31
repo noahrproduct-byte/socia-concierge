@@ -327,6 +327,9 @@ html:has(.hm) { background: #f7f6f3; }
 }
 .hm-reel-ctl svg { width: 16px; height: 16px; }
 .hm-reel-ctl:hover { background: var(--hm-mist-hover); }
+/* a video that cannot load (ReelDemo, ReelWall) */
+.hf-failed { position: absolute; inset: auto 12px 12px; margin: 0; padding: 10px 12px; border-radius: var(--hm-r-btn); background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-sm); }
+.hf-failed:empty { padding: 0; background: none; }
 
 /* ---- round 6: the Content Plan as a window, the screen the promise rests on ---- */
 @media (max-width: 520px) {

@@ -23,11 +23,13 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
     if (v.error) setFailed(true);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    if (reduced || saveData) return;
+    // Nothing starts or repeats unasked with either setting; it still pauses off screen.
+    const still = Boolean(reduced || saveData);
+    if (still) v.loop = false;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting && !stopped.current) void v.play().catch(() => {});
-        else v.pause();
+        if (e.isIntersecting && !still && !stopped.current) void v.play().catch(() => {});
+        else if (!e.isIntersecting) v.pause();
       },
       { threshold: 0.4 },
     );

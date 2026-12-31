@@ -22,8 +22,6 @@
 .hf-pick { display: grid; gap: 6px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--hm-fs-mono); color: var(--hm-ink); text-align: center; cursor: pointer; }
 .hf-pick img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--hm-r-btn); background: var(--hm-recessed); }
 .hf-pick:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.hf-failed { position: absolute; inset: auto 12px 12px; margin: 0; padding: 10px 12px; border-radius: var(--hm-r-btn); background: #0b0c0f; color: #ffffff; font-size: var(--hm-fs-sm); }
-.hf-failed:empty { padding: 0; background: none; }
 .hf-show figcaption, .hf-note { font-size: var(--hm-fs-label); color: var(--hm-smoke); margin: 0; }
 .hf-note { margin-top: 16px; }
 

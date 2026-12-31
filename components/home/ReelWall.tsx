@@ -65,7 +65,10 @@ export default function ReelWall({ reels }: { reels: WallReel[] }) {
   /** The next person in the page's own order, whatever was tapped before. */
   const ended = () => {
     if (still.current) wants.current = false;
-    else if (picked.current) show(order.indexOf((order[0] + 1) % reels.length));
+    else if (picked.current) {
+      setSaid(""); // It named the Reel that just ended; a second tap on that person is then announced again.
+      show(order.indexOf((order[0] + 1) % reels.length));
+    }
     else void video.current?.play().catch(() => {});
   };
 

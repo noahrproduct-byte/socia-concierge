@@ -101,8 +101,7 @@ Later the same day Noah said "generate them yourself", so nobody films. One exam
 
 Noah: "Just show a variety of things, like a restaurant, a barber, a content creator, an influencer."
 
-- [x] The first screen shows five example Reels, each named: florist, restaurant, barber, creator, influencer. One button stops
-      or starts them all; reduced motion and data saving leave them still (components/home/ReelWall.tsx).
+- [x] The first screen shows five example Reels, each named: florist, restaurant, barber, creator, influencer. (Later replaced: one plays large, see the end.) (components/home/ReelWall.tsx).
 - [x] Each section is a different person: Manager a restaurant, editor the florist's messy take, research a barber, rating a
       creator, Planner an influencer. The Clipper keeps the podcast picture.
 - [x] Four new 4 s clips made with AI (112 Higgsfield credits of the 198 left), rendered through SOCIA's own composition. Every
@@ -123,5 +122,8 @@ Sentinel passed it, qa failed two points. Fixed, waiting for one targeted rechec
 - Stays: the Clipper's three clips are crops of one still, and the florist's bouquet changes between shots; both sections say
   the footage is an example or made with AI.
 - [x] Second recheck (455f218d): sentinel and qa passed the gate; six small points fixed. The caption is true of all five Reels; with
-      reduced motion or data saving a Reel plays only when asked and stops at its end; the others follow by themselves only after
+      reduced motion or data saving every Reel, hero and editor, plays only when asked and stops at its end; the others follow by themselves only after
       a tap; failures and swaps are announced, and focus is kept.
+- [x] Hero video weight (standard section 9, P1), the reason it stays: the first screen's job is to show a finished video, so it plays
+      one. The florist Reel was re-encoded from 720 to 540 wide (1.67 MB to 1.00 MB). It sits in a box at most 300 px wide, so 540 is what a sharp
+      phone screen needs. Nothing plays by itself with reduced motion or data saving, and the other Reels (0.3 to 0.7 MB each) load only after a tap.
