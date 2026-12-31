@@ -2,7 +2,8 @@
 // a plan, or a week of videos). Composer posts go through ./runner.ts and ./adapters/instagram.ts instead.
 // Moved out of app/api/schedule/publish/route.ts so it can be tested; the route calls publishOne for each due post.
 
-import { createContainer, containerStatus, publishContainer, mediaPermalink, canPublish } from "@/lib/igPublish";
+import { createContainer, containerStatus, publishContainer, mediaPermalink, canPublish, igRetryable } from "@/lib/igPublish";
+import { IG_UNCONFIRMED_MESSAGE } from "./unconfirmed";
 import { nextAction, MAX_ATTEMPTS, publishHeld, publishFailureIsFinal, claimPost, type ScheduledPost } from "@/lib/scheduling";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -84,6 +85,18 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
   while (Date.now() - started < budgetMs) {
     const s = await containerStatus(containerId, conn.access_token);
     if (!s.ok) {
+      // A status check that could not be read (network, a rate limit) says nothing about the post: a container whose
+      // publish call was cut off may already be live. So one bad read never marks it failed. It is read again on the
+      // next run, each read counted like a publish try, and when the tries run out the post says SOCIA can't tell.
+      if (igRetryable(s.code)) {
+        if (!(await claimPost(supabase, post.id, { attempts, status }, { status: "publishing", error: s.error }))) {
+          return { id: post.id, result: HELD };
+        }
+        attempts += 1;
+        if (!publishFailureIsFinal(attempts)) return { id: post.id, result: `status unreadable, will read again: ${s.error}` };
+        await setPost(supabase, post.id, { status: "failed", error: IG_UNCONFIRMED_MESSAGE });
+        return { id: post.id, result: `status unreadable, gave up: ${s.error}` };
+      }
       await setPost(supabase, post.id, { status: "failed", error: s.error });
       return { id: post.id, result: `status error: ${s.error}` };
     }
@@ -108,7 +121,9 @@ export async function publishOne(supabase: Supa, post: ScheduledPost, budgetMs: 
       // Every try counts, so a container Instagram keeps refusing ends as
       // failed with its reason instead of sitting in "publishing" for good.
       const terminal = publishFailureIsFinal(attempts);
-      await setPost(supabase, post.id, { status: terminal ? "failed" : "publishing", error: p.error });
+      // An answer that never arrived (no Instagram code) on the last try leaves the post's fate unknown: say so,
+      // not "failed" with a network error, which invites posting it a second time.
+      await setPost(supabase, post.id, { status: terminal ? "failed" : "publishing", error: terminal && p.code == null ? IG_UNCONFIRMED_MESSAGE : p.error });
       return { id: post.id, result: `publish error: ${p.error}` };
     }
     const permalink = await mediaPermalink(p.value.id, conn.access_token);
