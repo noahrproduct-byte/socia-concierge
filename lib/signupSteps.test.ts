@@ -29,6 +29,33 @@ describe("signupSteps", () => {
     expect(s.planned).toEqual({ n: 0, stopped: 1 });
   });
 
+  it("counts people who leave on the last setup screens, who already have a Content Plan", () => {
+    const s = run(facts(["quit", "skipped", "done"], {
+      connected: new Set(["quit", "done"]),
+      planned: new Set(["quit", "skipped", "done"]),
+      setup: [setup("quit", "plan"), setup("skipped", "strategy"), setup("done", "plan", "2026-12-30T02:00:00Z")],
+    }));
+    expect(s.finished).toEqual({ n: 1, stopped: 2 });
+    expect(s.planned).toEqual({ n: 3, stopped: 0 });
+    expect(s.connected?.stopped).toBe(0);
+    expect(biggestStop(s)).toEqual({ step: "finishing setup", stopped: 2 });
+  });
+
+  it("stops each person at most once, whatever they did", () => {
+    const ids = Array.from({ length: 32 }, (_, i) => `u${i}`);
+    const has = (bit: number) => new Set(ids.filter((_, i) => i & bit));
+    const s = signupSteps({
+      ...facts([]), users: ids.map((id, i) => ({ ...user(id), lastSignInAt: i & 1 ? now.toISOString() : null })), connected: has(2), planned: has(4),
+      setup: ids.flatMap((id, i) => (i & 8 ? [setup(id, "plan", "2026-12-30T02:00:00Z")] : i & 16 ? [setup(id, "goal")] : [])),
+    }, 30, [], now);
+    const stopped = [s.signedIn, s.connected, s.finished, s.planned].reduce((n, c) => n + (c?.stopped ?? 0), 0);
+    expect(stopped).toBe(ids.filter((_, i) => !(i & 8 && i & 4)).length);
+  });
+
+  it("shows a person who skipped connecting and carried on as further than signing in", () => {
+    expect(run(facts(["a"], { setup: [setup("a", "goal")] })).people[0].got).toBe("Started setup");
+  });
+
   it("counts people who never signed in apart from the Connect screen", () => {
     const s = run({ ...facts([]), users: [{ ...user("a"), lastSignInAt: null }, user("b")] });
     expect(s.signedIn).toEqual({ n: 1, stopped: 1 });
@@ -64,13 +91,13 @@ describe("signupSteps", () => {
     expect(s.people.map((p) => p.id).sort()).toEqual(["own", "x"]);
   });
 
-  it("keeps a member who pays or has a plan of their own", () => {
-    const s = run(facts(["pays", "plans", "joined"], { members: new Set(["pays", "plans", "joined"]), planned: new Set(["plans"]), profiles: [profile("pays", "pro", "active")] }));
-    expect(s).toMatchObject({ total: 2, leftOut: 1 });
+  it("keeps a member who pays, opened checkout or has a plan of their own", () => {
+    const s = run(facts(["pays", "plans", "looked", "joined"], { members: new Set(["pays", "plans", "looked", "joined"]), checkout: new Set(["looked"]), planned: new Set(["plans"]), profiles: [profile("pays", "pro", "active")] }));
+    expect(s).toMatchObject({ total: 3, leftOut: 1 });
   });
 
   it("counts members, and says so, when a read failed", () => {
-    for (const lost of ["members", "setup", "connected", "planned", "profiles"] as const) {
+    for (const lost of ["members", "setup", "connected", "planned", "checkout", "profiles"] as const) {
       const s = run(facts(["joined", "own"], { members: new Set(["joined", "own"]), setup: [setup("own", "goal")], [lost]: null }));
       expect(s, lost).toMatchObject({ total: 2, leftOut: 0, joinedKnown: false });
     }

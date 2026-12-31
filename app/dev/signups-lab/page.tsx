@@ -18,8 +18,8 @@ export default async function SignupsLab({ searchParams }: { searchParams: Promi
     users: ids.map((id, i) => ({ id, email: `${id}@example.com`, createdAt: at(20 * i + 2), lastSignInAt: i < 16 ? at(1) : null })),
     profiles: unread ? null : ids.map((userId, i) => ({ userId, plan: i < 2 ? "growth" : "free", subscriptionStatus: i === 0 ? "active" : i === 1 ? "trialing" : null, niche: null })),
     connected: has(11),
-    setup: unread ? null : ids.slice(0, 13).map((userId, i) => ({ userId, step: i < 8 ? "plan" : i < 11 ? "goal" : "connect", completedAt: i < 8 ? at(1) : null, updatedAt: at(1) })),
-    planned: has(7), checkout: has(4), members: new Set(),
+    setup: unread ? null : ids.slice(0, 13).map((userId, i) => ({ userId, step: i < 10 ? "plan" : i < 11 ? "goal" : "connect", completedAt: i < 8 ? at(1) : null, updatedAt: at(1) })),
+    planned: unread ? null : new Set([...ids.slice(0, 7), ...ids.slice(8, 10)]), checkout: has(4), members: new Set(),
   }, 30, [], now);
   return (
     <div style={{ padding: 20, maxWidth: 1100, margin: "0 auto" }}>

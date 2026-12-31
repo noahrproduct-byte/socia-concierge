@@ -80,9 +80,9 @@ export function signupSteps(f: SignupFacts & { users: AuthUserFact[] }, period: 
     }),
   };
   // Only an account with nothing of its own is left out as a member. When any of those reads failed, nobody is.
-  const joinedKnown = Boolean(f.members && done.connected && done.finished && done.planned && done.paid);
+  const joinedKnown = Boolean(f.members && done.connected && done.finished && done.planned && done.checkout && done.paid);
   const onlyJoined = (id: string) =>
-    joinedKnown && f.members!.has(id) && !setupBy.has(id) && !done.connected!(id) && !done.finished!(id) && !done.planned!(id) && !done.paid!(id);
+    joinedKnown && f.members!.has(id) && !setupBy.has(id) && !done.connected!(id) && !done.finished!(id) && !done.planned!(id) && !done.checkout!(id) && !done.paid!(id);
   const people = recent
     .filter((u) => !admins.includes(u.email?.trim().toLowerCase() ?? "") && !onlyJoined(u.id))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -91,11 +91,11 @@ export function signupSteps(f: SignupFacts & { users: AuthUserFact[] }, period: 
     const latest = [...(setupBy.get(id) ?? [])].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
     return resumeStep(latest ? { step: latest.step, answers: null, completed_at: null } : null);
   };
-  /** The step each person stopped before; null once they have a Content Plan. */
+  const pastConnect = (id: string) => done.connected!(id) || stepOf(id) !== "connect";
+  /** The step each person stopped before; null once setup is finished and they have a Content Plan. The first plan is made before setup ends, so having one is not the end. */
   const stop = (u: AuthUserFact): "signedIn" | "connected" | "finished" | "planned" | null => {
-    if (done.planned!(u.id)) return null;
-    if (done.finished!(u.id)) return "planned";
-    if (done.connected!(u.id) || stepOf(u.id) !== "connect") return "finished";
+    if (done.finished!(u.id)) return done.planned!(u.id) ? null : "planned";
+    if (done.planned!(u.id) || pastConnect(u.id)) return "finished";
     return u.lastSignInAt ? "connected" : "signedIn";
   };
   const stops = done.connected && done.finished && done.planned ? people.map(stop) : null;
@@ -122,6 +122,7 @@ export function signupSteps(f: SignupFacts & { users: AuthUserFact[] }, period: 
     : done.planned!(id) ? "Got a Content Plan"
     : done.finished!(id) ? "Finished setup"
     : done.connected!(id) ? "Connected an account"
+    : pastConnect(id) ? "Started setup"
     : lastSignInAt || setupBy.has(id) ? "Signed in"
     : "Never signed in";
 

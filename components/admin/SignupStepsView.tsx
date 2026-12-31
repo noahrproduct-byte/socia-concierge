@@ -37,7 +37,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
       <CardGrid cols={2} style={{ marginTop: "var(--sp-5)" }}>
         <Card>
           <CardHeader title="Where people stop" />
-          {most && <p>Most stop before {most.step}: {num(most.stopped)} {most.stopped === 1 ? "person" : "people"}.</p>}
+          {most && <p>The biggest stop is before {most.step}: {num(most.stopped)} {most.stopped === 1 ? "person" : "people"}.</p>}
           <TableWrap>
             <table className="s-table">
               <thead><tr><th scope="col">Step</th><th scope="col" className="num">Did it</th><th scope="col" className="num">Stopped</th></tr></thead>
@@ -49,7 +49,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
               </tbody>
             </table>
           </TableWrap>
-          <CardSource>Stopped: got this far, but didn&apos;t do this step. People who skip connecting and carry on are not counted as stopped.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
+          <CardSource>Stopped: got this far, but didn&apos;t do this step. People who skip connecting and carry on are not counted as stopped. A Content Plan can come before setup ends.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
         </Card>
 
         <Card>
