@@ -75,20 +75,24 @@ export type OfferView =
   /** No offer for this person, or it isn't set up. */
   | { status: "off" }
   | { status: "open"; now: number; endsAt: number; prices: OfferPrices }
-  /** The five minutes ran out without an account. */
+  /** The five minutes ran out without an account, or the account made in them has used the offer up. */
   | { status: "over" }
+  /** Signed out: a confirmed account made in this browser has the offer until then, so nobody else can get it. */
+  | { status: "taken"; now: number; until: number }
   | { status: "claimed"; now: number; until: number; prices: OfferPrices }
   /** The hour ran out, or sign-up was finished on Free. */
   | { status: "expired" };
 
 /** The live offers: the ones a page shows. */
 export type LiveOffer = Extract<OfferView, { status: "open" | "claimed" }>;
+/** The answers with an end, which a page stops showing then. */
+export type TimedOffer = Extract<OfferView, { status: "open" | "claimed" | "taken" }>;
 
 /**
  * Milliseconds left, from the server's clock and the time passed here since it was asked. `elapsed`
  * is a duration, so a device whose clock is wrong sees the right time left. Never below zero.
  */
-export const msLeft = (v: LiveOffer, elapsed: number): number =>
+export const msLeft = (v: TimedOffer, elapsed: number): number =>
   Math.max(0, (v.status === "open" ? v.endsAt : v.until) - v.now - Math.max(0, elapsed));
 
 /** "4:32", "0:07". */
@@ -157,6 +161,9 @@ export const priceMoved = (shown: number | null, now: number): boolean => shown 
 export function priceMovedText(planName: string, cents: number, thenCents: number | null): string {
   return `${planName} is ${centsText(cents)} a month${thenCents == null ? "" : ` for your first ${OFFER_MONTHS} months, then ${centsText(thenCents)} a month`}, not the price this page showed. Nothing was charged. Choose ${planName} again to continue at ${centsText(cents)}.`;
 }
+
+/** An earlier Checkout page wouldn't close, so no new one was made. That page may have just been paid: this can't say nothing was charged. */
+export const PAGE_STILL_OPEN = "A checkout page you opened earlier couldn't be closed, so we didn't open a new one. If you just paid on it, check your email for the receipt; your plan will show here soon. Otherwise try again in a minute.";
 
 /** What checkout writes on a subscription that starts with the offer (Stripe metadata). */
 export const OFFER_META = { key: "visit_offer", value: `${OFFER_PERCENT_OFF}pct-${OFFER_MONTHS}mo`, cents: "visit_offer_cents" } as const;

@@ -71,6 +71,14 @@ async function told(r: Response, cents: number) {
   expect(created).toHaveLength(0);
 }
 
+/** The earlier page may have just been paid: the answer can't say nothing was charged, for anyone. */
+async function pageOpen(r: Response) {
+  expect(r.status).toBe(503);
+  const { error } = await r.json();
+  expect(error).toBe("A checkout page you opened earlier couldn't be closed, so we didn't open a new one. If you just paid on it, check your email for the receipt; your plan will show here soon. Otherwise try again in a minute.");
+  expect(error).not.toMatch(/nothing was charged/i);
+}
+
 describe("a live claim", () => {
   it("puts the coupon on the standard price, with no code box and no other discount, and stays open the shortest time Stripe allows", async () => {
     expect((await buy("starter", 2000)).status).toBe(200);
@@ -101,9 +109,7 @@ describe("a live claim", () => {
   });
   it("makes no page when the others can't be closed (one may have just been paid)", async () => {
     openPages = [{ id: "cs_a" }]; expireFails = true;
-    const r = await buy("starter", 2000);
-    expect(r.status).toBe(503);
-    expect((await r.json()).error).toContain("nothing was charged");
+    await pageOpen(await buy("starter", 2000));
     openPages = "error";
     expect((await buy("starter", 2000)).status).toBe(503);
     expect(created).toHaveLength(0);
@@ -182,9 +188,7 @@ describe("a half-price page left open", () => {
   });
   it("that won't close stops the sale, with a plain sentence: it may have just been paid", async () => {
     claim = { state: "expired" }; openPages = [half1]; expireFails = true;
-    const r = await buy("starter", 3999);
-    expect(r.status).toBe(503);
-    expect((await r.json()).error).toContain("nothing was charged");
+    await pageOpen(await buy("starter", 3999));
     expect(created).toHaveLength(0);
   });
   it("isn't looked for when the account is too old to have one, so Stripe's list can't stop that sale", async () => {

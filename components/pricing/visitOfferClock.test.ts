@@ -182,7 +182,46 @@ describe("starting a checkout that fails", () => {
   });
 });
 
+describe("an account made in this browser has the offer", () => {
+  it("is said with no offer to show and no price changed, until that offer ends, then the server is asked again", async () => {
+    answer = { status: "taken", now: NOW, until: NOW + 10 * MIN };
+    await clock.offerClock.ask();
+    expect([clock.offerClock.taken(), clock.offerClock.offer()]).toEqual([true, null]);
+    expect(clock.priceShown("pro", { launch: false, offer: clock.offerClock.offer(), corrected: {}, listed: 9999 })).toEqual({ cents: 9999, kind: "plain", replaces: false });
+    answer = { status: "over" };
+    await pass(10 * MIN);
+    expect(clock.offerClock.taken()).toBe(false);
+    expect(offerCalls()).toBe(2);
+  });
+  it("takes an open offer and its clock off the page as soon as the server says so", async () => {
+    answer = open();
+    await clock.offerClock.ask();
+    answer = { status: "taken", now: NOW, until: NOW + 60 * MIN };
+    visible!(); await flush();
+    expect([clock.offerClock.taken(), clock.offerClock.offer()]).toEqual([true, null]);
+  });
+});
+
 describe("telling the server of an account made here", () => {
+  /** /signup as the server drew it with this long left (app/signup/layout.tsx), on a device whose date says `device`. */
+  const signUpPage = async (left: number, device: number) => {
+    leave(); vi.resetModules(); vi.setSystemTime(device); sent.length = 0;
+    clock = await import("./visitOfferClock");
+    leave = clock.offerClock.subscribe(() => {});
+    clock.offerClock.rendered(left);
+    await flush();
+    (await import("./claimAtSignUp")).claimOfferAtSignUp("acc");
+    return sent.map((x) => x.url);
+  };
+  it("follows the server's period on /signup: a slow device date can't stop it, and a fast one doesn't start it early", async () => {
+    const DAY = 24 * 60 * MIN;
+    expect(await signUpPage(0, LAUNCH_ENDS_AT - 20 * DAY)).toEqual(["/api/offer/signup"]);
+    expect(await signUpPage(0, LAUNCH_ENDS_AT + DAY)).toEqual(["/api/offer/signup"]);
+    // A right clock in the launch period: nothing is sent at all.
+    expect(await signUpPage(DAY, LAUNCH_ENDS_AT - DAY)).toEqual([]);
+    answer = { status: "launch", endsIn: DAY };
+    expect(await signUpPage(DAY, LAUNCH_ENDS_AT + 20 * DAY)).toEqual(["/api/offer"]);
+  });
   it("sends its id, unless the launch offer runs", async () => {
     const { claimOfferAtSignUp } = await import("./claimAtSignUp");
     claimOfferAtSignUp("acc");

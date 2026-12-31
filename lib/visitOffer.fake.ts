@@ -36,7 +36,8 @@ export function fakeStripe(coupon: () => unknown = () => RIGHT_COUPON) {
 export const asStripe = (x: unknown) => x as Stripe;
 
 type Row = Record<string, unknown>;
-export type Account = { id: string; created_at: string };
+/** `customer`: has a Stripe customer. */
+export type Account = { id: string; created_at: string; email_confirmed_at?: string | null; last_sign_in_at?: string | null; customer?: boolean };
 /**
  * product_events in memory; onboarding_state and profiles as given; `accounts`: the auth server's own. Like a real
  * database it returns rows in no useful order unless one is asked for (here: newest first), and holds an unfinished
@@ -49,7 +50,9 @@ export function fakeDb(x: { finished?: string[] | "error"; subscription?: string
   const table = (name: string): Row[] => {
     if (name === "product_events") return [...rows].reverse();
     if (name === "onboarding_state") return [{ id: "s0", user_id: "*", completed_at: null }, ...(Array.isArray(x.finished) ? x.finished : []).map((u, i) => ({ id: `s${i + 1}`, user_id: u, completed_at: "2027-01-25T18:30:00.000Z" }))];
-    return [{ user_id: "*", stripe_subscription_id: x.subscription ?? null, stripe_customer_id: x.customer === undefined ? "cus_1" : x.customer }];
+    // An account the auth server knows has a customer only when it says so.
+    const known = (x.accounts ?? []).map((a) => ({ user_id: a.id, stripe_subscription_id: null, stripe_customer_id: a.customer ? `cus_${a.id}` : null }));
+    return [...known, { user_id: "*", stripe_subscription_id: x.subscription ?? null, stripe_customer_id: x.customer === undefined ? "cus_1" : x.customer }];
   };
   const value = (r: Row, k: string) => (k === "props->>window" ? (r.props as Row).window : r[k]);
   const from = (name: string) => {
@@ -83,7 +86,7 @@ export function fakeDb(x: { finished?: string[] | "error"; subscription?: string
   const auth = { admin: { getUserById: async (id: string) => {
     state.lookups.push(id);
     const user = (x.accounts ?? []).find((a) => a.id === id) ?? null;
-    return { data: { user }, error: user ? null : { message: "User not found" } };
+    return { data: { user }, error: user ? null : { message: "User not found", status: 404 } };
   } } };
   return { svc: { from, auth } as unknown as import("@supabase/supabase-js").SupabaseClient, rows, state, add };
 }

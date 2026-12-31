@@ -8,11 +8,12 @@ import type { LiveOffer } from "@/lib/visitOffer";
 
 let offer: LiveOffer | null = null;
 let launch = false;
+let taken = false;
 let corrected: Parameters<typeof import("./visitOfferClock").priceShown>[1]["corrected"] = {};
 vi.mock("./visitOfferClock", async (orig) => {
   const real = await orig<typeof import("./visitOfferClock")>();
   return {
-    ...real, useVisitOffer: () => offer, useSecondsLeft: () => 272, useLaunch: () => launch,
+    ...real, useVisitOffer: () => offer, useSecondsLeft: () => 272, useLaunch: () => launch, useOfferTaken: () => taken,
     useShownPrice: () => (plan: PaidPlanId, listed?: number) => real.priceShown(plan, { launch, offer, corrected, listed: listed ?? periodCents(plan, launch) }),
   };
 });
@@ -24,7 +25,7 @@ const draw = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticM
 const prices = { starter: 2000, growth: 3500, pro: 5000, scale: 8000 };
 const open: LiveOffer = { status: "open", now: 0, endsAt: 300_000, prices };
 const claimed: LiveOffer = { status: "claimed", now: 0, until: 3_600_000, prices };
-beforeEach(() => { offer = null; launch = false; corrected = {}; });
+beforeEach(() => { offer = null; launch = false; taken = false; corrected = {}; });
 
 describe("until January 20, 2027 ends: the launch offer, as it was published", () => {
   beforeEach(() => { launch = true; });
@@ -105,6 +106,16 @@ describe("the first-visit offer on the page", () => {
   });
   it("hides the promo code line from someone who has the offer", () => {
     for (const o of [open, claimed]) { offer = o; expect(draw(createElement(PromoCodeLine))).toBe(""); }
+  });
+  it("signed out, once a confirmed account made here has it: says so with a way to log in, no clock, no account named, standard prices", () => {
+    taken = true;
+    expect(text(draw(createElement(LaunchBadge)))).toBe("An account created in this browser has the first-visit offer. Log in to use it.");
+    expect(text(draw(createElement(LaunchOffer)))).toBe("First-visit offer An account created in this browser has the first-visit offer. Log in with that account to choose a paid monthly plan at 50% off your first 3 months. Log in");
+    for (const el of [createElement(LaunchBadge), createElement(LaunchOffer)]) {
+      expect(draw(el)).toContain('href="/login"');
+      expect(draw(el)).not.toMatch(/timer|\/signup|\u2014/);
+    }
+    expect(draw(createElement(LaunchWas, { plan: "pro" }))).toBe("");
   });
   it("for an account that has it, says until when and what ends it, with no running clock", () => {
     offer = claimed;

@@ -17,7 +17,7 @@
 // and when checkout says the price is another one.
 import { createContext, createElement, useCallback, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { launchOn, periodCents, type PaidPlanId } from "@/lib/launch";
-import { msLeft, type LiveOffer, type OfferView } from "@/lib/visitOffer";
+import { msLeft, type LiveOffer, type OfferView, type TimedOffer } from "@/lib/visitOffer";
 
 /** What checkout answered for a plan: the amount, and whether it is the first-visit offer's half price. */
 type Corrected = Partial<Record<PaidPlanId, { cents: number; half: boolean }>>;
@@ -25,7 +25,8 @@ type Corrected = Partial<Record<PaidPlanId, { cents: number; half: boolean }>>;
 type Moment = { wall: number; steady: number };
 const NONE: Corrected = {};
 
-let offer: LiveOffer | null = null;
+/** What the server last said, while it lasts. */
+let offer: TimedOffer | null = null;
 let seconds = 0;
 /** Amounts checkout answered with, in place of what the page showed. */
 let corrected: Corrected = {};
@@ -46,7 +47,10 @@ const RETRY_MS = 30_000;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-const endOf = (v: LiveOffer) => (v.status === "open" ? v.endsAt : v.until);
+const endOf = (v: TimedOffer) => (v.status === "open" ? v.endsAt : v.until);
+/** The offer this page shows, null when it is another account's. */
+const live = (): LiveOffer | null => (offer && offer.status !== "taken" ? offer : null);
+const taken = (): boolean => offer?.status === "taken";
 
 const here = (): Moment => ({ wall: Date.now(), steady: performance.now() });
 /** Time since then. The steady clock can stop while a laptop sleeps and the wall clock can be set back, so the longer one counts. */
@@ -95,7 +99,7 @@ function tick() {
   else if (Math.floor(left / 1000) !== seconds) { seconds = Math.floor(left / 1000); emit(); }
 }
 
-function show(next: LiveOffer | null) {
+function show(next: TimedOffer | null) {
   const left = next && endOf(next) !== denied ? msLeft(next, elapsed()) : 0;
   // Another offer than the last one (signing in changes it): what checkout said about the last one no longer holds.
   if (next && left > 0 && (!offer || endOf(offer) !== endOf(next))) corrected = {};
@@ -116,7 +120,7 @@ async function fetchOffer() {
     asked = at;
     if (v.status === "launch") { launchRuns(v.endsIn); return show(null); }
     launchEnded();
-    show(v.status === "open" || v.status === "claimed" ? v : null);
+    show(v.status === "open" || v.status === "claimed" || v.status === "taken" ? v : null);
   } catch {
     unanswered();
   }
@@ -162,13 +166,14 @@ function subscribe(l: () => void) {
 export async function priceCorrected(plan: PaidPlanId, cents: number, half = false): Promise<void> {
   await asking;
   await ask(true);
-  if (offer && offer.prices[plan] !== cents) { denied = endOf(offer); show(null); }
+  const said = live();
+  if (said && said.prices[plan] !== cents) { denied = endOf(said); show(null); }
   corrected = { ...corrected, [plan]: { cents, half } };
   emit();
 }
 
 /** The clock without React, for its tests. */
-export const offerClock = { subscribe, ask, rendered, launchOver: () => launchOver, offer: () => offer, seconds: () => seconds, corrected: () => corrected };
+export const offerClock = { subscribe, ask, rendered, launchOver: () => launchOver, offer: live, taken, seconds: () => seconds, corrected: () => corrected };
 
 const Rendered = createContext<number | null>(null);
 /**
@@ -198,8 +203,15 @@ export function useVisitOffer(): LiveOffer | null {
     if (offer) show(offer);
     void ask();
   }, [launch, known]);
-  const live = useSyncExternalStore(subscribe, () => offer, () => null);
-  return launch || !known ? null : live;
+  const shown = useSyncExternalStore(subscribe, live, () => null);
+  return launch || !known ? null : shown;
+}
+
+/** Signed out, whether a confirmed account made in this browser has the offer. Beside useVisitOffer, which asks. */
+export function useOfferTaken(): boolean {
+  const launch = useLaunch();
+  const is = useSyncExternalStore(subscribe, taken, () => false);
+  return !launch && is;
 }
 
 /** Whole seconds left on the live offer, once a second. */

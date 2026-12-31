@@ -10,13 +10,14 @@ let authError: { name: string } | null = null;
 let ready = true;
 const PRICES = { starter: 2000 };
 let claim: Claim = { state: "none" };
+let held: "free" | "used" | "unknown" | { until: number } = "free";
 let history = { hasSubscription: false, trialEnd: null as string | null };
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user }, error: authError }) } }) }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/lib/stripe", () => ({ getStripe: () => ({}) }));
 vi.mock("@/lib/billing", () => ({ readBillingInfo: async () => history }));
 vi.mock("@/lib/plans", async (orig) => ({ ...(await orig<typeof import("@/lib/plans")>()), checkoutAvailable: () => true }));
-vi.mock("@/lib/visitOfferServer", async (orig) => ({ ...(await orig<typeof import("@/lib/visitOfferServer")>()), visitOfferPrices: async () => (ready ? PRICES : null), claimFor: async () => claim }));
+vi.mock("@/lib/visitOfferServer", async (orig) => ({ ...(await orig<typeof import("@/lib/visitOfferServer")>()), visitOfferPrices: async () => (ready ? PRICES : null), claimFor: async () => claim, windowSignedOut: async () => held }));
 
 const { POST } = await import("./route");
 const NOW = Date.parse("2027-01-25T18:00:00.000Z");
@@ -30,7 +31,7 @@ const call = async (cookie?: string, headers: Record<string, string> = { "sec-fe
 beforeEach(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-key");
   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW);
-  user = null; authError = null; ready = true; claim = { state: "none" }; history = { hasSubscription: false, trialEnd: null };
+  user = null; authError = null; ready = true; claim = { state: "none" }; held = "free"; history = { hasSubscription: false, trialEnd: null };
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
@@ -99,6 +100,21 @@ describe("a visitor", () => {
     expect(await call()).toMatchObject({ body: { status: "off" }, set: null });
     ready = true; authError = { name: "AuthRetryableFetchError" };
     expect(await call()).toMatchObject({ body: { status: "off" }, set: null });
+  });
+});
+
+describe("a visitor whose window has an account in it", () => {
+  it("hears that a confirmed account has it, over once it is used up, and off when that can't be told: never open", async () => {
+    const first = await call();
+    for (const [is, says] of [[{ until: NOW + 60 * MIN }, { status: "taken", now: NOW, until: NOW + 60 * MIN }], ["used", { status: "over" }], ["unknown", { status: "off" }]] as const) {
+      held = is;
+      const r = await call(first.cookie);
+      expect(r.body).toEqual(says);
+      // The same window is kept: this browser gets no new one.
+      expect(r.cookie).toBe(first.cookie);
+    }
+    held = { until: NOW + 60 * MIN }; ready = false;
+    expect((await call(first.cookie)).body).toEqual({ status: "off" });
   });
 });
 

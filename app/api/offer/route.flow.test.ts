@@ -15,7 +15,7 @@ let openPages: string[] = [];
 let pages: { id: string; params: Record<string, unknown> }[] = [];
 const stripe = {
   ...fakeStripe(() => coupon),
-  customers: { create: vi.fn() },
+  customers: { create: vi.fn(async (c: { metadata: { user_id: string } }) => { const a = accounts.find((x) => x.id === c.metadata.user_id); if (a) a.customer = true; return { id: `cus_${c.metadata.user_id}` }; }) },
   subscriptions: { list: vi.fn(async () => ({ data: [] })) },
   checkout: { sessions: {
     list: vi.fn(async () => ({ data: openPages.map((id) => pages.find((p) => p.id === id)!).map((p) => ({ id: p.id, discounts: p.params.discounts ?? [], metadata: p.params.metadata ?? {} })) })),
@@ -26,6 +26,8 @@ const stripe = {
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user }, error: null }) } }) }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => db.svc }));
 vi.mock("@/lib/billing", () => ({ readBillingInfo: async () => ({ plan: "free", hasSubscription: false, trialEnd: null }), hasLiveSubscription: () => false, saveCustomerId: async () => {} }));
+let limiter: (key: string, limit: number) => "ok" | "limited" | "unavailable" = () => "ok";
+vi.mock("@/lib/oauth/runtime", async (orig) => ({ ...(await orig<typeof import("@/lib/oauth/runtime")>()), rateHit: async (key: string, _s: number, limit: number) => limiter(key, limit) }));
 vi.mock("@/lib/planGuard", () => ({ recordEvent: () => {} }));
 vi.mock("@/lib/waitlist/discount", () => ({ supporterPromotionCode: async () => null }));
 vi.mock("@/lib/plans", async (orig) => ({ ...(await orig<typeof import("@/lib/plans")>()), checkoutAvailable: () => true }));
@@ -39,7 +41,8 @@ const { POST: checkoutRoute } = await import("../billing/checkout/route");
 const { POST: signUpRoute } = await import("./signup/route");
 const { POST: onboardingRoute } = await import("../onboarding/route");
 
-const NOW = LAUNCH_ENDS_AT + 4 * 24 * 60 * 60_000;
+const DAY = 24 * 60 * 60_000;
+let NOW = LAUNCH_ENDS_AT + 4 * DAY;
 const MIN = 60_000;
 let jar: string | null = null;
 const at = (ms: number) => vi.setSystemTime(NOW + ms);
@@ -53,25 +56,32 @@ const buy = async (plan: string, shownCents: number) => {
   const r = await checkoutRoute(new Request("https://sociaos.com/api/billing/checkout", { method: "POST", headers: headers(), body: JSON.stringify({ plan, interval: "month", shownCents }) }));
   return { status: r.status, body: (await r.json()) as { url?: string; code?: string; cents?: number } };
 };
-const signUp = (id: string): void => { user = { id, email: `${id}@example.com`, created_at: new Date().toISOString() }; };
+/** An account made and signed in at once: a provider's sign-in, which comes back to this browser. */
+const signUp = (id: string): void => { const at = new Date().toISOString(); accounts.push({ id, created_at: at, email_confirmed_at: at, last_sign_in_at: at }); user = { id, email: `${id}@example.com`, created_at: at }; };
 
 /** The sign-up form: Supabase makes the account, nobody is signed in yet, and the form says which one it was. */
 async function form(id: string, says: unknown = id, from: Record<string, string> = headers()) {
   accounts.push({ id, created_at: new Date().toISOString() });
   return (await signUpRoute(new Request("https://sociaos.com/api/offer/signup", { method: "POST", headers: from, body: JSON.stringify({ account: says }) }))).status;
 }
+/** The code typed in this browser, or the email's link opened here. */
+const confirm = (id: string) => { const a = accounts.find((x) => x.id === id)!; a.email_confirmed_at ??= new Date().toISOString(); a.last_sign_in_at = new Date().toISOString(); user = { id, created_at: a.created_at, email: "a@example.com" }; };
 /** The email's link, opened in a browser that has none of this one's cookies. */
-const confirmElsewhere = (id: string) => { jar = null; const a = accounts.find((x) => x.id === id)!; user = { ...a, email: "a@example.com" }; };
+const confirmElsewhere = (id: string) => { jar = null; confirm(id); };
+/** What this browser is told signed out, whoever signed in elsewhere. */
+const signedOut = async (cookie: string) => { const was = { user, jar }; user = null; jar = cookie; const v = await visit(); ({ user, jar } = was); return v; };
 const finish = () => onboardingRoute(new Request("https://sociaos.com/api/onboarding", { method: "POST", body: JSON.stringify({ step: "plan", completed: true }) }));
 const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
 
 beforeEach(() => {
+  // The coupon's answer is kept a few minutes: each test starts a day after the one before.
+  NOW += DAY;
   vi.useFakeTimers({ toFake: ["Date"] }); at(0);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "test-key"); stubPrices();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  limiter = () => "ok";
   user = null; jar = null; finished = []; accounts = []; db = fakeDb({ finished, accounts }); coupon = RIGHT_COUPON; openPages = []; pages = [];
 });
-// The coupon's answer is kept a few minutes: each test starts well after the one before.
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("the first-visit offer, end to end", () => {
@@ -112,11 +122,6 @@ describe("the first-visit offer, end to end", () => {
     expect(await form(A, B)).toBe(204);
     expect(db.rows).toEqual([]);
   });
-  it("two accounts signed up in one window: the first has it, wherever each confirms", async () => {
-    await visit(); await form(A); at(MIN); await form(B);
-    confirmElsewhere(B); expect((await visit()).status).toBe("off");
-    confirmElsewhere(A); expect((await visit()).status).toBe("claimed");
-  });
   it("nothing is recorded at sign-up while the launch offer runs", async () => {
     await visit(); vi.setSystemTime(LAUNCH_ENDS_AT - 1000);
     expect(await form(A)).toBe(204);
@@ -150,7 +155,7 @@ describe("the first-visit offer, end to end", () => {
     expect(pages).toHaveLength(2);
     expect(openPages).toEqual(["cs_2"]);
   });
-  it("two accounts from one cookie: the second pays the standard price, and is told so first", async () => {
+  it("two accounts from one cookie: the first is confirmed, so the second pays the standard price, and is told so first", async () => {
     await visit(); signUp("u1");
     expect((await visit()).status).toBe("claimed");
     at(MIN); signUp("u2");
@@ -179,5 +184,112 @@ describe("the first-visit offer, end to end", () => {
     expect(await buy("starter", FAKE_HALF.starter)).toMatchObject({ status: 409, body: { cents: 3999 } });
     expect((await visit()).status).toBe("off");
     expect((await buy("starter", 3999)).status).toBe(200);
+  });
+});
+
+describe("a second account made in the same five minutes (Noah, 2026-12-31)", () => {
+  /** The coupon reaches Stripe's page for this account, or the standard price does. */
+  const getsCoupon = async (id: string) => {
+    confirm(id);
+    const n = pages.length;
+    const r = await buy("pro", FAKE_HALF.pro);
+    if (r.status === 200) expect(pages[n].params.discounts).toEqual([{ coupon: "c_right" }]);
+    else expect(r).toMatchObject({ status: 409, body: { cents: 9999 } });
+    return r.status === 200;
+  };
+  it("mistyped email, then the right one: the offer stays open on the page and goes to the second account, to Stripe's page", async () => {
+    await visit(); at(MIN); await form(A);
+    expect((await visit()).status).toBe("open");
+    at(2 * MIN); await form(B);
+    // B isn't confirmed yet either, so a third account would still get it.
+    expect((await visit()).status).toBe("open");
+    const cookie = jar!;
+    at(3 * MIN); confirmElsewhere(B);
+    expect(await visit()).toEqual({ status: "claimed", now: NOW + 3 * MIN, until: NOW + 62 * MIN, prices: FAKE_HALF });
+    expect(await signedOut(cookie)).toEqual({ status: "taken", now: NOW + 3 * MIN, until: NOW + 62 * MIN });
+    expect(await getsCoupon(B)).toBe(true);
+  });
+  it("the first account confirming after the move has no offer, with the cookie or without it, and the second keeps it", async () => {
+    await visit(); await form(A); at(MIN); await form(B);
+    const cookie = jar!;
+    at(2 * MIN); confirmElsewhere(A);
+    expect((await visit()).status).toBe("off");
+    jar = cookie;
+    expect((await visit()).status).toBe("off");
+    expect(await getsCoupon(A)).toBe(false);
+    // Nor by sending its id again.
+    await form(A); expect(await getsCoupon(A)).toBe(false);
+    expect(await getsCoupon(B)).toBe(true);
+    expect(pages.filter((p) => p.params.discounts)).toHaveLength(1);
+  });
+  it("the first account confirmed: nothing moves, and the page says so instead of showing an open offer", async () => {
+    await visit(); await form(A);
+    const cookie = jar!;
+    at(MIN); confirmElsewhere(A);
+    expect(await signedOut(cookie)).toEqual({ status: "taken", now: NOW + MIN, until: NOW + 60 * MIN });
+    jar = cookie; at(2 * MIN); await form(B); confirm(B);
+    expect((await visit()).status).toBe("off");
+    expect(await getsCoupon(B)).toBe(false);
+    expect(await getsCoupon(A)).toBe(true);
+  });
+  it("gave up on the email code and used a provider with another address: that account has it", async () => {
+    await visit(); await form(A); at(MIN); signUp("google");
+    expect((await visit()).status).toBe("claimed");
+    expect(await getsCoupon("google")).toBe(true);
+    expect(await getsCoupon(A)).toBe(false);
+  });
+  it("a second account made after the five minutes gets nothing, and the first keeps it", async () => {
+    await visit(); await form(A); at(7 * MIN); signUp("late");
+    expect((await visit()).status).toBe("off");
+    expect(await getsCoupon(A)).toBe(true);
+  });
+  it("can't be passed on once a checkout was started, in any order of accounts: one coupon a window", async () => {
+    await visit(); await form(A); await form(B); expect(await getsCoupon(B)).toBe(true);
+    at(MIN); signUp("third");
+    expect(await getsCoupon("third")).toBe(false);
+    await form("33333333-3333-4333-8333-333333333333");
+    expect(await getsCoupon("33333333-3333-4333-8333-333333333333")).toBe(false);
+    expect(await getsCoupon(A)).toBe(false);
+    expect(pages.filter((p) => p.params.discounts)).toHaveLength(1);
+  });
+  it("naming someone's confirmed account stores nothing, and the browser is told the same as for one that doesn't exist", async () => {
+    await visit(); at(MIN);
+    accounts.push({ id: B, created_at: new Date().toISOString(), email_confirmed_at: new Date().toISOString() });
+    const told: unknown[] = [];
+    for (const id of [B, "44444444-4444-4444-8444-444444444444"]) told.push([await form(A, id), await visit()]);
+    expect(told[0]).toEqual(told[1]);
+    expect(db.rows).toEqual([]);
+  });
+  it("signed out, the note lasts as long as the account's offer: over once it is finished on Free or paid for, and after the hour", async () => {
+    await visit(); await form(A); const cookie = jar!; confirm(A);
+    at(30 * MIN); expect((await signedOut(cookie)).status).toBe("taken");
+    at(60 * MIN); expect(await signedOut(cookie)).toEqual({ status: "over" });
+    at(2 * MIN); expect((await signedOut(cookie)).status).toBe("taken");
+    finished.push(A); expect(await signedOut(cookie)).toEqual({ status: "over" });
+  });
+  it("signed out, promises nothing when the coupon isn't ready, the holder can't be read, or it was looked up too often", async () => {
+    await visit(); await form(A); const cookie = jar!; confirm(A);
+    limiter = () => "limited"; expect(await signedOut(cookie)).toEqual({ status: "off" });
+    limiter = () => "ok"; db.state.down = true; expect(await signedOut(cookie)).toEqual({ status: "off" });
+    db.state.down = false; at(6 * MIN); coupon = { ...RIGHT_COUPON, valid: false };
+    expect(await signedOut(cookie)).toEqual({ status: "off" });
+  });
+});
+
+describe("many sign-up reports from one address", () => {
+  it("look nobody up past the limit, nor when the limiter can't be asked, with the same empty answer", async () => {
+    await visit();
+    const hits: Record<string, number> = {};
+    limiter = (key, limit) => ((hits[key] = (hits[key] ?? 0) + 1) > limit ? "limited" : "ok");
+    const send = () => signUpRoute(new Request("https://sociaos.com/api/offer/signup", { method: "POST", headers: { ...headers(), "x-forwarded-for": "203.0.113.9" }, body: JSON.stringify({ account: B }) }));
+    const answers = await Promise.all(Array.from({ length: 200 }, send));
+    expect(new Set(answers.map((r) => r.status))).toEqual(new Set([204]));
+    expect(await answers[199].text()).toBe("");
+    expect(db.state.lookups).toHaveLength(20);
+    // The address is hashed in the key.
+    expect(Object.keys(hits)).toEqual([expect.stringMatching(/^offer-signup:[0-9a-f]{32}$/)]);
+    limiter = () => "unavailable";
+    expect((await send()).status).toBe(204);
+    expect(db.state.lookups).toHaveLength(20);
   });
 });

@@ -8,7 +8,7 @@ import { trialEligible } from "@/lib/trial";
 import { SIGNUPS_OPEN } from "@/lib/signups";
 import { launchLeft, launchOn } from "@/lib/launch";
 import { windowEnd, windowOpen, type OfferView } from "@/lib/visitOffer";
-import { OFFER_COOKIE_MAX_AGE, claimFor, newWindow, offerCookieName, offerCookieValue, offerWindow, sameOrigin, visitOfferPrices, type OfferWindow } from "@/lib/visitOfferServer";
+import { OFFER_COOKIE_MAX_AGE, claimFor, newWindow, offerCookieName, offerCookieValue, offerWindow, sameOrigin, visitOfferPrices, windowSignedOut, type OfferWindow } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
@@ -16,11 +16,13 @@ export const runtime = "nodejs";
 // signed out, the first call starts the visitor's five minutes in a signed
 // cookie, and no later call restarts them. Signed in, it answers for the
 // account's own claim and starts nothing.
-//   POST -> OfferView: launch | off | open | over | claimed | expired, with the server's clock and Stripe's amounts
+//   POST -> OfferView: launch | off | open | over | taken | claimed | expired, with the server's clock and Stripe's amounts
 // While the launch offer runs (lib/launch.ts) it says only that, and for how long: a
 // page whose device has the wrong date follows it. It answers "off" whenever checkout
 // couldn't give the offer, so a page never promises it then, and to a request from
-// another site, which arrives without the visitor's cookie.
+// another site, which arrives without the visitor's cookie. Signed out, it says "taken" once a
+// confirmed account made in this browser has the offer: "open" is only said while an account
+// created now would get it.
 export async function POST(req: Request) {
   const answer = (v: OfferView, win?: OfferWindow) => {
     const res = NextResponse.json(v, { headers: { "Cache-Control": "no-store" } });
@@ -56,6 +58,10 @@ export async function POST(req: Request) {
     return answer({ status: "off" });
   }
 
+  const held = started ? await windowSignedOut(svc, started) : "free";
+  if (held === "unknown") return answer({ status: "off" }, started ?? undefined);
+  if (held === "used") return answer({ status: "over" }, started ?? undefined);
+  if (held !== "free") return answer((await visitOfferPrices(stripe)) ? { status: "taken", now: Date.now(), until: held.until } : { status: "off" }, started ?? undefined);
   if (started && !windowOpen(started.startMs, Date.now())) return answer({ status: "over" }, started);
   const prices = SIGNUPS_OPEN ? await visitOfferPrices(stripe) : null;
   if (!prices) return answer({ status: "off" });

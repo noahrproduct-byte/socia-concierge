@@ -8,11 +8,12 @@
 // nobody and everyone pays the standard price.
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type Stripe from "stripe";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { OFFER_META, SIGNUP_GRACE_MS, claimUntil, couponProblems, firstFullPayment, halfPriceCents, halfPriceEnds, offerPageMayBeOpen, qualifies, standardCents, windowEnd, type Claim, type CouponFacts, type OfferPrices } from "./visitOffer";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import { CLAIM_MS, OFFER_META, SIGNUP_GRACE_MS, claimUntil, couponProblems, firstFullPayment, halfPriceCents, halfPriceEnds, offerPageMayBeOpen, qualifies, standardCents, windowEnd, type Claim, type CouponFacts, type OfferPrices } from "./visitOffer";
 import { launchOn, type PaidPlanId } from "./launch";
 import { SALE_ORDER } from "./plans";
 import { resolvePriceId } from "./stripe";
+import { rateHit } from "./oauth/runtime";
 import type { ProductEventName } from "./events";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,18 +151,107 @@ async function finishedSignUp(svc: Supa, userId: string): Promise<boolean> {
   }
 }
 
-/** The account that holds a window's claim: the first one stored. null when nobody does. Throws when it can't be read. */
-async function holderOf(svc: Supa, windowId: string): Promise<string | null> {
-  const { data, error } = await svc.from("product_events").select("user_id").eq("name", CLAIMED).eq("props->>window", windowId).order("id", { ascending: true }).limit(1);
+/**
+ * A stored claim. `from`: the claim (its row's id) it takes the window over from, when that account had never
+ * confirmed; without it, the claim is for a window nobody holds. `undo`: not a claim, but the take-over it cancels.
+ */
+type ClaimRow = { id: number; user_id: string; props: { window?: unknown; from?: unknown; undo?: unknown } | null };
+
+/** With this many rows stored, a window moves no more. A few more are read, for those stored at the same moment. */
+const MAX_CLAIMS = 20;
+const CLAIMS_READ = 50;
+
+async function windowRows(svc: Supa, windowId: string): Promise<ClaimRow[]> {
+  const { data, error } = await svc.from("product_events").select("id, user_id, props").eq("name", CLAIMED).eq("props->>window", windowId).order("id", { ascending: true }).limit(CLAIMS_READ);
   if (error) throw new Error(error.message);
-  return (data?.[0] as { user_id?: string } | undefined)?.user_id ?? null;
+  return (data ?? []) as ClaimRow[];
+}
+
+/**
+ * Every claim that has held a window, in order; the last one holds it now. This is the one place that is decided,
+ * for the page and for checkout, and from the stored rows alone: no clock and no other lookup can change the
+ * answer. The first claim holds it, and a later one only by naming the claim it takes over from while that one
+ * still holds (Noah, 2026-12-31: the offer moves from an address never confirmed to the account made after it;
+ * takeWindow decides whether it may). Of two that name the same claim, the first stored has it. An account's rows
+ * go with it when it is deleted: a claim that names one of those still counts.
+ */
+function holders(rows: ClaimRow[]): ClaimRow[] {
+  const undone = new Set(rows.map((r) => r.props?.undo).filter((x) => x != null));
+  const ids = new Set<unknown>(rows.map((r) => r.id));
+  const replaced = new Set<unknown>();
+  const held: ClaimRow[] = [];
+  for (const r of rows) {
+    if (r.props?.undo != null || undone.has(r.id)) continue;
+    const from = r.props?.from ?? null;
+    const next = from === null ? !held.length : !replaced.has(from) && (from === held.at(-1)?.id || !ids.has(from));
+    if (!next) continue;
+    if (from !== null) replaced.add(from);
+    held.push(r);
+  }
+  return held;
+}
+const holderOf = async (svc: Supa, windowId: string): Promise<ClaimRow | null> => holders(await windowRows(svc, windowId)).at(-1) ?? null;
+
+/** An account as the auth server has it, null when there is none. Throws when it can't be asked. */
+async function account(svc: Supa, id: string): Promise<User | null> {
+  const { data, error } = await svc.auth.admin.getUserById(id);
+  if (error && error.status !== 404) throw new Error(error.message);
+  return data?.user ?? null;
+}
+const confirmed = (u: User | null): boolean => Boolean(u?.email_confirmed_at || u?.confirmed_at);
+
+/** What decides whether a holder keeps its window, and whether its claim is still worth anything. Throws when it can't be read. */
+async function holderFacts(svc: Supa, id: string): Promise<{ created_at: string | null; inUse: boolean; hadPlan: boolean }> {
+  const user = await account(svc, id);
+  const { data, error } = await svc.from("profiles").select("stripe_customer_id, stripe_subscription_id, trial_end").eq("user_id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  const p = data as { stripe_customer_id?: string | null; stripe_subscription_id?: string | null; trial_end?: string | null } | null;
+  return {
+    created_at: user?.created_at ?? null,
+    // Checkout makes the Stripe customer before its page, so a started checkout shows here too.
+    inUse: confirmed(user) || Boolean(user?.last_sign_in_at) || Boolean(p?.stripe_customer_id),
+    hadPlan: Boolean(p?.stripe_subscription_id || p?.trial_end),
+  };
+}
+
+/**
+ * Take a window for an account made in it: one nobody holds, or whose holder was made earlier and never confirmed
+ * its email, signed in or started a checkout. An account that held it once can't have it back. Whether the account
+ * then holds it. Throws when it can't be told.
+ */
+async function takeWindow(svc: Supa, user: { id: string; created_at?: string | null }, win: OfferWindow, until: number): Promise<boolean> {
+  const save = async (props: Record<string, unknown>) => {
+    const { error } = await svc.from("product_events").insert({ user_id: user.id, name: CLAIMED, props: { window: win.id, ...props } });
+    if (error) throw new Error(error.message);
+  };
+  // Again when another account's claim was stored first at the same moment: that one may never be confirmed either.
+  for (let tries = 0; tries < 3; tries++) {
+    const rows = await windowRows(svc, win.id);
+    const held = holders(rows);
+    const holder = held.at(-1);
+    if (holder?.user_id === user.id) return true;
+    if (rows.length >= MAX_CLAIMS || held.some((r) => r.user_id === user.id)) return false;
+    if (holder) {
+      const facts = await holderFacts(svc, holder.user_id);
+      if (facts.inUse || Date.parse(facts.created_at ?? "") > Date.parse(user.created_at ?? "")) return false;
+    }
+    await save({ started_at: new Date(win.startMs).toISOString(), until: new Date(until).toISOString(), ...(holder ? { from: holder.id } : {}) });
+    const now = await holderOf(svc, win.id);
+    if (now?.user_id !== user.id) continue;
+    if (!holder) return true;
+    // The holder may have confirmed between the look and the store: then it keeps the window. After this it can't.
+    if (!(await holderFacts(svc, holder.user_id).then((f) => f.inUse, () => true))) return true;
+    await save({ undo: now.id });
+    return false;
+  }
+  return false;
 }
 
 /**
  * The account's claim. It is stored when the account is created (claimAtSignUp), or else the first time the
  * server sees a qualifying account signed in with its cookie, and read back without the cookie after that, so
- * another browser or device works. One window is redeemed
- * by one account: the first claim stored for its id wins, also when two are stored at the same moment.
+ * another browser or device works. One window is redeemed by one account: the one that holds it (holders).
+ * An account that holds none of the windows it was stored for can still take the one in this browser (takeWindow).
  * It ends an hour after the account was created (worked out from the account, never from what is stored)
  * or when sign-up is finished, whichever comes first: finished with a plan, checkout has nothing more to
  * give; finished on Free, the offer wasn't taken. Never throws.
@@ -173,21 +263,13 @@ export async function claimFor(svc: Supa, user: { id: string; created_at?: strin
   // An account older than an hour can't hold a live claim, so nothing is read for it.
   if (now >= until) return { state: mine ? "expired" : "none" };
   try {
-    const { data, error } = await svc.from("product_events").select("props").eq("user_id", user.id).eq("name", CLAIMED).order("id", { ascending: true }).limit(1);
+    const { data, error } = await svc.from("product_events").select("props").eq("user_id", user.id).eq("name", CLAIMED).order("id", { ascending: true }).limit(CLAIMS_READ);
     if (error) throw new Error(error.message);
-    const stored = (data?.[0] as { props?: { window?: unknown } | null } | undefined)?.props?.window;
-    const id = typeof stored === "string" ? stored : mine?.id;
-    if (!id) return { state: "none" };
-    let holder = await holderOf(svc, id);
-    if (!holder && mine) {
-      const saved = await svc.from("product_events").insert({
-        user_id: user.id, name: CLAIMED,
-        props: { window: id, started_at: new Date(mine.startMs).toISOString(), until: new Date(until).toISOString() },
-      });
-      if (saved.error) throw new Error(saved.error.message);
-      holder = await holderOf(svc, id);
-    }
-    if (holder !== user.id) return { state: "none" };
+    const stored = new Set((data as Pick<ClaimRow, "props">[] | null ?? []).map((r) => r.props?.window).filter((w): w is string => typeof w === "string"));
+    let held = false;
+    for (const id of stored) held ||= (await holderOf(svc, id))?.user_id === user.id;
+    if (!held && mine) held = await takeWindow(svc, user, mine, until);
+    if (!held) return { state: "none" };
   } catch (e) {
     console.error("[offer] the claim couldn't be read or saved:", (e as Error)?.message ?? e);
     return { state: "unknown" };
@@ -201,8 +283,9 @@ const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * An account was just created in the browser that holds this window: store its claim now, before its email is
  * confirmed, since the link in that email may open in another browser. Nobody is signed in yet, so the id is
  * only what the browser says: it is used to look the account up, and the auth server's own creation time
- * decides, with claimFor's rules (one account per window, one window per account). For anything else, and for
- * the made-up id Supabase answers with when the address already has an account, nothing is stored and nothing
+ * decides, with claimFor's rules. For anything else, for the made-up id Supabase answers with when the address
+ * already has an account, and for an account that is already confirmed (it is stored when it is seen signed in,
+ * and an unsigned word about it would show in what this browser is told next), nothing is stored and nothing
  * is said. Never throws.
  */
 export async function claimAtSignUp(svc: Supa, win: OfferWindow | null, accountId: unknown, now: number = Date.now()): Promise<void> {
@@ -210,11 +293,38 @@ export async function claimAtSignUp(svc: Supa, win: OfferWindow | null, accountI
   // The page sends this as soon as the account exists: long after the window there is nothing to look up.
   if (now > windowEnd(win.startMs) + 2 * SIGNUP_GRACE_MS) return;
   try {
-    const { data, error } = await svc.auth.admin.getUserById(accountId);
-    if (error || !data?.user) return;
-    await claimFor(svc, data.user, win, now);
+    const user = await account(svc, accountId);
+    if (!user || confirmed(user) || user.last_sign_in_at) return;
+    await claimFor(svc, user, win, now);
   } catch (e) {
     console.error("[offer] the claim couldn't be stored at sign-up:", (e as Error)?.message ?? e);
+  }
+}
+
+/** Times an hour one window's holder is looked up for signed-out pages, which anyone holding its cookie can ask for. */
+const LOOKS_PER_HOUR = 120;
+
+/**
+ * What a signed-out page may say of this browser's window. free: an account created now would get the offer (while
+ * the time runs), since nobody holds it or the holder never confirmed. until: a confirmed account has it, to that
+ * moment. used: nobody can get it any more. unknown: it can't be told, so nothing is promised. Never throws.
+ */
+export async function windowSignedOut(svc: Supa, win: OfferWindow, now: number = Date.now()): Promise<"free" | "used" | "unknown" | { until: number }> {
+  // No account made in it can still have a claim: the clock alone decides, and nothing is read.
+  if (now >= windowEnd(win.startMs) + SIGNUP_GRACE_MS + CLAIM_MS) return "free";
+  try {
+    const rows = await windowRows(svc, win.id);
+    if (!rows.length) return "free";
+    if ((await rateHit(`offer-window:${win.id}`, 3600, LOOKS_PER_HOUR)) !== "ok") return "unknown";
+    const holder = holders(rows).at(-1);
+    if (!holder) return "free";
+    const facts = await holderFacts(svc, holder.user_id);
+    if (!facts.inUse) return rows.length < MAX_CLAIMS ? "free" : "used";
+    const until = claimUntil(facts.created_at);
+    return until === null || now >= until || facts.hadPlan || (await finishedSignUp(svc, holder.user_id)) ? "used" : { until };
+  } catch (e) {
+    console.error("[offer] who holds this window couldn't be read:", (e as Error)?.message ?? e);
+    return "unknown";
   }
 }
 

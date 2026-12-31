@@ -9,14 +9,12 @@ import { supporterPromotionCode } from "@/lib/waitlist/discount";
 import { checkoutExpiresAt, launchOn, priceNowCents } from "@/lib/launch";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "@/lib/yearly";
 import { TRIAL_DAYS, trialEligible, trialOffered } from "@/lib/trial";
-import { OFFER_META, OFFER_PERCENT_OFF, offerAtCheckout, offerCheckoutExpiresAt, offerPageMayBeOpen, priceMoved, priceMovedText } from "@/lib/visitOffer";
+import { OFFER_META, OFFER_PERCENT_OFF, PAGE_STILL_OPEN, offerAtCheckout, offerCheckoutExpiresAt, offerPageMayBeOpen, priceMoved, priceMovedText } from "@/lib/visitOffer";
 import { claimFor, closeOfferPages, offerWindow, visitCouponId, visitOfferPrices } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
 const OFFER_REFUSED = `Your ${OFFER_PERCENT_OFF}% off couldn't be applied, so nothing was charged. Try again in a minute, or contact us and we'll sort it out.`;
-
-const PAGE_OPEN = "A checkout page you opened earlier couldn't be closed, so nothing was charged. If you just paid on it, your plan will show here soon. Otherwise try again in a minute.";
 
 // Start a Stripe Checkout for a paid plan. Body: { plan, interval, shownCents }.
 // shownCents is the monthly amount the page showed for that plan. When checkout
@@ -137,7 +135,7 @@ export async function POST(req: Request) {
       await closeOfferPages(stripe, customer, visitCoupon !== null);
     } catch (e) {
       console.error("[billing] open checkout pages couldn't be closed:", (e as Error)?.message ?? e);
-      return NextResponse.json({ error: visitCoupon ? OFFER_REFUSED : PAGE_OPEN }, { status: 503 });
+      return NextResponse.json({ error: PAGE_STILL_OPEN }, { status: 503 });
     }
   }
   const closesAt = visit.use === "offer" ? offerCheckoutExpiresAt(Date.now()) : checkoutExpiresAt(now);

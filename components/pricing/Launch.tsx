@@ -19,7 +19,7 @@ import { PLANS, type PlanId } from "@/lib/plans";
 import { START_HREF } from "@/lib/signups";
 import { TRIAL_PLAN, trialTerms } from "@/lib/trial";
 import { OFFER_CREDITS, OFFER_ENDS_ON_FREE, OFFER_FINE, OFFER_MONTHS, OFFER_PERCENT_OFF, OFFER_TERMS, centsText, clockText, standardCents, trialOfferTerms } from "@/lib/visitOffer";
-import { useLaunch, useSecondsLeft, useShownPrice, useVisitOffer } from "./visitOfferClock";
+import { useLaunch, useOfferTaken, useSecondsLeft, useShownPrice, useVisitOffer } from "./visitOfferClock";
 import "./launch.css";
 
 const cls = (...names: (string | undefined | false)[]) => names.filter(Boolean).join(" ");
@@ -92,10 +92,20 @@ export function LaunchKeep({ plan, className, listed }: { plan: PlanId; classNam
   );
 }
 
+/** A plan's monthly credits for the price shown now, and those that follow the first-visit offer's months (the same amount when nothing changes). */
+export function useShownCredits(): (plan: PlanId, listed?: number) => { now: number; later: number } {
+  const price = useShownPrice();
+  return (plan, listed) => {
+    if (plan === "free") return { now: MONTHLY_CREDITS.free, later: MONTHLY_CREDITS.free };
+    const { cents, kind } = price(plan, listed);
+    const now = planCredits(plan, cents);
+    return { now, later: kind === "offer" ? planCredits(plan, standardCents(plan)) : now };
+  };
+}
+
 /** A plan's monthly credits, and what they buy, for the price its card shows now. */
 export function PlanCredits({ plan, listed, part }: { plan: PlanId; listed?: number; part: "amount" | "buys" }) {
-  const price = useShownPrice();
-  const credits = plan === "free" ? MONTHLY_CREDITS.free : planCredits(plan, price(plan, listed).cents);
+  const credits = useShownCredits()(plan, listed).now;
   return <>{part === "amount" ? credits.toLocaleString("en-US") : creditsBuy(credits, (a) => PLANS[plan].meters[a] > 0)}</>;
 }
 
@@ -112,10 +122,21 @@ export function PromoCodeLine() {
   return launch || offer ? null : <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>;
 }
 
+/** Signed out, once a confirmed account made in this browser has the offer: true for whoever reads it, and it names nobody. */
+const OFFER_TAKEN = "An account created in this browser has the first-visit offer.";
+
 /** The offer as a ticket in the homepage's first screen. The launch offer's leads to the plans, the first-visit offer's to sign-up. */
 export function LaunchBadge() {
   const launch = useLaunch();
   const offer = useVisitOffer();
+  const taken = useOfferTaken();
+  if (taken) {
+    return (
+      <div className="ln-hero ln-hero--visit">
+        <p className="ln-hero-note">{OFFER_TAKEN} <Link href="/login" className="hm-link-ink">Log in</Link> to use it.</p>
+      </div>
+    );
+  }
   if (!launch && offer?.status !== "open") return null;
   return (
     <div className={cls("ln-hero", !launch && "ln-hero--visit")}>
@@ -152,6 +173,7 @@ export function LaunchBadge() {
 export function LaunchOffer({ className }: { className?: string }) {
   const launch = useLaunch();
   const offer = useVisitOffer();
+  const taken = useOfferTaken();
   if (launch) {
     return (
       <section className={cls("ln-band", className)} aria-labelledby="ln-title">
@@ -167,6 +189,18 @@ export function LaunchOffer({ className }: { className?: string }) {
           <li>Your price stays the same every month while you stay on your plan. If you change plans after {LAUNCH_END_TEXT}, or cancel and join again later, the price on that day applies.</li>
           <li>Billed monthly in USD, before sales tax. Cancel any time; your plan runs to the end of the month you paid for.</li>
         </ul>
+      </section>
+    );
+  }
+  if (taken) {
+    return (
+      <section className={cls("ln-band", className)} aria-labelledby="ln-title">
+        <div className="ln-copy">
+          <p className="ln-kicker">First-visit offer</p>
+          <h2 id="ln-title" className="ln-title">{OFFER_TAKEN}</h2>
+          <p className="ln-sub">Log in with that account to choose a paid monthly plan at {OFFER_PERCENT_OFF}% off your first {OFFER_MONTHS} months.</p>
+          <Link href="/login" className="ln-ticket-go">Log in <ArrowRight aria-hidden /></Link>
+        </div>
       </section>
     );
   }
