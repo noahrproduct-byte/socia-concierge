@@ -1,4 +1,4 @@
-// A Growth free trial (lib/trial.ts) gets a quarter of Growth's month until its first payment:
+// A Growth free trial (lib/trial.ts) gets its own small allowance until its first payment:
 // the AI ceiling and the credits both, and the refusal says when the rest opens.
 import { describe, expect, it } from "vitest";
 import { capUsdFor, overCapResponse } from "./aiSpend";
@@ -18,6 +18,12 @@ describe("AI during a Growth trial", () => {
   it("gives the trial's credits, and the plan's once paid", () => {
     expect(monthlyCredits({ plan: "growth", priceCents: 3499, trial: true })).toBe(TRIAL_CREDITS);
     expect(monthlyCredits({ plan: "growth", priceCents: 3499 })).toBe(MONTHLY_CREDITS.growth);
+  });
+  it("keeps the old terms for a trial started under them: 800 credits and $7", () => {
+    expect(capUsdFor(ent({ trial: true, oldTrial: true }))).toBe(7);
+    expect(monthlyCredits({ plan: "growth", priceCents: 3499, trial: true, oldTrial: true })).toBe(800);
+    // The first payment opens the full month for them too.
+    expect(capUsdFor(ent({ oldTrial: true }))).toBe(PLANS.growth.aiSpendCapUsd);
   });
   it("keeps what invitations add on top of the trial's share", () => {
     expect(capUsdFor(ent({ trial: true, invites: 1 }))).toBeGreaterThan(TRIAL_AI_CAP_USD);

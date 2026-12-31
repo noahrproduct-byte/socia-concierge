@@ -9,7 +9,8 @@ import { monthKey } from "./aiSpend";
 import { PLANS, isPlanId, type PlanId } from "./plans";
 import type { SpendFacts } from "./spendCore";
 import { loadGuardFacts } from "./costLedger/admin";
-import { TRIAL_AI_CAP_USD, inTrial } from "./trial";
+import { inTrial, trialCapUsd } from "./trial";
+import { onOldTrial } from "./trialTerms";
 
 const LIVE = ["active", "trialing", "past_due"];
 
@@ -46,14 +47,15 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
   if (rows) {
     const top = rows.slice(0, 8);
     const ids = top.map((r) => r.user_id);
-    const { data: plans } = ids.length ? await svc.from("profiles").select("user_id, plan, subscription_status").in("user_id", ids) : { data: [] };
+    const { data: plans } = ids.length ? await svc.from("profiles").select("user_id, plan, subscription_status, trial_end").in("user_id", ids) : { data: [] };
     const planOf = new Map((plans ?? []).map((p) => [(p as { user_id: string }).user_id, (p as { plan: string }).plan]));
-    const trialing = new Set((plans ?? []).filter((p) => inTrial((p as { subscription_status?: string | null }).subscription_status)).map((p) => (p as { user_id: string }).user_id));
+    const trialing = new Map((plans ?? []).filter((p) => inTrial((p as { subscription_status?: string | null }).subscription_status)).map((p) => [(p as { user_id: string }).user_id, (p as { trial_end?: string | null }).trial_end ?? null]));
     topAccounts = await Promise.all(top.map(async (r) => {
       const raw = planOf.get(r.user_id);
       const plan: PlanId = isPlanId(raw) ? raw : "free";
       const { data } = await svc.auth.admin.getUserById(r.user_id).catch(() => ({ data: null }));
-      return { userId: r.user_id, email: data?.user?.email ?? null, plan, micros: Number(r.micro_usd || 0), capUsd: trialing.has(r.user_id) ? Math.min(TRIAL_AI_CAP_USD, PLANS[plan].aiSpendCapUsd) : PLANS[plan].aiSpendCapUsd };
+      const trialCap = trialing.has(r.user_id) ? trialCapUsd(await onOldTrial(svc, r.user_id, trialing.get(r.user_id), now.getTime())) : Infinity;
+      return { userId: r.user_id, email: data?.user?.email ?? null, plan, micros: Number(r.micro_usd || 0), capUsd: Math.min(trialCap, PLANS[plan].aiSpendCapUsd) };
     }));
   }
 

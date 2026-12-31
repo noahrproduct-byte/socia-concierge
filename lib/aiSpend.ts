@@ -18,7 +18,7 @@ import { PLANS, formatPrice, nextPlan, pricingHref } from "./plans";
 import { bonusCapUsd } from "./referrals/core";
 import { BOOST_CAP_USD } from "./retention/core";
 import { PERK_CAP_USD } from "./perks/core";
-import { TRIAL_AI_CAP_USD } from "./trial";
+import { trialCapUsd } from "./trial";
 import { CREDIT_USD, MARGIN, MONTHLY_CREDITS, planCredits } from "./credits/config";
 
 /** USD per million input / output tokens, by model family. */
@@ -146,9 +146,9 @@ export function fullPriceCapUsd(ent: Pick<Entitlements, "plan" | "priceCents">):
  * a perk and full-price credits. The same figure the cost guard holds user work to (lib/costLedger/guard.ts). Pure.
  */
 export function capUsdFor(ent: Entitlements): number {
-  // A free trial gets TRIAL_AI_CAP_USD in place of the plan's until its first payment (lib/trial.ts).
+  // A free trial gets its own ceiling in place of the plan's until its first payment (lib/trial.ts).
   const plan = PLANS[ent.plan]?.aiSpendCapUsd ?? 0;
-  return (ent.trial ? Math.min(TRIAL_AI_CAP_USD, plan) : plan) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
+  return (ent.trial ? Math.min(trialCapUsd(ent.oldTrial), plan) : plan) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
 }
 
 /** This month's AI cost against the plan's ceiling; null when it can't be read (before ai-spend.sql). */
