@@ -13,6 +13,7 @@ import type { BillingInterval, PlanId } from "@/lib/plans";
 import { getStripe, planForPrice } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/service";
 import { fitToPlan } from "@/lib/planDowngrade";
+import { halfPriceCents, paysHalf } from "@/lib/visitOffer";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = SupabaseClient<any, any, any>;
@@ -44,7 +45,7 @@ export type SubscriptionState = {
   customerId: string | null;
   subscriptionId: string;
   priceId: string | null;
-  /** What the subscriber pays a month, in cents (lib/credits: Pro's credits follow it). Null when unknown. */
+  /** What the subscriber pays a month, in cents (lib/credits: Pro's and Scale's credits follow it): the half price while the first-visit offer is active. Null when unknown. */
   priceCents: number | null;
 };
 
@@ -66,8 +67,15 @@ export function stateFromSubscription(sub: Stripe.Subscription): SubscriptionSta
     ?? (sub as unknown as { current_period_end?: number }).current_period_end
     ?? null;
   const currentPeriodEnd = iso(periodEnd);
+  const periodStart = (item as unknown as { current_period_start?: number } | undefined)?.current_period_start
+    ?? (sub as unknown as { current_period_start?: number }).current_period_start
+    ?? null;
   const recurring = String(price?.recurring?.interval ?? "");
   const fallbackInterval: BillingInterval | null = recurring === "month" ? "month" : recurring === "year" ? "year" : null;
+  const listMonthly = typeof price?.unit_amount === "number" ? (recurring === "year" ? Math.round(price.unit_amount / 12) : price.unit_amount) : null;
+  // The first-visit offer (lib/visitOffer.ts): the period running now was billed at half price, so half is what is paid.
+  // Stripe's own figure when the plan is the one bought; after a plan change, half of the new price, rounded down.
+  const priceCents = listMonthly != null && paysHalf(sub, periodStart) ? halfPriceCents(sub, listMonthly) ?? Math.floor(listMonthly / 2) : listMonthly;
   return {
     plan: ended ? "free" : known?.plan ?? null,
     status: sub.status,
@@ -79,7 +87,7 @@ export function stateFromSubscription(sub: Stripe.Subscription): SubscriptionSta
     customerId: typeof sub.customer === "string" ? sub.customer : sub.customer?.id ?? null,
     subscriptionId: sub.id,
     priceId,
-    priceCents: typeof price?.unit_amount === "number" ? (recurring === "year" ? Math.round(price.unit_amount / 12) : price.unit_amount) : null,
+    priceCents,
   };
 }
 
