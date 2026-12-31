@@ -11,14 +11,15 @@ import ReelDemo from "./ReelDemo";
 import "./flagship.css";
 
 // The homepage's flagship sections (Noah's brief, 2026-12-31): one headline,
-// one sentence and one demonstration each. One example business, a pizza shop,
-// runs through all of them. The finished Reel was cut by hand from the
-// four clips beside it and rendered with SOCIA's own composition, and says so; every number
+// one sentence and one demonstration each. One example business, a flower
+// shop, runs through all of them. Its people and footage were made with AI and the page says so. The
+// finished Reel was cut by hand from the five clips beside it and rendered with SOCIA's own composition,
+// and says so; the false start it drops is what lib/studioClips/speech.ts drops. Every number
 // is an example and is labelled so. Which plan includes a feature comes from
 // lib/marketing/features.ts, never from here.
 
 const F = "/landing/film";
-const REEL_LABEL = "Example Reel, cut by hand: a pizza pressed, stretched, loaded and taken out of the oven";
+const REEL_LABEL = "Example Reel, cut by hand: a florist talks to her phone, then trims, arranges, wraps and hands over a bouquet";
 
 /** A plain image: decorative stills, already sized, so next/image would add nothing. */
 const Still = ({ src, alt = "", className }: { src: string; alt?: string; className?: string }) => (
@@ -38,17 +39,17 @@ function Head({ id, title, line, slug, plan }: { id: string; title: string; line
 }
 
 const JOBS: { icon: LucideIcon; did: string; what: string }[] = [
-  { icon: Search, did: "Researched", what: "2 rising ideas" },
-  { icon: CalendarCheck, did: "Planned", what: "3 videos this week" },
-  { icon: Clapperboard, did: "Edited", what: "4 clips into 1 Reel" },
-  { icon: ChartColumn, did: "Learned", what: "Reels do best" },
+  { icon: Search, did: "Researches", what: "2 rising ideas" },
+  { icon: CalendarCheck, did: "Plans", what: "3 videos this week" },
+  { icon: Clapperboard, did: "Edits", what: "Clips into a Reel" },
+  { icon: ChartColumn, did: "Learns", what: "Reels do best" },
 ];
 
 /** The first thing under the promise: a finished video and the work behind it. */
 export function HeroShow() {
   return (
     <figure className="hf-show" id="see">
-      <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
+      <ReelDemo src={`${F}/florist-reel.mp4`} poster={`${F}/florist-reel.jpg`} label={REEL_LABEL} />
       <ul>
         {JOBS.map(({ icon: Icon, did, what }) => (
           <li key={did}>
@@ -58,7 +59,7 @@ export function HeroShow() {
           </li>
         ))}
       </ul>
-      <figcaption>Example week for a pizza shop. We cut this Reel by hand.</figcaption>
+      <figcaption>Example week for a flower shop. The footage is made with AI, and we cut this Reel by hand.</figcaption>
     </figure>
   );
 }
@@ -78,14 +79,15 @@ export function Manager() {
 /** Everyone can edit; SOCIA making the first cut starts on the cheapest plan that includes any (lib/plans.ts). */
 const FIRST_CUT = `Edit on every plan. SOCIA makes the first cut from the ${PLANS[PLAN_ORDER.find((p) => PLANS[p].meters.video_builds !== 0) ?? "starter"].name} plan.`;
 
-/** The four clips the example Reel was cut from, with their real lengths in seconds. */
+/** The clips the example Reel was cut from, with their real lengths in seconds: one talking take, four of the work. */
+const TAKE_SEC = 15;
 const RAW = [
-  { img: "press", sec: 15 },
-  { img: "stretch", sec: 4 },
-  { img: "top", sec: 15 },
-  { img: "bake", sec: 35 },
+  { img: "stems", sec: 4 },
+  { img: "arrange", sec: 4 },
+  { img: "wrap", sec: 4 },
+  { img: "hand", sec: 4 },
 ];
-/** public/landing/film/pizza-reel.mp4 runs 10.4 s. */
+/** public/landing/film/florist-reel.mp4 runs 10.4 s. */
 const REEL_SEC = 10;
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 
@@ -93,26 +95,33 @@ export function Editor() {
   return (
     <section className="hm-section" id="editor" aria-labelledby="hf-editor">
       <div className="hm-wrap hf-edit">
-        <Head id="hf-editor" plan={FIRST_CUT} title="Turn footage into professional content." line="Upload your clips. SOCIA picks the best moments, cuts them and adds the text." />
+        <Head id="hf-editor" plan={FIRST_CUT} title="Turn footage into professional content." line="Upload your clips. SOCIA drops the false starts, keeps the best moments and adds the text." />
         <div className="hf-turn">
           <div className="hf-raw">
-            <h3>Your clips <span>{RAW.length} clips, {clock(RAW.reduce((n, r) => n + r.sec, 0))} of footage</span></h3>
-            <ul>
+            <h3>Your clips <span>{RAW.length + 1} clips, {clock(RAW.reduce((n, r) => n + r.sec, TAKE_SEC))} of footage</span></h3>
+            <div className="hf-shots">
+              <div className="hf-take">
+                <ReelDemo src={`${F}/take.mp4`} poster={`${F}/take.jpg`} name="unedited clip" label="Unedited clip: the florist stumbles, looks away and starts again" />
+                <span>{clock(TAKE_SEC)}</span>
+              </div>
+              <ul>
               {RAW.map((r) => (
                 <li key={r.img}>
                   <Still src={`${F}/${r.img}.jpg`} />
                   <span>{clock(r.sec)}</span>
                 </li>
               ))}
-            </ul>
+              </ul>
+            </div>
+            <p className="hf-said"><s>Okay, so, um. Wait, let me start again.</s> I&apos;ve been meaning to post for three weeks.</p>
           </div>
           <ArrowDown className="hf-arrow" aria-hidden />
           <div className="hf-final">
             <h3>Your Reel <span>{clock(REEL_SEC)}</span></h3>
-            <ReelDemo src={`${F}/pizza-reel.mp4`} poster={`${F}/pizza-reel.jpg`} label={REEL_LABEL} />
+            <ReelDemo src={`${F}/florist-reel.mp4`} poster={`${F}/florist-reel.jpg`} label={REEL_LABEL} />
           </div>
         </div>
-        <p className="hf-note">Example. We chose these cuts by hand and rendered them with SOCIA. In SOCIA, every cut and word stays editable.</p>
+        <p className="hf-note">Example with AI-made footage. We chose these cuts by hand and rendered them with SOCIA. In SOCIA, every cut and word stays editable.</p>
       </div>
     </section>
   );
@@ -159,13 +168,13 @@ export function Clipper() {
 
 /** Written notes in the rater's own categories (lib/studio.ts CATEGORY_INFO). No scores: a number needs its method beside it. */
 const NOTES: { label: string; note: string; fix?: boolean }[] = [
-  { label: CATEGORY_INFO.hook.label, note: "The pizza shows up two seconds in. Nothing moves before it.", fix: true },
-  { label: CATEGORY_INFO.pacing.label, note: "The shot changes often. No slow stretch." },
-  { label: CATEGORY_INFO.visual.label, note: "Close framing, warm light, one clear subject." },
+  { label: CATEGORY_INFO.hook.label, note: "Your first line comes almost seven seconds in, after a false start.", fix: true },
+  { label: CATEGORY_INFO.pacing.label, note: "One long shot. Cut to your hands at work." },
+  { label: CATEGORY_INFO.visual.label, note: "Soft window light, and your shop behind you." },
 ];
 const RISING = [
-  { img: "pepperoni", x: "4.9×", what: "Close-up, no talking" },
-  { img: "stretch", x: "3.2×", what: "One take, one skill" },
+  { img: "wrap", x: "4.9×", what: "Filmed from above, no talking" },
+  { img: "stems", x: "3.2×", what: "One take, one skill" },
 ];
 
 export function Insight() {
@@ -185,12 +194,12 @@ export function Insight() {
                 </li>
               ))}
             </ul>
-            <p className="hf-next"><span>Your version</span> Film the pepperoni going on, close up, in one take.</p>
+            <p className="hf-next"><span>Your version</span> Film a bouquet being wrapped, from above, in one take.</p>
           </article>
           <article className="hf-card">
             <h3>Know what makes your content work.</h3>
             <div className="hf-rate">
-              <Still src={`${F}/box.jpg`} />
+              <Still src={`${F}/take.jpg`} />
               <dl>
                 {NOTES.map((n) => (
                   <div key={n.label} className={n.fix ? "is-low" : undefined}>
@@ -200,7 +209,7 @@ export function Insight() {
                 ))}
               </dl>
             </div>
-            <p className="hf-next"><span>Fix first</span> Open on the pizza. Cut the first two seconds.</p>
+            <p className="hf-next"><span>Fix first</span> Open on &ldquo;I&apos;ve been meaning to post for three weeks.&rdquo;</p>
           </article>
         </div>
         <p className="hf-note">Examples. Trend research starts on {PLANS[FEATURE_MIN_PLAN[featureBySlug("trend-discovery")!.gate!]].name}.{" "}
@@ -211,9 +220,9 @@ export function Insight() {
 }
 
 const DAYS = [
-  { day: "Mon", img: "press", title: "Pressing the dough", state: "Posted" },
-  { day: "Wed", img: "stretch", title: "The hand stretch", state: "Ready to post" },
-  { day: "Fri", img: "pepperoni", title: "Loading a pepperoni", state: "To film", open: true },
+  { day: "Mon", img: "stems", title: "Trimming the tulips", state: "Posted" },
+  { day: "Wed", img: "arrange", title: "Building a bouquet", state: "Ready to post" },
+  { day: "Fri", img: "wrap", title: "Wrapping an order", state: "To film", open: true },
 ];
 
 export function Planner() {
@@ -231,9 +240,9 @@ export function Planner() {
                 <span className="hf-state">{d.state === "Posted" && <Check aria-hidden />}{d.state}</span>
                 {d.open && (
                   <ol>
-                    <li>Hands over the dough, close up</li>
-                    <li>Pepperoni going on, one take</li>
-                    <li>Slide it into the oven</li>
+                    <li>Flowers on the paper, from above</li>
+                    <li>Folding the paper, one take</li>
+                    <li>Handing it to the customer</li>
                   </ol>
                 )}
                 {d.open && <p>Maya is filming. Due Thursday.</p>}

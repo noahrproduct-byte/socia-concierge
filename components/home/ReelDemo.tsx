@@ -7,7 +7,7 @@ import { Pause, Play } from "lucide-react";
 // on its own only when motion is allowed and the person has not asked to save
 // data, and the button always lets them stop or start it.
 
-export default function ReelDemo({ src, poster, label = "Example Reel: a latte being poured, shot on a phone" }: { src: string; poster: string; label?: string }) {
+export default function ReelDemo({ src, poster, label = "Example Reel: a latte being poured, shot on a phone", name = "example Reel" }: { src: string; poster: string; label?: string; name?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
 
@@ -49,7 +49,7 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
       />
-      <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={playing ? "Pause the example Reel" : "Play the example Reel"}>
+      <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
         {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
       </button>
     </div>

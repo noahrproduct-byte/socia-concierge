@@ -85,8 +85,13 @@ Noah does not want the pizza clips on the homepage. He chose "the messy take" in
 talking to their phone with the mistakes left in, then the same take as a finished Reel. Clips of a
 normal workday support the editor section.
 
-- [ ] Noah or Umar films the talking take and 8 to 10 workday clips
-- [ ] SOCIA makes the finished Reel (paid AI: tell Noah the cost and get his yes first)
-- [ ] Replace everything in `public/landing/film/` and the copy, labels and alt text that describe it.
-      Say "SOCIA edited this" only if SOCIA really made the cut
-- [ ] Recheck the page (sentinel, qa), new screenshots to Noah, pull request only on his word
+Later the same day Noah said "generate them yourself", so nobody films. One example business, a flower shop.
+- [x] Five clips made with AI (Higgsfield, 217 of his prepaid credits): a 15 s talking take with a false start, and
+      four 4 s clips of the work. The people are not real; the page says the footage is made with AI, twice.
+- [x] The Reel (10.4 s) was cut by hand and rendered with SOCIA's own composition, and the page says so. The hero rows
+      say what SOCIA does (Researches, Plans, Edits, Learns), so none claims it made this Reel.
+- [x] The struck-out line shows what lib/studioClips/speech.ts really removes: false starts, fillers, dead air.
+- [x] Pizza files deleted; Manager, research, rating and Planner examples moved to the flower shop.
+- [x] Hero buttons wrap at 320 px. Left over there: the launch offer ticket (already on main) is 4 px too wide.
+- [ ] Optional: a real SOCIA make from these clips (paid, quote Noah first), then the "by hand" notes can go.
+- [ ] Sentinel and qa on the final page, then the pull request
