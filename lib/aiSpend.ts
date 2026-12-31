@@ -18,7 +18,7 @@ import { PLANS, formatPrice, nextPlan, pricingHref } from "./plans";
 import { bonusCapUsd } from "./referrals/core";
 import { BOOST_CAP_USD } from "./retention/core";
 import { PERK_CAP_USD } from "./perks/core";
-import { trialCapUsd } from "./trial";
+import { trialCapUsd, trialStart } from "./trial";
 import { CREDIT_USD, MARGIN, MONTHLY_CREDITS, planCredits } from "./credits/config";
 
 /** USD per million input / output tokens, by model family. */
@@ -129,6 +129,41 @@ export async function addSpend(ownerId: string | null | undefined, micros: numbe
   }
 }
 
+/** What one "ai_usage" row (lib/aiUsage.ts) added to the month: the figure kept on it, or for a row from before that was kept, its usage priced again. Pure. */
+export function usageRowMicros(props: Record<string, unknown> | null | undefined): number {
+  const n = (k: string) => (typeof props?.[k] === "number" ? (props[k] as number) : 0);
+  if (typeof props?.micros === "number") return props.micros;
+  if (props?.provider === "assemblyai") return transcriptionMicros(n("audio_seconds"));
+  if (props?.provider === "elevenlabs") return n("characters") ? voiceMicros(n("characters")) : musicMicros(n("audio_seconds"));
+  if (typeof props?.model !== "string") return 0;
+  return claudeMicros(props.model, {
+    input_tokens: n("input_tokens"), output_tokens: n("output_tokens"),
+    cache_read_input_tokens: n("cache_read_input_tokens"), cache_creation_input_tokens: n("cache_creation_input_tokens"),
+    server_tool_use: { web_search_requests: n("web_search_requests") },
+  });
+}
+
+const ROWS = 1000;
+/**
+ * For an account in a trial on today's terms: this month's AI cost recorded before the trial started, in
+ * millionths of a dollar. It doesn't count toward the trial's limit (Noah, 2026-12-31). 0 for everyone else, and
+ * once the month is a later one than the trial's start. Throws when it can't be read.
+ */
+export async function spentBeforeTrial(svc: NonNullable<ReturnType<typeof createServiceClient>>, ownerId: string, ent: Pick<Entitlements, "trial" | "oldTrial" | "trialEnd">, now = new Date()): Promise<number> {
+  const start = trialStart(ent);
+  const month = `${monthKey(now)}T00:00:00.000Z`;
+  if (!start || start.toISOString() <= month) return 0;
+  let micros = 0;
+  for (let from = 0; ; from += ROWS) {
+    const { data, error } = await svc.from("product_events").select("props").eq("user_id", ownerId).eq("name", "ai_usage")
+      .gte("created_at", month).lt("created_at", start.toISOString()).order("id", { ascending: true }).range(from, from + ROWS - 1);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as { props: Record<string, unknown> | null }[];
+    micros += rows.reduce((s, r) => s + usageRowMicros(r.props), 0);
+    if (rows.length < ROWS) return micros;
+  }
+}
+
 export type SpendState = { spentUsd: number; capUsd: number; over: boolean };
 
 /**
@@ -151,7 +186,7 @@ export function capUsdFor(ent: Entitlements): number {
   return (ent.trial ? Math.min(trialCapUsd(ent.oldTrial), plan) : plan) + bonusCapUsd(ent.invites ?? 0) + (ent.boost ? BOOST_CAP_USD : 0) + (ent.perk ? PERK_CAP_USD : 0) + fullPriceCapUsd(ent);
 }
 
-/** This month's AI cost against the plan's ceiling; null when it can't be read (before ai-spend.sql). */
+/** This month's AI cost against the plan's ceiling (in a trial, the cost since it started); null when it can't be read (before ai-spend.sql). */
 export async function spendState(ownerId: string, ent: Entitlements, now = new Date()): Promise<SpendState | null> {
   const svc = createServiceClient();
   if (!svc) return null;
@@ -163,7 +198,14 @@ export async function spendState(ownerId: string, ent: Entitlements, now = new D
     if (!missing(error)) console.error("[ai-spend] can't read:", error.message);
     return null;
   }
-  const spentUsd = Number((data as { micro_usd?: number } | null)?.micro_usd ?? 0) / 1_000_000;
+  let micros = Number((data as { micro_usd?: number } | null)?.micro_usd ?? 0);
+  try {
+    micros = Math.max(0, micros - (await spentBeforeTrial(svc, ownerId, ent, now)));
+  } catch (e) {
+    console.error("[ai-spend] can't read what came before the trial:", (e as Error)?.message ?? e);
+    return null;
+  }
+  const spentUsd = micros / 1_000_000;
   return { spentUsd, capUsd, over: spentUsd >= capUsd };
 }
 

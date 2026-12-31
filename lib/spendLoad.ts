@@ -5,7 +5,7 @@
 // page shows "not available" for that part instead of a wrong number.
 // Server only.
 import { createServiceClient } from "./supabase/service";
-import { monthKey } from "./aiSpend";
+import { monthKey, spentBeforeTrial } from "./aiSpend";
 import { PLANS, isPlanId, type PlanId } from "./plans";
 import type { SpendFacts } from "./spendCore";
 import { loadGuardFacts } from "./costLedger/admin";
@@ -54,7 +54,14 @@ export async function loadSpendFacts(now = new Date()): Promise<SpendFacts> {
       const raw = planOf.get(r.user_id);
       const plan: PlanId = isPlanId(raw) ? raw : "free";
       const { data } = await svc.auth.admin.getUserById(r.user_id).catch(() => ({ data: null }));
-      const trialCap = trialing.has(r.user_id) ? trialCapUsd(await onOldTrial(svc, r.user_id, trialing.get(r.user_id), now.getTime())) : Infinity;
+      let trialCap = Infinity;
+      if (trialing.has(r.user_id)) {
+        const trialEnd = trialing.get(r.user_id) ?? null;
+        const oldTrial = await onOldTrial(svc, r.user_id, trialEnd, now.getTime());
+        // The page shows the whole month's cost, so what came before the trial is room on top of its limit.
+        const before = await spentBeforeTrial(svc, r.user_id, { trial: true, oldTrial, trialEnd }, now).catch(() => 0);
+        trialCap = trialCapUsd(oldTrial) + before / 1_000_000;
+      }
       return { userId: r.user_id, email: data?.user?.email ?? null, plan, micros: Number(r.micro_usd || 0), capUsd: Math.min(trialCap, PLANS[plan].aiSpendCapUsd) };
     }));
   }

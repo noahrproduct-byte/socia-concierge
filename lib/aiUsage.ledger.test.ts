@@ -39,6 +39,8 @@ describe("AI usage into the cost ledger", () => {
     expect(h.trackEvent).toHaveBeenCalledWith(null, OWNER, "ai_usage", {
       feature: "caption", model: "claude-sonnet-5-5", input_tokens: 1000, output_tokens: 500,
       cache_read_input_tokens: 200, cache_creation_input_tokens: 0, web_search_requests: null,
+      // The same figure the month's total gets, on the dated row.
+      micros,
     });
     expect(h.addSpend).toHaveBeenCalledWith(OWNER, micros);
     expect(h.addJobSpend).not.toHaveBeenCalled();

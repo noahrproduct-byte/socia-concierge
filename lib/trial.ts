@@ -4,7 +4,7 @@
 // subscribed, lib/launch.ts; the first-visit offer's half price, lib/visitOffer.ts).
 //
 // What a trial may cost SOCIA is held down: until the first payment the account
-// gets TRIAL_CREDITS and TRIAL_AI_CAP_USD; the first payment opens the full month
+// gets TRIAL_CREDITS and TRIAL_AI_CAP_USD, both from the trial's start (trialStart); the first payment opens the full month
 // (the monthly grant tops the credits up, lib/credits/ledger.ts). Everything in
 // Growth is unlocked. A trial that started under the seven-day terms keeps them:
 // the end Stripe holds, and OLD_TRIAL's credits and AI limit.
@@ -35,6 +35,16 @@ export function isOldTrial(trialEnd: string | null | undefined, startedAt: strin
   const end = Date.parse(trialEnd ?? "");
   const start = Date.parse(startedAt ?? "");
   return Number.isFinite(end) && end - (Number.isFinite(start) ? start : now) > (TRIAL_DAYS + 0.5) * DAY_MS;
+}
+
+/**
+ * When a trial on today's terms started: checkout sells it with exactly TRIAL_DAYS, and the profile holds its end.
+ * Its credits and its AI limit are for what is used from then on (Noah, 2026-12-31). null for a trial on the old
+ * terms, whose limit stays the calendar month's, and when there is no trial. Pure.
+ */
+export function trialStart(t: { trial?: boolean; oldTrial?: boolean; trialEnd?: string | null }): Date | null {
+  const end = Date.parse(t.trialEnd ?? "");
+  return t.trial && !t.oldTrial && Number.isFinite(end) ? new Date(end - TRIAL_DAYS * DAY_MS) : null;
 }
 
 /** A trial's AI credits and AI limit, by the terms it started under. */
