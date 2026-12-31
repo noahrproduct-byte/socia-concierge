@@ -35,7 +35,7 @@ vi.mock("@/lib/entitlements", async (orig) => ({
   canUseFeature: () => true,
 }));
 const sendCommentDraft = vi.fn(async () => ({ ok: true }));
-const skipCommentDraft = vi.fn(async () => true);
+const skipCommentDraft = vi.fn(async () => ({ ok: true as const }));
 vi.mock("@/lib/commentDrafts", () => ({ sendCommentDraft, skipCommentDraft, redraftComment: vi.fn(async () => null) }));
 const createInvite = vi.fn(async () => ({ ok: true, invite: { id: "i1", token: "t" } }));
 vi.mock("@/lib/team", async (orig) => ({ ...(await orig<typeof import("@/lib/team")>()), teamEnabled: async () => true, seatsUsed: async () => 0, createInvite }));

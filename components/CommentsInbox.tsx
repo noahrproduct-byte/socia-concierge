@@ -42,6 +42,8 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
   const history = items.filter((d) => d.status === "sent" || d.status === "skipped");
 
   const patch = (id: string, p: Partial<CommentDraft>) => setItems((xs) => xs.map((d) => (d.id === id ? { ...d, ...p } : d)));
+  /** The reply already went out (the automatic replies, or another tab): show the row as sent, with the text that was sent. */
+  const showSent = (d: CommentDraft, row?: Partial<CommentDraft> | null) => patch(d.id, { status: "sent", draft: row?.draft ?? d.draft, sent_reply_id: row?.sent_reply_id ?? null, sent_automatically: row?.sent_automatically ?? null, error: null });
   const setBusyFor = (id: string, b: "send" | "skip" | "redraft" | null) => setBusy((m) => { const n = { ...m }; if (b) n[id] = b; else delete n[id]; return n; });
 
   async function sync() {
@@ -68,12 +70,20 @@ export default function CommentsInbox({ initial, connected, auto: initialAuto, c
       const j = await res.json();
       if (action === "send") {
         if (j?.answered) patch(d.id, { status: "skipped", error: j.error ?? ANSWERED_ELSEWHERE });
+        // The reply already went out (the automatic replies, or another tab): show it as sent, with the text that was sent.
+        else if (j?.alreadySent) showSent(d, j.draft);
+        // Another send holds this comment, or it changed a moment ago: say so and leave the row as it is.
+        else if (j?.sending) setErrors((m) => ({ ...m, [d.id]: j.error ?? "This reply is already being sent." }));
         else if (!res.ok || !j.ok) { patch(d.id, { status: "failed", error: j?.error ?? "The platform rejected the reply." }); setErrors((m) => ({ ...m, [d.id]: j?.error ?? "The platform rejected the reply." })); }
         else patch(d.id, { status: "sent", draft: text, sent_reply_id: j.draft?.sent_reply_id ?? null, error: null });
       } else if (action === "skip") {
         if (j.ok) patch(d.id, { status: "skipped" });
+        else if (j?.alreadySent) showSent(d, j.draft);
+        else if (j?.error) setErrors((m) => ({ ...m, [d.id]: j.error }));
       } else {
-        if (j.ok && (j.draft || j.skip)) { patch(d.id, { draft: j.draft ?? null, status: "drafted", error: j.skip ? SUGGEST_SKIP : null }); setEdits((m) => { const n = { ...m }; delete n[d.id]; return n; }); }
+        if (j?.alreadySent) showSent(d, j.row);
+        else if (j?.sending) setErrors((m) => ({ ...m, [d.id]: j.error ?? "This reply is already being sent." }));
+        else if (j.ok && (j.draft || j.skip)) { patch(d.id, { draft: j.draft ?? null, status: "drafted", error: j.skip ? SUGGEST_SKIP : null }); setEdits((m) => { const n = { ...m }; delete n[d.id]; return n; }); }
         else setErrors((m) => ({ ...m, [d.id]: "Couldn't draft another suggestion right now." }));
       }
     } catch {
