@@ -49,7 +49,7 @@ export default function SignupStepsView({ s }: { s: SignupSteps }) {
               </tbody>
             </table>
           </TableWrap>
-          <CardSource>Stopped: got this far, but didn't do this step. People who skip connecting and carry on are not counted as stopped.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
+          <CardSource>Stopped: got this far, but didn&apos;t do this step. People who skip connecting and carry on are not counted as stopped.{s.total < FEW ? ` With ${num(s.total)} ${s.total === 1 ? "sign-up" : "sign-ups"}, one person changes these a lot.` : ""}</CardSource>
         </Card>
 
         <Card>
