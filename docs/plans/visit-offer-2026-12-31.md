@@ -432,3 +432,55 @@ pass it is pushed to draft pull request 704. No merge.
 - Deleting an account removes its events, so a window whose holder is deleted within the five minutes is free again.
 
 "Noah has to do, round 2" is unchanged.
+
+## Round 5 (2026-12-31 night): who holds a window, decided from fixed facts
+
+Noah, 2026-12-31: "yes, build that fix and push it once the recheck passes". The recheck of round 4 (a9d92385)
+failed on one must-fix: the takeover was stored and then cancelled in separate steps, so a confirmation landing
+between them, a second parallel request, or a cancelling row that failed to store could leave a confirmed account
+without the offer, and in one interleaving two accounts could each reach the coupon
+(`lib/visitOfferServer.ts:178-191`, `:237-245`). qa passed everything except the comparison table's sticky rows.
+
+### Noah's decision (replaces round 4's rule where they differ)
+- The account that confirmed its email first holds the window. Until one has confirmed, the newest account made
+  in the window does. So a mistyped first address still loses to the corrected one; and if both get confirmed,
+  the one confirmed first keeps the offer, also when it was the earlier account.
+
+### Design changes
+1. **The holder is derived, never handed over.** No takeover and no cancelling rows. Every account created inside
+   a window and seen for it (the sign-up call, or signed in with the cookie) gets one append-only claim row, up to
+   the existing cap. One function, used by the page, the sign-up call and checkout, reads the window's rows and
+   the auth server's facts and answers the same for everyone at any moment:
+   a. a claimant that has started a checkout with the coupon holds the window for good (the fact is stored before
+      Stripe is called, and the holder is derived again after storing it and before Stripe is called; a deleted
+      account or a later row never frees or moves a window that reached this point);
+   b. otherwise the claimant whose email was confirmed first, by the auth server's own time (a provider sign-in
+      counts from its creation); ties go to the earlier row;
+   c. otherwise, nobody confirmed yet, the newest claimant.
+   A failed lookup never gives anyone the offer. Nothing a browser sends is trusted. Rows written by round 4's
+   scheme do not exist in production (nothing is merged), so no old shapes need reading.
+   What the page says follows the same function: `open` while nobody confirmed, `taken` once a confirmed account
+   holds it, `claimed` only for the holder.
+2. **The message when open pages cannot be checked is true in both cases.** If Stripe's list call fails, nobody
+   knows of an earlier page: say that checkout could not be started and to try again in a minute, without
+   mentioning an earlier page. If an earlier page exists and cannot be closed, the sentence must also fit a page
+   that only started a trial (no "receipt").
+3. **The comparison table's sticky rows do not overlap.** The category row sticks below the header's real height
+   in every state (launch, standard, offer), not an estimate, and on a phone the first column's labels do not
+   paint over the header cell or the stuck category row.
+4. Stated limits: over the sign-up call's rate limit (or with the limiter down) the claim is stored only when the
+   account is later seen signed in with this browser's cookie, so someone behind a busy shared address who confirms
+   in another browser can miss an offer the page showed; two rows committed out of order within the same instant
+   could show two holders for that instant (no unique index without SQL), which rule a bounds to one coupon unless
+   both checkouts also start in that instant.
+
+### Build, round 5
+- [ ] 1 Derived holder; round 4's takeover and cancel rows removed; tests that really interleave: two claims in
+      parallel, a read between every pair of steps, a row that fails to store, the earlier account confirming
+      first, the later account confirming first, both confirming, a checkout started by one while the other
+      confirms, two checkouts in parallel (only one Checkout Session may carry the coupon), a deleted holder
+      before and after its checkout
+- [ ] 2 Message, with tests for the list call failing and for a page that cannot be closed
+- [ ] 3 Sticky rows
+- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [ ] Targeted recheck; push to the draft pull request on a pass
