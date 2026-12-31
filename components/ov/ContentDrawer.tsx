@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ExternalLink, Sparkles, CalendarPlus, Play } from "lucide-react";
 import Drawer from "./Drawer";
 import { fmtNum, type PostCard } from "@/lib/overview";
+import { postWhy } from "@/lib/postWhy";
 import { askSocia } from "@/lib/ask";
 import { trialLine } from "@/lib/publishing/trial";
 import DeleteOnPlatform, { useDeleteInfo, type DeleteInfo } from "@/components/DeleteOnPlatform";
@@ -29,31 +30,6 @@ const IG = (
   </svg>
 );
 
-function why(p: PostCard, baseline: number | null, usualViews: number | null) {
-  const observed: string[] = [];
-  const parts = [p.likes != null ? `${p.likes} likes` : "likes hidden", p.comments != null ? `${p.comments} comments` : null].filter(Boolean);
-  observed.push(`${p.engagements.toLocaleString("en-US")} engagements (${parts.join(", ")})`);
-  if (p.views != null) observed.push(`${p.views.toLocaleString("en-US")} views${usualViews ? ` vs. your usual ${fmtNum(Math.round(usualViews))}` : ""}`);
-  if (p.reach != null) observed.push(`${p.reach.toLocaleString("en-US")} accounts reached`);
-  if (p.saves != null) observed.push(`${p.saves.toLocaleString("en-US")} saves`);
-  if (p.shares != null) observed.push(`${p.shares.toLocaleString("en-US")} shares`);
-  if (p.multiplier != null && baseline) observed.push(`${p.multiplier.toFixed(1)}× your median post (${Math.round(baseline)} engagements)`);
-  const strong = p.multiplier != null && p.multiplier >= 1.5;
-  const weak = p.multiplier != null && p.multiplier < 0.7;
-  const viewsButLowEng = p.views != null && p.reach != null && p.reach > 0 && p.engagements / p.reach < 0.01;
-  const interpretation = strong
-    ? `Well above your median. The ${p.format === "Reel" ? "format, the opening" : "opening"} or the subject may explain it; one post can't show which, so test it again.`
-    : weak
-      ? "Below your own median. A weaker opening or a subject your audience has seen before are possible reasons; the numbers alone can't say which."
-      : "Around your median: solid, not a breakout. Useful as a control when you test a bolder version.";
-  const recommendation = strong
-    ? `Make a second post with the same format and hook structure as "${p.title.slice(0, 40)}" and compare it against the ${baseline ? Math.round(baseline) : "median"} baseline.`
-    : viewsButLowEng
-      ? "Reach is there but people aren't reacting; add a question or a clear ask in the first line next time."
-      : "Re-shoot the strongest idea in this post with a spoken or on-screen hook in the first two seconds.";
-  return { observed, interpretation, recommendation };
-}
-
 /** `posts` turns on the readings and the diagnosis. `pool` only gives the usual views to compare with (Analytics).
  *  `readAt` is when Instagram's numbers were read: the usual is worked out as of then (lib/reelPace.ts). */
 export default function ContentDrawer({ post, posts, pool, baseline, readAt, onClose }: { post: PostCard | null; posts?: PostCard[]; pool?: PostCard[]; baseline: number | null; readAt: string | null; onClose: () => void }) {
@@ -63,7 +39,7 @@ export default function ContentDrawer({ post, posts, pool, baseline, readAt, onC
   const among = posts ?? pool;
   // The usual is stated only when the post can be compared with it: a post under a week old is not set beside a
   // number it has had no time to reach (lib/reelPace.ts timesUsual).
-  const w = p ? why(p, baseline, among && !p.collabWith ? timesUsual(p, sameKind(p, among), readAt)?.usual ?? null : null) : null;
+  const w = p ? postWhy(p, baseline, among && !p.collabWith ? timesUsual(p, sameKind(p, among), readAt)?.usual ?? null : null, readAt) : null;
   const dx = p && posts && posts.length > 3 ? postDiagnosis(p, posts, readAt) : null;
   // A post this account posted can be deleted from its platform here: an
   // Instagram post or Reel, a Facebook Page post, a YouTube video or Short (a
