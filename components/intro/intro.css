@@ -1,125 +1,138 @@
-/* The first-run film (SociaIntro.tsx). One deliberate look: black, white
-   type, the mark's own cobalt in the strands. It sits over the page it
-   leads into, so fading it out is the transition. */
+/* The first-run film (SociaIntro.tsx), drawn like the welcome film
+   (components/welcome/welcome.css) on the homepage's own paper and ink, so
+   the circle opens onto a page of the same colour. One deliberate look
+   whatever the theme is. */
 
 .intro {
-  --intro-s: min(56vw, 40vh, 320px);
+  --gap: 20px;
+  --paper: #f7f6f3;
+  --ink: #17191d;
   position: fixed;
   inset: 0;
   z-index: 2147483000;
-  background: #000;
-  color: #fff;
-  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-instrument-sans), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: opacity var(--intro-leave, 600ms) cubic-bezier(0.4, 0, 0.2, 1);
+  user-select: none;
+  outline: none;
 }
+.intro:focus-visible { outline: none; }
 /* While the film plays, the page under it (already covered) isn't drawn, so
    its own animations and images don't compete with the film for frames. */
 html[data-intro-playing] main:not(:has(.intro)),
 html[data-intro-playing] .hm-hero { visibility: hidden; }
 
-.intro-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: transform var(--intro-leave, 600ms) cubic-bezier(0.4, 0, 0.2, 1); }
+.intro-paper { position: absolute; inset: 0; background: var(--paper); }
+.intro-word,
+.intro-name,
+.intro-sentence,
+.intro-line { visibility: hidden; }
+.intro.is-on .intro-word,
+.intro.is-on .intro-name,
+.intro.is-on .intro-sentence,
+.intro.is-on .intro-line { visibility: visible; }
 
-/* "Introducing" in an italic serif over a large SOCIA whose letters rise into
-   place, a hairline drawing out beneath. Keyframes, not transitions, since the
-   film's first frame comes from the server with nothing to transition from. */
-.intro-title {
+/* ---- the frame */
+.intro-line { position: absolute; background: var(--ink); }
+.intro-top,
+.intro-bottom { left: var(--gap); right: var(--gap); height: 1px; }
+.intro-left,
+.intro-right,
+.intro-col-a,
+.intro-col-b { top: var(--gap); bottom: var(--gap); width: 1px; }
+.intro-top { top: var(--gap); }
+.intro-bottom { bottom: var(--gap); }
+.intro-left { left: var(--gap); }
+.intro-right { right: var(--gap); }
+.intro-col-a { left: 20%; }
+.intro-col-b { right: 20%; }
+
+/* ---- "Introducing", in the homepage's italic serif, out of one slot */
+.intro-word,
+.intro-name {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.2;
+}
+.intro-word {
+  font-family: var(--font-instrument-serif), "Iowan Old Style", Georgia, serif;
+  font-size: clamp(30px, 2.8vw, 46px);
+}
+/* Room inside the slot for the italic's overhang. */
+.intro-word span { display: block; overflow: hidden; padding: 0 0.2em 0.1em; }
+.intro-word i { display: block; }
+
+/* ---- SOCIA, each letter out of its own slot */
+.intro-name { font-size: clamp(26px, 2.4vw, 40px); font-weight: 600; }
+.intro-name span { display: block; overflow: hidden; }
+.intro-name i { display: block; font-style: normal; }
+
+.intro-sentence {
   position: absolute;
   inset: 0;
   display: grid;
-  place-content: center;
-  justify-items: center;
-  padding: 0 16px;
-  margin-top: -4vh;
-  transition: opacity 500ms cubic-bezier(0.4, 0, 0.2, 1), transform 700ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-.intro-kicker {
-  font-family: var(--font-instrument-serif), "Iowan Old Style", Georgia, serif;
-  font-style: italic;
-  font-size: clamp(30px, 4.4vw, 60px);
-  line-height: 1;
-  color: rgba(255, 255, 255, 0.8);
-  animation: intro-kicker 1100ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both;
-}
-.intro-name {
-  display: flex;
-  margin-top: 0.02em;
-  font-size: clamp(78px, 15vw, 196px);
-  font-weight: 600;
-  line-height: 0.92;
-  letter-spacing: -0.05em;
-  color: #fff;
-}
-.intro-name > span { display: block; overflow: hidden; padding: 0.02em 0.015em 0.08em; }
-.intro-name > span > span { display: block; animation: intro-letter 1000ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(560ms + var(--i) * 75ms); }
-.intro-rule { display: block; width: min(52vw, 520px); height: 1px; margin-top: 18px; background: rgba(255, 255, 255, 0.34); transform-origin: center; animation: intro-rule 1200ms cubic-bezier(0.16, 1, 0.3, 1) 1050ms both; }
-@keyframes intro-kicker { from { opacity: 0; transform: translateY(14px); letter-spacing: 0.08em; } }
-@keyframes intro-letter { from { transform: translateY(108%); } }
-@keyframes intro-rule { from { transform: scaleX(0); opacity: 0; } }
-.intro:not(.is-title) .intro-title { opacity: 0; transform: scale(0.97); pointer-events: none; }
-
-.intro-words {
-  position: absolute;
-  left: 16px;
-  right: 16px;
-  top: calc(42% + var(--intro-s) * 0.68 + 12px);
-  display: grid;
-  justify-items: center;
-  gap: 10px;
+  place-items: center;
   text-align: center;
-  opacity: 0;
-  transform: translateY(8px);
-  transition: opacity 700ms cubic-bezier(0.4, 0, 0.2, 1), transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  font-size: min(5vw, 14vh);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
 }
-.intro-words h2 { margin: 0; font-size: clamp(26px, 3.4vw, 36px); line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
-.intro-words p { margin: 0; font-size: clamp(14px, 1.4vw, 17px); line-height: 1.45; color: rgba(255, 255, 255, 0.66); }
-.intro.is-words .intro-words, .intro.is-leaving .intro-words { opacity: 1; transform: none; }
+.intro-sentence p { margin: 0; max-width: 11em; }
+.intro-sentence span { display: inline-block; white-space: pre; }
+@media (max-aspect-ratio: 4/5) {
+  .intro-sentence { font-size: 11vw; }
+  .intro-sentence p { max-width: 6em; }
+}
+
+.intro-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
 
 .intro-controls {
   position: absolute;
-  top: calc(16px + env(safe-area-inset-top, 0px));
-  right: 16px;
+  right: calc(env(safe-area-inset-right, 0px) + var(--gap) + 4px);
+  top: calc(env(safe-area-inset-top, 0px) + var(--gap) + 4px);
   display: flex;
-  gap: 8px;
 }
-.intro-skip {
+.intro.is-still .intro-word,
+.intro.is-still .intro-name,
+.intro.is-still .intro-col-a,
+.intro.is-still .intro-col-b { display: none; }
+.intro-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 6px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  border-radius: 9999px;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-  font-family: inherit;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--paper);
+  color: inherit;
+  font: 500 14px/1 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   cursor: pointer;
-  transition: color 150ms, border-color 150ms;
 }
-.intro-skip:hover { color: #fff; border-color: rgba(255, 255, 255, 0.5); }
-.intro-skip svg { width: 14px; height: 14px; }
-.intro-skip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.intro-btn:focus { outline: none; }
+.intro-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 8px; }
+.intro-btn svg { width: 16px; height: 16px; }
 
-.intro-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.intro-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.intro.is-leaving { opacity: 0; pointer-events: none; }
-.intro.is-leaving .intro-canvas { transform: scale(1.05); }
-
-@media (prefers-reduced-motion: reduce) {
-  .intro:not(.is-chosen) .intro-title { display: none; }
-  .intro:not(.is-chosen) .intro-title * { animation: none; }
-  .intro:not(.is-chosen) .intro-words { transform: none; }
-  .intro.is-leaving:not(.is-chosen) .intro-canvas { transform: none; }
-}
-
-/* /intro on a device set to reduce motion: the still, and a choice to play it */
-.intro-ask { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px; background: #000; color: #fff; text-align: center; font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-.intro-ask img { width: min(220px, 50vw); height: auto; border-radius: 22%; }
-.intro-ask p { margin: 0; max-width: 40ch; font-size: 15px; line-height: 1.5; color: rgba(255, 255, 255, 0.72); }
+/* ---- /intro: choosing to watch it */
+.intro-ask { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 20px; padding: 24px; background: #f7f6f3; color: #17191d; text-align: center; font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.intro-ask img { width: min(160px, 40vw); height: auto; border-radius: 22%; }
+.intro-ask p { margin: 0; max-width: 40ch; font-size: 15px; line-height: 1.5; color: #5f646c; }
 .intro-ask div { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
-.intro-ask button { min-height: 40px; padding: 8px 18px; border-radius: 9999px; border: 1px solid rgba(255, 255, 255, 0.28); background: transparent; color: #fff; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
-.intro-ask button.is-primary { background: #fff; color: #000; border-color: #fff; }
-.intro-ask button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.intro-ask button { min-height: 40px; padding: 8px 18px; border-radius: 9999px; border: 1px solid #d3d2ce; background: transparent; color: #17191d; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.intro-ask button.is-primary { background: #17191d; color: #fff; border-color: #17191d; }
+.intro-ask button:focus-visible { outline: 2px solid #17191d; outline-offset: 2px; }

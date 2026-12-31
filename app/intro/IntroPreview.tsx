@@ -26,7 +26,7 @@ export default function IntroPreview({ next }: { next: string }) {
 
   if (playing) {
     return (
-      <div style={{ minHeight: "100dvh", background: "#000" }}>
+      <div style={{ minHeight: "100dvh", background: "#f7f6f3" }}>
         <SociaIntro motion onDone={leave} />
       </div>
     );
@@ -37,8 +37,8 @@ export default function IntroPreview({ next }: { next: string }) {
       <img src="/brand/socia-mark.png" alt="SOCIA" width={220} height={220} />
       <p>
         {reduced
-          ? "This device is set to reduce motion. The intro has strands moving across the screen for about twelve seconds, with sound."
-          : "About twelve seconds, with sound."}
+          ? "This device is set to reduce motion. The intro has lines and words moving across the screen for about ten seconds, with sound."
+          : "About ten seconds, with sound."}
       </p>
       <div>
         <button type="button" className="is-primary" onClick={() => setPlaying(true)} autoFocus>
