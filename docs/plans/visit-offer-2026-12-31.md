@@ -475,12 +475,49 @@ without the offer, and in one interleaving two accounts could each reach the cou
    both checkouts also start in that instant.
 
 ### Build, round 5
-- [ ] 1 Derived holder; round 4's takeover and cancel rows removed; tests that really interleave: two claims in
+- [x] 1 Derived holder; round 4's takeover and cancel rows removed; tests that really interleave: two claims in
       parallel, a read between every pair of steps, a row that fails to store, the earlier account confirming
       first, the later account confirming first, both confirming, a checkout started by one while the other
       confirms, two checkouts in parallel (only one Checkout Session may carry the coupon), a deleted holder
       before and after its checkout
-- [ ] 2 Message, with tests for the list call failing and for a page that cannot be closed
-- [ ] 3 Sticky rows
-- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [x] 2 Message, with tests for the list call failing and for a page that cannot be closed
+- [x] 3 Sticky rows (not yet seen in a browser)
+- [x] Type check, lint, targeted tests; plan ticked, deviations and limits written
 - [ ] Targeted recheck; push to the draft pull request on a pass
+
+### Deviations, round 5
+- **1a, where the start is stored.** As a new event, `visit_offer_started`, with the window and the account's id in the
+  existing JSON column and no user on the row, as `background_ai_run` already does. An account's own rows are deleted
+  with it, so a row in its name could not outlive it. What stays after a deletion is the two random ids. No SQL.
+- **1a, the refusal.** An account whose start is stored but that then does not have the window is told the standard
+  price with nothing charged (`price_changed`), also when its request did not say what the page showed.
+- **1b, a second row for a confirmed account.** The auth server's confirmation time could move later (an email
+  change, an admin confirming again). The first time a confirmed account is found to have the window, by its own
+  signed-in page or checkout, the time that decided it is stored, and from then on that one counts. A signed-out page
+  never writes. An account that is asked about twice at the same moment can get two such rows; the earliest time counts.
+- **1b, a second look.** Accounts are looked up one by one, so one could confirm just after its look and before
+  another's. When any is found confirmed, the unconfirmed ones are looked up once more before anyone is chosen.
+- **1b, signed in without a confirmation time** (a provider that gives none) counts from the account's creation.
+- **1, caps.** 20 accounts a window, as before. 50 rows are read; when there are that many, nobody is told they have
+  the offer (`off`, and checkout asks to try again), except once a checkout has started. The hourly limit of 120 now counts
+  accounts looked up, so a signed-out page may ask fewer times the more accounts the window has (120 with one, 40 with
+  two), then says `off`.
+- **3.** The header's height is measured in the browser and kept in `--pr-head-h`, rounded down to a whole pixel so no
+  row shows through a gap. Until it is measured the category rows do not stick.
+
+### Known limits, round 5
+- Over the sign-up call's rate limit, or with the limiter down, the claim is stored only when the account is later
+  seen signed in with this browser's cookie. Someone behind a busy shared address who confirms in another browser can
+  miss an offer the page showed.
+- Two rows committed out of order in the same instant could show two holders for that instant: there is no unique
+  index without SQL. For two coupons, two accounts must each have had the window when they started, both starts must
+  commit in that instant, and the later-numbered one must be read back before the earlier-numbered one commits. The
+  tests' database numbers and commits a row in one step, so they do not produce this.
+- That rule is per window, so between accounts. One account opening two checkouts in the same instant (two tabs) can
+  still get two pages, each with the coupon, as before this round: each closes only the pages it finds.
+- An account confirmed earlier but seen for the window later (its sign-up call was lost) takes the window from one
+  confirmed after it, until a checkout has started. The other page then says there is no offer.
+- A confirmation time that moves before the account's first signed-in answer about the offer counts as moved.
+- Starting a checkout with the coupon keeps the window for that account even if it never pays.
+
+"Noah has to do, round 2" is unchanged.
