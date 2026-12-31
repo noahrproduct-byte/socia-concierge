@@ -1,5 +1,5 @@
-// The welcome film's sound (public/welcome/welcome-sound.mp3, made by
-// scripts/welcome-sound.py). It never holds the film up: if the file doesn't
+// A film's sound: the welcome film's (public/welcome/welcome-sound.mp3, made by
+// scripts/welcome-sound.py) or the first-run intro's (public/intro/intro-sound.mp3). It never holds the film up: if the file doesn't
 // load or the browser won't play it, the film runs without it.
 
 export type FilmSound = {
@@ -10,11 +10,11 @@ export type FilmSound = {
   end: (fadeSec?: number) => void;
 };
 
-export async function loadSound(signal: AbortSignal): Promise<FilmSound | null> {
+export async function loadSound(signal: AbortSignal, src = "/welcome/welcome-sound.mp3"): Promise<FilmSound | null> {
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   try {
-    const res = await fetch("/welcome/welcome-sound.mp3", { signal });
+    const res = await fetch(src, { signal });
     if (!res.ok) return null;
     const ctx = new Ctx();
     const buffer = await ctx.decodeAudioData(await res.arrayBuffer());
