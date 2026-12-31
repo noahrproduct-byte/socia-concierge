@@ -49,3 +49,26 @@ Results, assistants. The unused ones and their styles are deleted; FeatureExplor
 - [x] Browser: 375, 768, desktop; light and dark if the page has both; keyboard; reduced motion; signed out and in
 - [x] Journey: hero button to signup, pricing buttons, sign in
 - [ ] Sentinel and qa, screenshots to Noah, pull request only on his word
+
+## Picked up by a second session, 2026-12-31 (later)
+- 5759f2ad: the Manager example's results and goal answers filled out; the editor section shows "4 clips, 1:09 of
+  footage", an arrow, and the Reel at 0:10 (15 + 4 + 15 + 35 s of clips; the file runs 10.4 s).
+- qa PASS at 5759f2ad (types, lint, guard tests, build, links, media). Sentinel FAIL. Second failed review, so the
+  task is Blocked for Noah (board row HF1). Nothing below is done until he says so.
+
+### Fixes for a third round
+Must-fix
+- [ ] Manager "What's working?": compare post formats the way the product does (lib/intel/overview.ts `whatWorks`,
+      lib/manager/overview.ts `working`): "Reels get 1.8x your median views on Instagram (14 posts)", with the post
+      count on every row, and colour rows above 1x apart from rows below it.
+- [ ] Rating card: no bare scores. Replace Hook 58, Pacing 81, Visual interest 88 with the rater's written notes per
+      category (the categories are real: lib/studio.ts `CATEGORY_INFO`), or give /features/video-rater the method,
+      inputs and a sample. The first is smaller.
+Should-fix
+- [ ] Hero: "Edited: 4 clips into 1 Reel" sits beside a Reel cut by hand. Best fix is one real make through SOCIA from
+      the same four clips (3 credits, Noah's word), then the caveat goes. Otherwise drop the row's claim.
+- [ ] Name both audiences once (standard section 11): creators and businesses.
+- [ ] "Ask it anything, and it gets to work" narrows to what the Manager does: plans, results, changes of direction.
+Nits
+- [ ] "3 rising ideas" in the hero, two shown in the research card.
+- [ ] "You can film them all in one morning" against a Planner that shows Monday already posted.
