@@ -52,6 +52,7 @@ const wait = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), 
 export default function SociaIntro({ onDone, motion = false }: { onDone: () => void; motion?: boolean }) {
   const root = useRef<HTMLDivElement>(null);
   const film = useRef<{ leave: () => void; unmute: () => void } | null>(null);
+  const skip = useRef<HTMLButtonElement>(null);
   const [still, setStill] = useState(false);
   // Both in state, not set on the element by hand: a re-render would otherwise drop them.
   const [on, setOn] = useState(false);
@@ -74,6 +75,8 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
     let sound: FilmSound | null = null;
     let tl: gsap.core.Timeline | null = null;
     let gone = false;
+    // Set the moment Skip or Escape is pressed, before the fade ends: nothing may start after it.
+    let left = false;
     const opening = () => {
       delete html.dataset.introPlaying;
     };
@@ -84,7 +87,8 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       onDone();
     };
     const leave = () => {
-      if (gone) return;
+      if (gone || left) return;
+      left = true;
       opening();
       tl?.pause();
       sound?.end(0.4);
@@ -93,9 +97,15 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       setTimeout(finish, 900);
     };
     const play = async () => {
-      if (!sound || !tl || gone) return;
+      if (!sound || !tl || gone || left) return;
       const ok = await sound.play(tl.time());
-      if (!gone) setMuted(!ok);
+      if (!gone && !left) setMuted(!ok);
+    };
+    const controls = (live: boolean) => {
+      const box = q(".intro-controls")[0] as HTMLElement | undefined;
+      if (!box) return;
+      box.inert = !live;
+      if (!live && box.contains(document.activeElement)) el.focus({ preventScroll: true });
     };
     film.current = { leave, unmute: () => void play() };
 
@@ -148,7 +158,9 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       const side = (i: number) => (i < NAME.length / 2 ? 1 : -1);
       t.fromTo(letters, { xPercent: (i) => 101 * side(i) }, { xPercent: 0, duration: 0.6, ease: "power3.out", stagger: { each: 0.06, from: "center" } }, T.name)
         .to(letters, { xPercent: (i) => -101 * side(i), duration: 0.5, ease: "power2.inOut", stagger: { each: 0.05, from: "center" } }, T.open - 0.15)
-        .to(q(".intro-controls"), { opacity: 0, duration: 0.3 }, T.open - 0.2);
+        .to(q(".intro-controls"), { opacity: 0, duration: 0.3 }, T.open - 0.2)
+        // Faded controls can't be clicked or tabbed to; Escape still skips, and focus stays on the film.
+        .call(() => controls(false), undefined, T.open - 0.2);
 
       // ---- and the page opens
       t.call(opening, undefined, T.open - 0.1).to(hole, { r: 1, duration: CIRCLE, ease: "expo.inOut", onUpdate: cut }, T.open);
@@ -183,7 +195,7 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
         calm ? null : Promise.race([loadSound(abort.signal, "/intro/intro-sound.mp3"), wait(READY_MS)]),
         Promise.race([document.fonts.ready, wait(READY_MS)]),
       ]);
-      if (gone || abort.signal.aborted) return void s?.end();
+      if (gone || left || abort.signal.aborted) return void s?.end();
       sound = s;
       tl = build();
       setOn(true);
@@ -250,12 +262,20 @@ export default function SociaIntro({ onDone, motion = false }: { onDone: () => v
       <div className="intro-ring" aria-hidden />
       <div className="intro-controls">
         {muted && (
-          <button type="button" className="intro-btn" onClick={() => film.current?.unmute()}>
+          <button
+            type="button"
+            className="intro-btn"
+            onClick={() => {
+              // This button goes once the sound starts: focus moves to Skip intro first, so it stays in the film.
+              skip.current?.focus();
+              film.current?.unmute();
+            }}
+          >
             <Volume2 aria-hidden />
             Sound on
           </button>
         )}
-        <button type="button" className="intro-btn intro-skip" onClick={leave}>
+        <button ref={skip} type="button" className="intro-btn intro-skip" onClick={leave}>
           Skip intro
         </button>
       </div>
