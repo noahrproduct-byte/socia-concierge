@@ -12,8 +12,8 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { BillingInterval, PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving, yearlyTotal } from "@/lib/yearly";
-import type { Recommendation } from "@/lib/planRecommend";
-import { LaunchKeep, LaunchWas, OfferNote, PlanCredits, TrialTerms } from "@/components/pricing/Launch";
+import { creditsReason, type Recommendation } from "@/lib/planRecommend";
+import { LaunchKeep, LaunchWas, OfferNote, PlanCredits, TrialTerms, useShownCredits } from "@/components/pricing/Launch";
 import { checkoutProblemText, startCheckout } from "@/components/pricing/startCheckout";
 import { OfferPeriod, useShownPrice } from "@/components/pricing/visitOfferClock";
 import SioSays from "@/components/sio/SioSays";
@@ -34,6 +34,13 @@ export default function PlanStep(props: Props) {
     return () => { alive = false; };
   }, []);
   return <OfferPeriod launchLeftMs={d?.launchLeftMs ?? null}><Plans {...props} d={d} failed={failed} /></OfferPeriod>;
+}
+
+/** Why this plan. The credits in the first reason are the ones its card shows now. */
+export function RecommendedWhy({ rec, listed, yearlyCredits }: { rec: Recommendation; listed: number; /** Shown in place of the monthly ones on a yearly card. */ yearlyCredits: number | null }) {
+  const shown = useShownCredits()(rec.plan, listed);
+  const first = yearlyCredits != null ? creditsReason(rec, yearlyCredits) : creditsReason(rec, shown.now, shown.later);
+  return <ul className="obp-why">{[first, ...rec.reasons.slice(1)].map((r, i) => <li key={i}>{r}</li>)}</ul>;
 }
 
 function Plans({ headRef, onFree, busy, notice, d, failed }: Props & { d: Data | null; failed: boolean }) {
@@ -125,7 +132,7 @@ function Plans({ headRef, onFree, busy, notice, d, failed }: Props & { d: Data |
                   {trial && <p className="obp-line obp-trial"><TrialTerms listed={listed} /></p>}
                   <p className="obp-line">{credits} AI credits a month: {buys}.</p>
                   <p className="obp-line">{p.workspaces} {p.workspaces === 1 ? "brand" : "brands"}, {p.competitors} competitors per brand.</p>
-                  {rec && <ul className="obp-why">{d.recommendation.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+                  {rec && <RecommendedWhy rec={d.recommendation} listed={listed} yearlyCredits={yearlyCard ? p.yearlyCredits : null} />}
                   <button type="button" className={`ob-btn ${rec ? "ob-btn-primary" : "ob-btn-ghost"}`} onClick={() => void choose(p.id)} disabled={disabled} aria-busy={going === p.id || undefined}>
                     {going === p.id ? "Opening checkout…" : p.id === "free" ? (busy ? "Opening…" : "Start on Free") : trial ? TRIAL_CTA : `Choose ${p.name}${yearlyCard ? " yearly" : ""}`}
                   </button>

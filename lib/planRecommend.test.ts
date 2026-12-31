@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEATURE_MIN_PLAN, PLANS } from "./plans";
 import { actionCredits, creditsOnSale } from "./credits/config";
-import { creditsForStrategy, recommendPlan, type PlanNeed } from "./planRecommend";
+import { creditsForStrategy, creditsReason, recommendPlan, type PlanNeed } from "./planRecommend";
 
 const need = (o: Partial<PlanNeed> = {}): PlanNeed => ({ postsPerWeek: 3, competitors: 0, platforms: 1, brands: 1, mainGoal: "followers", ...o });
 const ORDER = ["free", "starter", "growth", "pro"] as const;
@@ -70,6 +70,16 @@ describe("the plan recommended for a strategy", () => {
     } else {
       expect(r.short).toBe(false);
     }
+  });
+  it("states the credits it is given, and what follows the first-visit offer's months", () => {
+    const r = rec({ postsPerWeek: 17 });
+    expect(r.plan).toBe("pro");
+    expect(creditsReason(r, 4800)).toMatch(/ Pro includes 4,800\.$/);
+    expect(creditsReason(r, 7200)).toMatch(/ Pro includes 7,200\.$/);
+    expect(creditsReason(r, 4800, 7200)).toMatch(/ Pro includes 4,800 a month at half price, then 7,200\.$/);
+    // What the server sends is the same sentence for the price on sale.
+    expect(r.reasons[0]).toBe(creditsReason(r, creditsOnSale("pro")));
+    expect(rec().reasons[0]).toBe(creditsReason(rec(), creditsOnSale("growth")));
   });
   it("never recommends a plan that isn't on sale", () => {
     expect(ORDER).toContain(rec({ brands: 99, competitors: 99 }).plan);

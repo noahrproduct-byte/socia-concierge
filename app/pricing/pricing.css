@@ -134,6 +134,9 @@
 .pr-table thead th.pr-th-feature { text-align: left; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--so-dimmer); font-weight: 700; }
 .pr-th-name { display: block; font-size: 14px; font-weight: 600; color: var(--so-text); }
 .pr-th-price { display: block; font-size: 12px; color: var(--so-dimmer); margin-top: 2px; font-variant-numeric: tabular-nums; }
+/* The first-visit offer adds a line to the plan header; the category row sticks below it. */
+.pr-table:has(.pr-th-then) .pr-th-price { white-space: nowrap; }
+.pr-table:has(.pr-th-then) .pr-cat th { top: 70px; }
 .pr-table thead th.popular, .pr-table td.popular { background: var(--hm-recessed); }
 .pr-table tbody th[scope="row"] { font-weight: 500; color: var(--so-text); min-width: 200px; }
 .pr-table th[scope="row"] { text-align: left; }
