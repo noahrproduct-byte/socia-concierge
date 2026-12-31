@@ -23,26 +23,30 @@ import type { PlanConfig } from "@/lib/plans";
 import { isLaunchPrice } from "@/lib/launch";
 import { TRIAL_CREDITS } from "@/lib/trial";
 import { planCredits } from "@/lib/credits/config";
+import { centsText, withOfferCents } from "@/lib/visitOffer";
+import type { OfferOnPlan } from "@/lib/visitOfferServer";
 
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /**
  * What this person really pays, from their own subscription: a subscriber who
  * joined at a launch price keeps it, so the plan's price today can be wrong
- * for them. Yearly plans are stored as their monthly share. null when unknown.
+ * for them. With the first-visit offer, the half price and when it ends.
+ * Yearly plans are stored as their monthly share. null when unknown.
  */
-function paidText(b: BillingInfo | null, priceCents: number | null | undefined): string | null {
+function paidText(b: BillingInfo | null, priceCents: number | null | undefined, offer: OfferOnPlan): string | null {
   if (!b || priceCents == null || priceCents <= 0) return null;
   const usd = (c: number) => `$${(c / 100).toFixed(2)}`;
   if (b.interval === "year") return `${usd(priceCents * 12)}/year`;
-  if (b.interval === "month") return `${usd(priceCents)}/month`;
-  return null;
+  if (b.interval !== "month" || offer === "unknown") return null;
+  if (offer) return `${centsText(withOfferCents(priceCents))}/month until ${fmtDay(offer.endsAt)}, then ${usd(priceCents)}/month`;
+  return `${usd(priceCents)}/month`;
 }
 
 /** One plain sentence about where the subscription stands, from Stripe's last update. */
-function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents?: number | null): string | null {
+function billingLine(b: BillingInfo, cfg: PlanConfig, priceCents: number | null | undefined, offer: OfferOnPlan): string | null {
   // Unknown for a paying member: say nothing rather than today's price, which may not be theirs.
-  const amount = paidText(b, priceCents);
+  const amount = paidText(b, priceCents, offer);
   if (b.plan === "free") return b.status === "canceled" ? "Your subscription has ended. You're on Free." : null;
   if (b.status === "past_due") return `Your last payment failed. Update your card in Manage billing to keep ${cfg.name}.`;
   if (b.cancelAt) return `Cancels on ${fmtDay(b.cancelAt)}. You keep ${cfg.name} until then.`;
@@ -111,6 +115,7 @@ export default function PlanBilling({
   workspaceCount = null,
   billing = null,
   notice = null,
+  offer = null,
 }: {
   ent: Entitlements;
   accounts: ConnectedAccount[];
@@ -129,6 +134,8 @@ export default function PlanBilling({
   billing?: BillingInfo | null;
   /** A one-off message, e.g. just back from Checkout. */
   notice?: { tone: "good" | "info" | "warning"; text: string } | null;
+  /** The first-visit offer on this subscription (lib/visitOfferServer.ts offerOnPlan). */
+  offer?: OfferOnPlan;
 }) {
   const cfg = ent.config;
   const workspaceLimit = getLimit(ent, "workspaces");
@@ -167,14 +174,14 @@ export default function PlanBilling({
             {cfg.name}{" "}
             {(() => {
               // A paying member's own price, or nothing when it isn't known yet (today's price may not be theirs).
-              const shown = paidText(billing, ent.priceCents) ?? (billing && billing.plan !== "free" ? null : `${formatPrice(cfg)}/month`);
+              const shown = paidText(billing, ent.priceCents, offer) ?? (billing && billing.plan !== "free" ? null : `${formatPrice(cfg)}/month`);
               return shown ? <><span className="pb-price">· {shown}</span>{" "}</> : null;
             })()}
             <span className="st2-badge">Current</span>
           </div>
           <p>{cfg.tagline}</p>
-          {billing && billingLine(billing, cfg, ent.priceCents) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents)}</p>}
-          {/* Launch members (November 2026, and the 50% offer to January 20, 2027) were promised their price for as long as they stay subscribed. */}
+          {billing && billingLine(billing, cfg, ent.priceCents, offer) && <p className="pb-billing-line">{billingLine(billing, cfg, ent.priceCents, offer)}</p>}
+          {/* Launch members (November 2026, and the 50% offer that ended December 31, 2026) were promised their price for as long as they stay subscribed. */}
           {billing && billing.interval === "month" && !billing.cancelAt && ["active", "past_due"].includes(billing.status ?? "") && isLaunchPrice(ent.plan, ent.priceCents) && (
             <p className="pb-billing-line">You joined at the launch price. It stays yours for as long as you stay subscribed to {cfg.name}.</p>
           )}

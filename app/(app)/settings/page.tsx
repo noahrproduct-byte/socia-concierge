@@ -57,6 +57,9 @@ import InviteFriends from "@/components/settings/InviteFriends";
 import CancelPlan from "@/components/settings/CancelPlan";
 import { PLANS, checkoutAvailable } from "@/lib/plans";
 import { hasLiveSubscription, readBillingInfo, syncCheckoutSession } from "@/lib/billing";
+import { offerOnPlan } from "@/lib/visitOfferServer";
+import { getStripe } from "@/lib/stripe";
+import { createServiceClient } from "@/lib/supabase/service";
 import { welcomeDue } from "@/lib/welcomeLoad";
 import { WelcomeSignal } from "@/components/welcome/WelcomeStage";
 import WorkspacesManager, { type WorkspaceRow } from "@/components/settings/WorkspacesManager";
@@ -223,6 +226,8 @@ export default async function SettingsPage({
   // Smart reposting follows the brand owner's plan, as the route does.
   const repostPlanOk = canUseFeature(connCtx.isOwner ? ent : await getEntitlements(connCtx.client, connCtx.ownerId), "repurposing");
   const billing = await readBillingInfo(supabase, user.id);
+  // A subscription started with the first-visit offer pays half for its first months: Settings says so.
+  const planOffer = hasLiveSubscription(billing) && billing.interval === "month" ? await offerOnPlan(getStripe(), createServiceClient(), user.id) : null;
   const billingNotice =
     billingParam === "success"
       ? synced?.status === "trialing" && synced.trialEnd
@@ -700,6 +705,7 @@ export default async function SettingsPage({
                 workspaceCount={wsEnabled ? workspaceUsed : null}
                 billing={billing}
                 notice={billingNotice}
+                offer={planOffer}
               />
               <CreditsPanel checkout={checkoutAvailable()} />
               {/* cancelling asks why and offers a little more for staying, then hands over to Stripe's own page */}

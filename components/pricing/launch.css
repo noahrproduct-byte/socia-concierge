@@ -1,11 +1,12 @@
-/* The launch offer (components/pricing/Launch.tsx), on the homepage's tokens
-   (components/home/home.css). The offer panel is the one dark object above
-   the plans: the offer on the left, its terms on the right. No clock, no glow,
-   no gradient and no motion. */
+/* The first-visit offer (components/pricing/Launch.tsx), on the homepage's
+   tokens (components/home/home.css). The offer panel is the one dark object
+   above the plans: the offer and the time left on the left, its terms on the
+   right. The time is plain text: no glow, no gradient, no motion, and no change
+   of colour as it runs down. */
 
 .ln-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ---- crossed-out full price above a plan's launch price ------------------- */
+/* ---- crossed-out standard price above the half price ------------------- */
 .ln-was { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 4px 10px; min-height: 26px; margin-bottom: 6px; }
 .ln-was s {
   font-size: var(--hm-fs-lg);
@@ -24,7 +25,16 @@
   white-space: nowrap;
 }
 
-/* ---- under a launch price: the saving, kept while subscribed ------------- */
+/* ---- the half price, in place of the plan's own price row ---------------- */
+.ln-now { display: flex; align-items: baseline; gap: 6px; }
+.ln-now b { font-size: 32px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; color: var(--hm-ink); }
+.ln-now small { font-family: var(--hm-mono); font-size: var(--hm-fs-mono); color: var(--hm-smoke); }
+.ln-now + .hm-price, .ln-now + .pr-price, .ln-now + .ln-price { display: none; }
+
+/* ---- the time left: figures of one width, so the line doesn't shift ------ */
+.ln-clock { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* ---- under the half price: how long it lasts and what follows ------------ */
 .ln-keep { display: block; margin: 6px 0 14px; font-size: var(--hm-fs-sm); line-height: 1.45; color: var(--hm-smoke); }
 /* In a row of plan cards the line keeps two lines' height (Free's is empty), so the text below starts level. */
 .pr-card .ln-keep, .hm-plan .ln-keep { min-height: 2.9em; }
@@ -61,6 +71,9 @@
   text-wrap: balance;
 }
 .ln-sub { margin: 0; max-width: 48ch; font-size: var(--hm-fs-sm); line-height: 1.55; color: var(--hm-iron); }
+.ln-left { font-size: var(--hm-fs-lg); color: var(--hm-on-mist); }
+.ln-copy .ln-ticket-go { justify-self: start; text-decoration: none; }
+.ln-copy .ln-ticket-go:focus-visible { outline: 2px solid var(--hm-on-mist); outline-offset: 2px; }
 .ln-terms {
   flex: 1 1 280px;
   min-width: 0;
@@ -118,7 +131,8 @@
 .ln-ticket-go svg { width: 16px; height: 16px; }
 .ln-burst { position: absolute; top: -30px; right: -32px; width: 42px; height: 42px; fill: none; stroke: var(--hm-gold); stroke-width: 3; stroke-linecap: round; }
 .ln-burst.is-left { right: auto; left: -32px; transform: scaleX(-1); }
-.ln-hero-note { margin: 0; font-size: var(--hm-fs-sm); color: var(--hm-ash); text-align: center; }
+.ln-hero-time { margin: 0; font-size: var(--hm-fs-lg); color: var(--hm-ink); text-align: center; }
+.ln-hero-note { margin: 0; max-width: 72ch; line-height: 1.5; font-size: var(--hm-fs-sm); color: var(--hm-ash); text-align: center; }
 @media (max-width: 520px) {
   .ln-ticket { --ln-split: 50%; }
   .ln-ticket-big { flex-direction: column; align-items: center; gap: 2px; padding: 18px 8px 20px; }
@@ -130,5 +144,5 @@
 @media (prefers-reduced-motion: reduce) { .ln-ticket { transition: none; } .ln-ticket:hover { transform: none; } }
 
 /* The hero's screens hang from its bottom edge, so while the ticket is there the hero is that much taller. */
-.hm-cine:has(.ln-hero) { min-height: clamp(1060px, 94svh + 210px, 1120px); }
-@media (max-width: 520px) { .hm-cine:has(.ln-hero) { min-height: 1050px; } }
+.hm-cine:has(.ln-hero) { min-height: clamp(1150px, 94svh + 300px, 1210px); }
+@media (max-width: 520px) { .hm-cine:has(.ln-hero) { min-height: 1200px; } }

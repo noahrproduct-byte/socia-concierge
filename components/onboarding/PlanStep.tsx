@@ -13,9 +13,9 @@ import { Loader2 } from "lucide-react";
 import type { BillingInterval, PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving, yearlyTotal } from "@/lib/yearly";
 import type { Recommendation } from "@/lib/planRecommend";
-import { LaunchKeep, LaunchWas } from "@/components/pricing/Launch";
+import { LaunchKeep, LaunchWas, OfferNote, TrialTerms } from "@/components/pricing/Launch";
 import SioSays from "@/components/sio/SioSays";
-import { TRIAL_CTA, trialOffered, trialTerms } from "@/lib/trial";
+import { TRIAL_CTA, trialOffered } from "@/lib/trial";
 
 type PlanCard = { id: PlanId; name: string; price: string; priceMonthly: number; tagline: string; credits: number; yearlyCredits: number | null; yearlyBuys: string | null; buys: string; competitors: number; workspaces: number };
 type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
@@ -81,6 +81,7 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
               ))}
             </div>
           )}
+          {d.checkout && interval === "month" && <OfferNote className="obp-notice" />}
           <ul className="obp-plans">
             {d.plans.map((p) => {
               const rec = p.id === d.recommendation.plan;
@@ -104,12 +105,12 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
                     ) : (
                       <span className="obp-price">
                         {p.priceMonthly > 0 && <LaunchWas plan={p.id} />}
-                        <span><b>{p.price}</b>{p.priceMonthly > 0 ? <small> a month, before tax</small> : <small> forever</small>}</span>
+                        <span className="ln-price"><b>{p.price}</b>{p.priceMonthly > 0 ? <small> a month, before tax</small> : <small> forever</small>}</span>
                         {p.priceMonthly > 0 && <LaunchKeep plan={p.id} />}
                       </span>
                     )}
                   </div>
-                  {trial && <p className="obp-line obp-trial">{trialTerms(p.price)}</p>}
+                  {trial && <p className="obp-line obp-trial"><TrialTerms price={p.price} /></p>}
                   <p className="obp-line">{credits.toLocaleString("en-US")} AI credits a month: {buys}.</p>
                   <p className="obp-line">{p.workspaces} {p.workspaces === 1 ? "brand" : "brands"}, {p.competitors} competitors per brand.</p>
                   {rec && <ul className="obp-why">{d.recommendation.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}

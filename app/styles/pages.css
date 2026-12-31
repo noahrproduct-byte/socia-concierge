@@ -597,7 +597,10 @@ a.pf-basis:hover { text-decoration: underline; }
 .obp-price small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .obp-price .ln-was { min-height: 0; margin-bottom: 0; gap: var(--sp-2); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .obp-price .ln-was s { font-size: inherit; color: var(--ink-3); text-decoration-color: currentColor; }
-/* The saving under the price, in the app's own type and ink (launch.css sets it for the public site). */
+.obp-price .ln-now { gap: var(--sp-1); }
+.obp-price .ln-now b { font-size: var(--fs-title); line-height: var(--lh-title); font-weight: var(--fw-semibold); color: var(--ink); }
+.obp-price .ln-now small { font-family: inherit; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+/* The line under the price, in the app's own type and ink (launch.css sets it for the public site). */
 .obp-price .ln-keep { margin: 0; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); text-align: right; }
 .obp-price .ln-was-tag { padding: 0; border-radius: 0; background: none; font: inherit; color: var(--ink-2); }
 .obp-line { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
