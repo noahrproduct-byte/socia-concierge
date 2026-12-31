@@ -47,7 +47,9 @@ export function monthlyCredits(who: CreditPlan, invites = 0): number {
  * This month's credits used before a trial on today's terms started, which the grant puts back: the trial
  * promises TRIAL_CREDITS to try it, and the month's grant only fills up to an amount. Never more than the month
  * had granted by then (top-ups aren't the plan's). They count in the month's total, so the first payment's
- * top-up is that much smaller. 0 for everyone else. Throws when it can't be read.
+ * top-up is that much smaller. Free's month is 300 credits, and 75 for each of up to five invitations, so this is
+ * at most 675 credits ($4.50 of AI) for a trial that is never paid; work spent before the start and refunded after
+ * it comes on top, since that refund goes back to the balance as well. 0 for everyone else. Throws when it can't be read.
  */
 async function usedBeforeTrial(svc: Svc, ownerId: string, who: CreditPlan, now: Date): Promise<number> {
   const start = typeof who === "string" ? null : trialStart(who);

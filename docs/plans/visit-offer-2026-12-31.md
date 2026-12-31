@@ -308,7 +308,8 @@ Noah, 2026-12-31: "yes, do the third round and count only after the trial starts
 - **3, the grant.** The month's grant only fills up to an amount, so someone who had used 300 on Free had 150 at the
   trial's start, not 450. The change is one read in `lib/credits/ledger.ts`: the credits used this month before the start
   are added to the amount asked for. No SQL. The month's total after the first payment stays 3,300. It costs SOCIA at
-  most 300 credits ($2.00) more, for a trial that is never paid.
+  most 675 credits ($4.50) more, for a trial that is never paid: Free's 300, and 75 for each of up to five
+  invitations. Work spent before the start and refunded after it adds on top. (Corrected in round 4.)
 - **3, the limit.** `ai_spend` is one total a month, so the cost before the start is summed from the dated `ai_usage`
   events, which now keep each call's cost (`micros`, in an existing JSON column). Rows from before this release are
   priced again from their tokens. The start is the trial's end less three days, which is how checkout sells it.
@@ -320,7 +321,7 @@ Noah, 2026-12-31: "yes, do the third round and count only after the trial starts
   price until April 28, not April 25.
 
 ### Known limits, round 3
-- **For Noah to decide:** the offer goes to the first account made in a window. Someone who mistypes their email,
+- (Decided and changed in round 4.) The offer goes to the first account made in a window. Someone who mistypes their email,
   chooses "Use a different email" and signs up again has a second account, which gets nothing. Before round 3 the offer
   went to the first one that signed in. Moving it from an account that was never confirmed would fix this.
 - The server can't tell who sent an account id. Naming someone else's account made in the same five minutes would give
@@ -329,7 +330,7 @@ Noah, 2026-12-31: "yes, do the third round and count only after the trial starts
   checkout or finishing on Free closes it.
 - A trial that crosses the 1st gets the new month's 450 credits and $3, as in round 2: at most 900 credits and $6.
 - AI work in a trial that isn't charged in credits still counts toward the $3.
-- The comparison table on /pricing lists the credits of the price a new member pays that day, so with the first-visit
+- (Changed in round 4.) The comparison table on /pricing lists the credits of the price a new member pays that day, so with the first-visit
   offer on screen it says 7,200 and 13,500; the cards and the offer say both. It doesn't change without a reload.
 - Inside the app, notes that name a plan's credits (`components/AppShell.tsx`, `components/ai/AiGate.tsx`) still read
   the device's date, as on main.
@@ -380,15 +381,54 @@ pass it is pushed to draft pull request 704. No merge.
    that window for good.
 
 ### Build, round 4
-- [ ] 1 Offer moves from a never-confirmed account, with tests: mistyped email then a second account gets the offer
+- [x] 1 Offer moves from a never-confirmed account, with tests: mistyped email then a second account gets the offer
       through to the coupon; first account confirmed, second gets nothing and the signed-out page shows no open
       offer; first account confirms after the move and has no offer; provider sign-in after an unconfirmed email
       account; no way to hold one window with two accounts or to pass it on after a checkout started
-- [ ] 2 Rate limit, with a test for bulk calls
-- [ ] 3 `/signup` period, with a test for a slow device clock
-- [ ] 4 Comparison table, with tests for a clock a month ahead and a month behind, and for the offer on screen
-- [ ] 5 Recommendation text, with a test
-- [ ] 6 Message, with a test
-- [ ] 7 Small points
-- [ ] Type check, lint, targeted tests; plan ticked, deviations and limits written
+- [x] 2 Rate limit, with a test for bulk calls
+- [x] 3 `/signup` period, with a test for a slow device clock
+- [x] 4 Comparison table, with tests for a clock a month ahead and a month behind, and for the offer on screen
+- [x] 5 Recommendation text, with a test
+- [x] 6 Message, with a test
+- [x] 7 Small points
+- [x] Type check, lint, targeted tests; plan ticked, deviations and limits written
 - [ ] Targeted recheck (sentinel on this round's diff, qa on what changed); push to the draft pull request on a pass
+
+### Deviations, round 4
+- **1, how the holder is stored.** A claim that takes a window over names the claim it replaces (`from`, the event
+  row's id, in the existing JSON column). The holder follows from those rows alone, never from comparing the auth
+  server's times with the database's: two clocks a second apart could otherwise give both accounts the coupon. If
+  the first account confirms between the check and the store, the second one's claim is cancelled by a further row.
+- **1, "second" means made later.** An account can't take a window from one created after it, so a late request for
+  the mistyped address can't take the offer back.
+- **1, confirmed accounts and the sign-up call.** `/api/offer/signup` stores nothing for an account that is already
+  confirmed. It is stored when it is seen signed in with the cookie. Otherwise anyone who knew an account's id could
+  learn from the next answer that it is confirmed.
+- **1, one more answer.** `/api/offer` says `taken`, with the time the account's offer ends, so an open page stops
+  saying it then. It lasts as long as that account's offer, so also after the five minutes. Once the account has
+  finished on Free or taken a plan the answer is `over`. When the holder can't be read, or was looked up over 120
+  times an hour for one window, it is `off`.
+- **1, a cap.** A window stops moving once 20 claims are stored for it, and is then not shown as open.
+- **1, Settings** still reads the offer from the subscription in Stripe, which only a holder's checkout can mark.
+- **2.** 20 calls an hour per address, not the waitlist's 6: people signing up from one office or school share one. When
+  the limiter can't be asked, nothing is stored at that call either.
+- **3.** `/signup` is drawn for each visit instead of once at the build, since a time left fixed at the build is wrong.
+- **4.** The plan header says the half price too while the offer is on screen ("$50.00/mo for 3 months", then "then
+  $99.99/mo"), since standard prices over half-price credits would not agree.
+- **5.** The first reason is written again on the screen with the credits the card shows, so it also follows a price
+  that changes while the page is open. Which plan is recommended has not changed.
+- **6.** The credit top-up route (closed today) had the same false sentence for the same case and says the new one.
+
+### Known limits, round 4
+- AI cost rows from before this release don't say which cache writes were kept for an hour, so those are priced at 1.25
+  times the input price instead of 2: for a trial started in the month of the release, slightly less than was really
+  spent before the trial is left out of its $3.
+- A page left in view while the account is confirmed elsewhere keeps its open offer and clock until it asks again: when
+  it comes back into view, when another page of the site opens, or at the end of the five minutes.
+- The offer moves to the later account even when it is the later address that was mistyped: the first one then has none,
+  as decided.
+- The server still can't tell who sent an account id. Ids are random and known only to the browser that made the account.
+  Someone who had one could give that unconfirmed account their own window's offer, and see `taken` once it confirms.
+- Deleting an account removes its events, so a window whose holder is deleted within the five minutes is free again.
+
+"Noah has to do, round 2" is unchanged.
