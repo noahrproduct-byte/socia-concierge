@@ -13,6 +13,8 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
   const [failed, setFailed] = useState(false);
   /** Paused by the person: scrolling away and back doesn't start it again. */
   const stopped = useRef(false);
+  const message = useRef<HTMLParagraphElement>(null);
+  const control = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const v = ref.current;
@@ -54,10 +56,16 @@ export default function ReelDemo({ src, poster, label = "Example Reel: a latte b
         aria-label={label}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
-        onError={() => { setFailed(true); setPlaying(false); }}
+        onError={() => {
+          // The button goes, so focus moves to the message instead of being lost.
+          if (document.activeElement === control.current) message.current?.focus();
+          setFailed(true);
+          setPlaying(false);
+        }}
       />
-      {failed ? <p className="hf-failed" role="status">This video didn&apos;t load.</p> : (
-        <button type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
+      <p className="hf-failed" role="status" ref={message} tabIndex={-1}>{failed ? "This video didn't load." : ""}</p>
+      {!failed && (
+        <button ref={control} type="button" className="hm-reel-ctl" onClick={toggle} aria-label={`${playing ? "Pause" : "Play"} the ${name}`}>
           {playing ? <Pause aria-hidden /> : <Play aria-hidden />}
         </button>
       )}

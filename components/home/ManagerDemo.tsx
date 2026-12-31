@@ -1,8 +1,8 @@
 "use client";
 
-import Still from "./Still";
 import { useState } from "react";
 import { Clock } from "lucide-react";
+import Still from "./Still";
 
 // An example conversation with SOCIA Manager. The
 // three questions are the three things it does (components/manager): it builds

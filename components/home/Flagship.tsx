@@ -49,7 +49,7 @@ export function HeroShow() {
   return (
     <figure className="hf-show" id="see">
       <ReelWall reels={WALL} />
-      <figcaption>Example Reels, cut by hand from footage made with AI. These people are not customers.</figcaption>
+      <figcaption>Example Reels, put together by hand from AI-made footage. These people are not customers.</figcaption>
     </figure>
   );
 }

@@ -116,9 +116,12 @@ Noah: "Just show a variety of things, like a restaurant, a barber, a content cre
 Sentinel passed it, qa failed two points. Fixed, waiting for one targeted recheck:
 - [x] A video that can't load says "This video didn't load." and its button goes; stills that can't load leave no broken icon.
 - [x] The first screen plays one Reel large and the others are pictures you tap. This replaces the five-at-once wall: names fit at
-      every width, the words can be read, no text covers a face, and one hero video loads at a time instead of five (4.0 MB).
+      every width, the words can be read, no text covers a face (the barber's words wait for the last shot), and only the first hero video loads until a visitor taps a person.
 - [x] The research card uses two new pictures (2 Higgsfield credits), not the hero barber's own footage.
 - [x] The launch ticket fits at 320 px, from this page's CSS only.
 - [x] Copy: the bookshelf, "Maya films the whole video", the barber's line. A paused editor video stays paused.
 - Stays: the Clipper's three clips are crops of one still, and the florist's bouquet changes between shots; both sections say
   the footage is an example or made with AI.
+- [x] Second recheck (455f218d): sentinel and qa passed the gate; six small points fixed. The caption is true of all five Reels; with
+      reduced motion or data saving a Reel plays only when asked and stops at its end; the others follow by themselves only after
+      a tap; failures and swaps are announced, and focus is kept.
