@@ -126,7 +126,9 @@
 /* comparison table */
 /* Contained scroll so the plan header (and the category header under it) can
    stick while the long table scrolls inside the card. */
-.pr-table-wrap { position: relative; border-radius: var(--hm-r-card); box-shadow: var(--hm-key-soft); overflow: auto; max-height: 74vh; background: var(--so-surface); }
+.pr-table-wrap { position: relative; border-radius: var(--hm-r-card); box-shadow: var(--hm-key-soft); overflow: auto; max-height: 74vh; background: var(--so-surface);
+  /* What gets the keyboard's focus is scrolled clear of the stuck header and category row, with room for its note. */
+  scroll-padding-top: calc(var(--pr-head-h, 0px) + 80px); }
 .pr-table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: var(--so-text); }
 .pr-table th, .pr-table td { padding: 11px 14px; border-bottom: 1px solid var(--so-line); text-align: left; vertical-align: top; }
 .pr-table thead th { background: var(--so-surface); padding-top: 14px; padding-bottom: 14px; position: sticky; top: 0; z-index: 6; }
@@ -163,17 +165,18 @@
 .pr-table tbody tr:not(.pr-cat):hover td.popular { background: var(--hm-badge); }
 .pr-table tbody:last-child tr:last-child th, .pr-table tbody:last-child tr:last-child td { border-bottom: none; }
 
-.pr-row-label { display: inline-flex; align-items: center; gap: 6px; }
-.pr-tip { position: relative; display: inline-flex; color: var(--so-dimmer); cursor: help; }
+/* The note opens above its label, from the label's left edge, so the table's own edge never cuts it. */
+.pr-row-label { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.pr-tip { display: inline-flex; color: var(--so-dimmer); cursor: help; }
 .pr-tip:hover, .pr-tip:focus-visible, .pr-tip:focus { color: var(--so-blue-bright); outline: none; }
 .pr-tip-bubble {
-  position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(4px);
+  position: absolute; left: 0; bottom: calc(100% + 8px); transform: translateY(4px);
   width: max-content; max-width: 240px; padding: 8px 10px; border-radius: 8px;
   background: var(--so-surface); border: 1px solid var(--so-line); box-shadow: 0 8px 24px rgba(23, 25, 29, 0.12);
   font-size: 11.5px; font-weight: 400; line-height: 1.4; letter-spacing: 0; text-transform: none; color: var(--so-text);
   opacity: 0; pointer-events: none; transition: opacity 140ms ease, transform 140ms ease; z-index: 10;
 }
-.pr-tip:hover .pr-tip-bubble, .pr-tip:focus-visible .pr-tip-bubble, .pr-tip:focus .pr-tip-bubble { opacity: 1; transform: translateX(-50%) translateY(0); }
+.pr-tip:hover .pr-tip-bubble, .pr-tip:focus-visible .pr-tip-bubble, .pr-tip:focus .pr-tip-bubble { opacity: 1; transform: translateY(0); }
 
 @media (prefers-reduced-motion: reduce) {
   .pr-cat-chev, .pr-tip-bubble { transition: none; }
@@ -199,6 +202,10 @@
   .pr-table { min-width: 640px; }
   /* From the back: the cells, the pinned labels, the stuck category row (4), the plan header (6), its pinned corner. */
   .pr-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--so-surface); min-width: 170px; max-width: 200px; }
+  /* A sticky label is a layer of its own, which would hold its note under the rows above. While the note is open the
+     label stays in place by an offset (components/pricing/headHeight.ts) and is no layer: the note is over everything,
+     the label still under the stuck rows. */
+  .pr-table tbody th[scope="row"]:has(.pr-tip:hover, .pr-tip:focus) { position: relative; left: var(--pr-scroll-x, 0px); z-index: auto; }
   .pr-table thead th.pr-th-feature { left: 0; z-index: 7; }
 }
 @media (max-width: 640px) {

@@ -15,7 +15,7 @@ import { PLANS, SALE_ORDER, formatPrice, type PlanId } from "@/lib/plans";
 import { COMPARISON, type Cell } from "@/lib/pricingTable";
 import { OFFER_MONTHS, centsText } from "@/lib/visitOffer";
 import { usdText, STANDARD_PRICE } from "@/lib/launch";
-import { followHeadHeight } from "./headHeight";
+import { followHeadHeight, followSideways } from "./headHeight";
 import { useShownCredits } from "./Launch";
 import { useShownPrice } from "./visitOfferClock";
 
@@ -64,6 +64,7 @@ export default function ComparisonTable() {
   const wrap = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLTableRowElement>(null);
   useEffect(() => (wrap.current && head.current ? followHeadHeight(wrap.current, head.current) : undefined), []);
+  useEffect(() => (wrap.current ? followSideways(wrap.current) : undefined), []);
 
   return (
     <>
