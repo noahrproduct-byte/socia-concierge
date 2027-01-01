@@ -23,15 +23,13 @@ describe("the welcome's words and light", () => {
     expect(endCopy(d)).toEqual({ title: "Your SOCIA is ready to use.", line: "Not finished yet: your niche research and your Manager's first note." });
   });
 
-  it("says still working only about work that is running", () => {
-    const d = make({ trends: { state: "running" }, workspace: { state: "waiting" } });
-    expect(endCopy(d)).toEqual({
-      title: "Your SOCIA is nearly ready.",
-      line: "Still working on your niche research. Then: your weekly plan. It carries on while you look around.",
-    });
-    const waitingOnly = make({ workspace: { state: "waiting" } });
-    expect(endCopy(waitingOnly).line).toBe("Next: your weekly plan.");
-    expect(endCopy(waitingOnly).line).not.toContain("working");
+  it("promises only running work, never what comes next", () => {
+    const d = make({ trends: { state: "running" }, workspace: { state: "waiting", detail: "Waiting for your posts to be read" } });
+    expect(endCopy(d)).toEqual({ title: "Your SOCIA is nearly ready.", line: "Still working on your niche research. It carries on while you look around." });
+    const waitingOnly = make({ preferences: { state: "waiting", detail: "Waiting for your posts to be read" } });
+    expect(endCopy(waitingOnly)).toEqual({ title: "Your SOCIA is ready to use.", line: "Not finished yet: your content preferences." });
+    expect(stateText(waitingOnly.steps.find((s) => s.id === "preferences")!)).toBe("Waiting for your posts to be read");
+    expect(stateText({ id: "brand", state: "waiting", detail: null, progress: null })).toBe("Waiting");
   });
 
   it("asks to connect an account only when none is connected", () => {
