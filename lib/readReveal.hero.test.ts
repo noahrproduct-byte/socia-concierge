@@ -19,7 +19,7 @@ describe("the reveal's big number", () => {
     expect(revealHero({ followers: 5, postsSampled: 9, standouts: [s(3, "(no caption)")] }, "Instagram").detail).toBe("5,300 views");
   });
 });
- 
+
 it("leads with the account that has the best post, else the most followers", () => {
   const big = { name: "ig", followers: 5000, postsSampled: 20 }, small = { name: "tt", followers: 300, postsSampled: 20, standouts: [s(9)] };
   expect(leadAccount([big, small])?.name).toBe("tt");

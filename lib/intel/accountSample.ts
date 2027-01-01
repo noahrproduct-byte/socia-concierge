@@ -64,21 +64,19 @@ function factsFor(platform: GoalPlatform, handle: string | null, followers: numb
   const last30 = dated.filter((p) => now.getTime() - Date.parse(p.date!) <= 30 * DAY).length;
   const formats = new Map<string, number>();
   for (const p of posts) formats.set(p.format, (formats.get(p.format) ?? 0) + 1);
-  // Each metric has its own usual: a post measured in views is never compared with one that only has interactions.
-  const byMetric = new Map<string, SamplePost[]>();
-  for (const p of posts) if (p.metric && p.metric.value >= 0) byMetric.set(p.metric.name, [...(byMetric.get(p.metric.name) ?? []), p]);
-  const standouts = [...byMetric.values()]
-    .flatMap((ps) => {
-      const med = ps.length >= 5 ? median(ps.map((p) => p.metric!.value)) : null;
-      return med ? ps.map((p) => ({ p, med, multiple: p.metric!.value / med })) : [];
-    })
-    .filter((x) => x.multiple >= 1.5)
-    .sort((a, b) => b.multiple - a.multiple)
-    .slice(0, 3)
-    .map(({ p, med, multiple }) => ({
-      text: p.text.length > 80 ? `${clip(p.text, 79).trimEnd()}\u2026` : p.text || "(no caption)",
-      format: p.format, multiple: floor1(multiple), metric: p.metric!.name, value: p.metric!.value, usual: med,
-    }));
+  // One metric for the whole account: once any post has views, only posts with views are compared. The rest
+  // (a read that failed) are left out, since their interactions alone are not the account's usual.
+  const metric = posts.some((p) => p.metric?.name === "views") ? "views" : posts.find((p) => p.metric)?.metric?.name;
+  const measured = posts.filter((p) => p.metric && p.metric.name === metric && p.metric.value >= 0);
+  const med = measured.length >= 5 ? median(measured.map((p) => p.metric!.value)) : null;
+  const standouts = med
+    ? measured
+        .map((p) => ({ p, multiple: p.metric!.value / med }))
+        .filter((x) => x.multiple >= 1.5)
+        .sort((a, b) => b.multiple - a.multiple)
+        .slice(0, 3)
+        .map(({ p, multiple }) => ({ text: clip(p.text, 80) || "(no caption)", format: p.format, multiple: floor1(multiple), metric: p.metric!.name, value: p.metric!.value, usual: med }))
+    : [];
   return {
     platform,
     handle,

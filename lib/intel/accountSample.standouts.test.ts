@@ -23,9 +23,18 @@ it("does not round 1.95x up to 2x, or 6.46x up to 6.5x", () => {
   expect(hero(ig([...four, { views: 646 }]))).toBe("6.4x");
 });
 
-it("shows a cut caption as cut", () => {
-  const four = Array.from({ length: 4 }, () => ({ views: 100 }));
-  const text = ig([...four, { views: 900, caption: "word ".repeat(40) }]).standouts[0].text;
-  expect(text.endsWith("\u2026")).toBe(true);
-  expect(text.length).toBeLessThanOrEqual(80);
+it("never calls a few posts without views the account's usual", () => {
+  const f = ig([...Array.from({ length: 15 }, () => ({ views: 1000, likes: 500 })), ...[10, 10, 10, 10, 50].map((likes) => ({ likes }))]);
+  expect(f.standouts).toEqual([]);
+  expect(hero(f)).toBe("50");
+});
+
+it("still finds the best post when no post has views", () => {
+  expect(hero(ig([10, 10, 10, 10, 50].map((likes) => ({ likes }))))).toBe("5x");
+});
+
+it("shows a cut caption as cut, and saves it without the mark", () => {
+  const f = ig([...Array.from({ length: 4 }, () => ({ views: 100 })), { views: 900, caption: "word ".repeat(40) }]);
+  expect(f.standouts[0].text).not.toContain("\u2026");
+  expect(revealHero(f, "Instagram").detail).toMatch(/\u2026\u201d$/);
 });

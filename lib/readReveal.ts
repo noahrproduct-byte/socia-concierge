@@ -21,7 +21,7 @@ export const leadAccount = <T extends RevealFacts>(facts: T[]): T | null =>
 export function revealHero(f: RevealFacts, platformName: string): { value: string; label: string; detail: string | null } {
   const best = bestPost(f);
   if (best) {
-    const quote = best.text && best.text !== "(no caption)" ? `: \u201c${best.text}\u201d` : "";
+    const quote = best.text && best.text !== "(no caption)" ? `: \u201c${best.text.length >= 79 ? `${best.text.slice(0, 78).trimEnd()}\u2026` : best.text}\u201d` : "";
     return {
       value: `${best.multiple.toLocaleString("en-US")}x`,
       label: `your usual ${best.metric} on ${platformName}, from one ${best.format.toLowerCase()}`,
