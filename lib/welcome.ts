@@ -1,9 +1,10 @@
-// The welcome film (components/welcome): shown once, to a person whose first
-// SOCIA subscription has been paid. These are the rules, kept pure; the reads
-// are in lib/welcomeLoad.ts.
+// The welcome (components/welcome): shown once, to a person whose first SOCIA
+// subscription has been paid or whose free trial has started (Noah, 2027-01-01:
+// it plays at trial start too). These are the rules, kept pure; the reads are
+// in lib/welcomeLoad.ts.
 //
-// The film is never started by an address ("?billing=success"). It is due when
-// the profile says the subscription is active, which only Stripe's webhook or
+// The welcome is never started by an address ("?billing=success"). It is due when
+// the profile says the subscription is active or trialing, which only Stripe's webhook or
 // the server's own read of the Checkout session can write (lib/billing.ts),
 // and it is the person's first subscription ever. Somebody who paid and closed
 // the tab is therefore still due when they next open SOCIA.
@@ -26,9 +27,13 @@ export function welcomeSeen(user: WelcomeUser | null | undefined): boolean {
   return Boolean(user?.user_metadata?.[WELCOME_SEEN_KEY]);
 }
 
-/** Paid and confirmed: a paid plan on a subscription Stripe calls active. Trialing, past due and incomplete are not. */
+/**
+ * Confirmed: a paid plan on a subscription Stripe calls active, or trialing (a free trial started with a card on
+ * file, lib/trial.ts). Past due, incomplete and the rest are not. A trial that turns active later is the same
+ * first subscription, so the welcome still plays once (welcomeSeen).
+ */
 export function paymentConfirmed(b: { plan: PlanId; status: string | null; hasSubscription: boolean }): boolean {
-  return b.hasSubscription && b.plan !== "free" && b.status === "active";
+  return b.hasSubscription && b.plan !== "free" && (b.status === "active" || b.status === "trialing");
 }
 
 /** True when this person's first subscription was made after the film shipped. An unknown date is never a yes. */

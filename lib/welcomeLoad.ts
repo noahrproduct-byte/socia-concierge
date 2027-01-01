@@ -1,4 +1,4 @@
-// Reads for the welcome film (rules: lib/welcome.ts). Read only: nothing here
+// Reads for the welcome (rules: lib/welcome.ts). Read only: nothing here
 // writes to a profile, to Stripe or to the billing tables. Any failure means
 // "not now", so the app opens as usual and the next full load asks again.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -44,7 +44,7 @@ async function firstSubscribedAt(userId: string): Promise<string | null> {
   return Number.isFinite(first) ? new Date(first * 1000).toISOString() : null;
 }
 
-/** True when the welcome film should play for this person now. Never throws. */
+/** True when the welcome should play for this person now: first subscription paid or its trial started. Never throws. */
 export async function welcomeDue(supabase: SupabaseClient, user: Viewer | null | undefined): Promise<boolean> {
   if (!user || welcomeSeen(user) || earlier.has(user.id)) return false;
   try {

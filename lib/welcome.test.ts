@@ -53,9 +53,11 @@ beforeEach(() => {
 });
 
 describe("a confirmed payment", () => {
-  it("is a paid plan on an active subscription, and nothing less", () => {
+  it("is a paid plan on an active or trialing subscription, and nothing less", () => {
     expect(paymentConfirmed({ plan: "starter", status: "active", hasSubscription: true })).toBe(true);
-    for (const status of ["trialing", "past_due", "incomplete", "incomplete_expired", "unpaid", "canceled", "paused", null])
+    expect(paymentConfirmed({ plan: "growth", status: "trialing", hasSubscription: true }), "a free trial started").toBe(true);
+    expect(paymentConfirmed({ plan: "free", status: "trialing", hasSubscription: true })).toBe(false);
+    for (const status of ["past_due", "incomplete", "incomplete_expired", "unpaid", "canceled", "paused", null])
       expect(paymentConfirmed({ plan: "growth", status, hasSubscription: true }), String(status)).toBe(false);
     expect(paymentConfirmed({ plan: "free", status: "active", hasSubscription: true })).toBe(false);
     expect(paymentConfirmed({ plan: "scale", status: null, hasSubscription: false }), "a plan given by hand").toBe(false);
@@ -71,6 +73,14 @@ describe("when the welcome film is due", () => {
   it("plays for a first subscription the webhook has logged", async () => {
     expect(await welcomeDue(db, user)).toBe(true);
     expect(state.stripeCalls).toBe(0);
+  });
+  it("plays at the start of a first subscription's free trial", async () => {
+    state.billing = { plan: "growth", status: "trialing", hasSubscription: true };
+    expect(await welcomeDue(db, user)).toBe(true);
+  });
+  it("plays once either way: not again when the trial turns into a payment", async () => {
+    state.billing = { plan: "growth", status: "active", hasSubscription: true };
+    expect(await welcomeDue(db, { id: "u1", user_metadata: { [WELCOME_SEEN_KEY]: after } })).toBe(false);
   });
   it("does not play before payment, whatever the address says", async () => {
     state.billing = { plan: "free", status: null, hasSubscription: false };
