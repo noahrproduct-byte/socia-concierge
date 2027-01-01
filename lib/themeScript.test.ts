@@ -42,7 +42,7 @@ describe("theme script", () => {
   });
 
   it("keeps the public site light whatever the choice", () => {
-    for (const path of ["/", "/pricing", "/privacy", "/terms", "/login", "/signup", "/l/salvos"]) {
+    for (const path of ["/", "/pricing", "/privacy", "/terms", "/login", "/l/salvos"]) {
       expect(paint({ saved: "dark", path }).theme, path).toBe("light");
     }
     expect(paint({ saved: "dark", path: "/plan/calendar" }).theme).toBe("dark");
@@ -53,6 +53,9 @@ describe("theme script", () => {
     expect(paint({ saved: "system", path: "/manager", deviceDark: false }).theme).toBe("dark");
     expect(paint({ saved: "light", path: "/managers" }).theme).toBe("light");
     expect(isDarkOnly("/manager")).toBe(true);
+    expect(paint({ saved: "light", path: "/signup" }).theme).toBe("dark");
+    expect(isDarkOnly("/signup")).toBe(true);
+    expect(isLightOnly("/signup")).toBe(false);
     expect(isDarkOnly("/plan")).toBe(false);
   });
 });

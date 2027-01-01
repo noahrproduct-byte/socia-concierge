@@ -365,7 +365,7 @@ export default function OnboardingFlow({
                 {returned.filter((r) => RETURN_ERRORS[r.code]).map((r) => (
                   <div className="ob-err" key={r.name}>{r.name} {RETURN_ERRORS[r.code]}</div>
                 ))}
-                {!connected.length && <ClientProof show="followers" />}
+                {!connected.length && <ClientProof />}
                 <ConnectAccounts states={connections} />
                 <ul className="ob-reads">
                   <li><b>What SOCIA reads:</b> your profile, posts and the numbers each platform reports for them.</li>

@@ -1,0 +1,74 @@
+/* The sign-up page (components/signup/SignupShell.tsx). Colours, radii and
+   spacing come from app/styles/tokens.css, always in their dark values here. */
+.sup { min-height: 100vh; min-height: 100dvh; background: var(--ground); color: var(--ink); padding: var(--sp-8) var(--sp-5) var(--sp-12); }
+.sup-grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
+.sup-grid > * { min-width: 0; }
+
+.sup-logo { display: inline-flex; align-items: center; gap: var(--sp-3); color: var(--ink); text-decoration: none; border-radius: var(--r-control); }
+.sup-logo span { font-size: var(--fs-section); font-weight: var(--fw-medium); letter-spacing: 0.32em; }
+.sup-logo:focus-visible, .sup-toggle button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sup-eyebrow { margin: var(--sp-8) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-ink); }
+.sup-head { margin: var(--sp-3) 0 0; font-size: clamp(34px, 10.6vw, 40px); line-height: 1.06; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); }
+.sup-head em { display: block; font-weight: 300; color: var(--ink-2); }
+.sup-sub { margin: var(--sp-4) 0 0; max-width: 46ch; font-size: 18px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+
+/* the form */
+.sup-card { max-width: none; padding: var(--sp-6) var(--sp-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-dialog); }
+.sup-steps { list-style: none; margin: 0 0 var(--sp-6); padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.sup-steps li { padding-top: var(--sp-2); border-top: 2px solid var(--border-strong); font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
+.sup-steps li[aria-current] { border-color: var(--accent); color: var(--ink); font-weight: var(--fw-semibold); }
+.sup-card.auth-formcard :is(h1, h2) { margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: -0.02em; font-weight: var(--fw-semibold); color: var(--ink); }
+.sup-card .auth-sub { margin: var(--sp-2) 0 var(--sp-6); font-size: var(--fs-section); line-height: var(--lh-section); overflow-wrap: anywhere; }
+.sup-card .gbtn, .sup-card.auth-formcard input:not([type="checkbox"]) { background: var(--surface-raised); border-color: var(--border-strong); }
+.sup-card .divider { margin: var(--sp-6) 0 0; }
+.sup-card.auth-formcard label { margin-top: var(--sp-4); margin-bottom: var(--sp-2); }
+.sup-card .authbtn { background: var(--accent); color: #fff; }
+.sup-card .authbtn:hover { background: var(--accent-hover); opacity: 1; }
+.sup-card .authbtn:disabled { opacity: 0.5; }
+.sup-card .authbtn:focus-visible, .sup-card .gbtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sup-card .authfoot { margin-top: var(--sp-6); padding-top: var(--sp-5); }
+
+/* the proof */
+.sup-proof { padding: var(--sp-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); }
+.sup-toggle { display: inline-grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); padding: var(--sp-1); background: var(--ground); border: 1px solid var(--border); border-radius: var(--r-pill); }
+.sup-toggle button { min-height: 40px; padding: 0 var(--sp-4); border: 0; border-radius: var(--r-pill); background: none; color: var(--ink-2); font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: pointer; transition: background var(--t-panel), color var(--t-panel); }
+.sup-toggle button:hover { color: var(--ink); }
+.sup-toggle button[aria-pressed="true"] { background: var(--surface-hover); color: var(--ink); }
+.sup-figure { margin: var(--sp-5) 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.sup-num { flex: 0 0 100%; }
+.sup-num { display: block; font-size: clamp(52px, 16vw, 72px); line-height: 1; letter-spacing: -0.045em; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.sup-unit { font-size: var(--fs-body); line-height: 32px; color: var(--ink-2); }
+.sup-badge { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--positive-bg); color: var(--positive-ink); font-size: var(--fs-body); line-height: 24px; font-weight: var(--fw-semibold); visibility: hidden; }
+.sup-proof[data-side="with"] .sup-badge { visibility: visible; animation: sup-pop 320ms var(--ease-out) 1300ms both; }
+.sup-dots { margin: var(--sp-5) 0 0; display: grid; grid-template-columns: repeat(var(--per-row), 1fr); gap: clamp(4px, 1.2vw, 8px); }
+.sup-dots i { aspect-ratio: 1; border-radius: 50%; background: var(--border-strong); }
+.sup-dots i:first-child, .sup-proof[data-side="with"] .sup-dots i { background: var(--accent); }
+.sup-proof[data-side="with"] .sup-dots i:not(:first-child) { animation: sup-light 300ms var(--ease-out) var(--d) both; }
+.sup-proof[data-side="before"][data-played] .sup-dots i:not(:first-child) { animation: sup-dim 300ms var(--ease-out) var(--d) both; }
+.sup-fine { margin: var(--sp-5) 0 0; font-size: var(--fs-nav); line-height: 20px; color: var(--ink-3); }
+@keyframes sup-light { from { background: var(--border-strong); transform: scale(0.7); } to { background: var(--accent); transform: none; } }
+@keyframes sup-dim { from { background: var(--accent); } to { background: var(--border-strong); } }
+@keyframes sup-pop { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 359px) {
+  .sup { padding-inline: var(--sp-3); }
+  .sup-card, .sup-proof { padding-inline: var(--sp-4); }
+  .sup-steps { gap: var(--sp-1); }
+  .sup-steps li { font-size: var(--fs-meta); }
+  .sup-card .gbtn { font-size: var(--fs-section); gap: var(--sp-2); }
+}
+@media (min-width: 900px) {
+  .sup { padding: var(--sp-12) var(--sp-8) var(--sp-16); }
+  .sup-grid { grid-template-columns: minmax(0, 1fr) minmax(380px, 440px); grid-template-areas: "intro form" "proof form"; grid-template-rows: auto 1fr; column-gap: clamp(40px, 6vw, 96px); row-gap: var(--sp-10); align-items: start; }
+  .sup-intro { grid-area: intro; }
+  .sup-card { grid-area: form; padding: var(--sp-8); }
+  .sup-proof { grid-area: proof; padding: var(--sp-6); }
+  /* smaller dots on a wide card, so the whole proof fits one laptop screen */
+  .sup-dots { gap: 8px 0; justify-items: center; }
+  .sup-dots i { width: 13px; }
+  .sup-head { font-size: clamp(40px, calc(7.2vw - 25px), 62px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sup .sup-dots i, .sup .sup-badge { animation: none !important; }
+  .sup-toggle button { transition: none; }
+}
