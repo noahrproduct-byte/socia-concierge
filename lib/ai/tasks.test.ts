@@ -17,6 +17,8 @@ const PINNED: Record<TaskId, [model: string, effort: string | null, maxTokens: n
   ask: [SONNET, "medium", 16000, "ANTHROPIC_MODEL_ASK"],
   ask_intent: [SONNET, "low", 400, "ANTHROPIC_MODEL_ASK"],
   manager: [SONNET, "medium", 6000, "ANTHROPIC_MODEL_ASK"],
+  // New with the welcome (2027-01-01), not a change: the Manager's first note, once per brand.
+  manager_note: [SONNET, "low", 1200, "ANTHROPIC_MODEL_ASK"],
   caption: [SONNET, "high", 3000, "ANTHROPIC_MODEL_CAPTION"],
   improve: [SONNET, "high", 2500, "ANTHROPIC_MODEL_IMPROVE"],
   voiceover_improve: [SONNET, "high", 1500, "ANTHROPIC_MODEL_IMPROVE"],

@@ -74,6 +74,7 @@ job and from a click.
 |---|---|---|---|---|---|---|---|---|---|
 | ask | standard | Sonnet | medium | 16,000 | ANTHROPIC_MODEL_ASK | 1 + at most 1 repair | no | yes (system) | effort low on answers with no draft |
 | manager | standard | Sonnet | medium | 6,000 | ANTHROPIC_MODEL_ASK | 1 per message (charged as one Ask SOCIA question) | no | yes (system: the manager's rules and product facts) | effort low |
+| manager_note | standard | Sonnet | low | 1,200 | ANTHROPIC_MODEL_ASK | 1 per brand, once (the welcome; not charged to the allowance, counted in the month's AI) | sometimes | no: one call | Haiku |
 | ask_intent | light | Sonnet | low | 400 | ANTHROPIC_MODEL_ASK | 0 or 1 per question | no | no: prompt under the minimum and different from the answer's | Haiku, low |
 | caption | standard | Sonnet | high | 3,000 | ANTHROPIC_MODEL_CAPTION | 1 + at most 1 repair | no | no: one call; the system is built per request | effort medium |
 | improve | standard | Sonnet | high | 2,500 | ANTHROPIC_MODEL_IMPROVE | 1 | no | no: short system, one call | effort medium |

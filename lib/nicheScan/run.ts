@@ -205,7 +205,7 @@ export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" 
 }
 
 /** The scan's size from the plan, read now: full only with niche intelligence; anything unreadable is the small one. */
-async function planSize(svc: Supa, ownerId: string): Promise<ScanSize> {
+export async function planSize(svc: Supa, ownerId: string): Promise<ScanSize> {
   const ent = await getEntitlements(svc, ownerId).catch(() => null);
   return ent && canUseFeature(ent, "niche_intelligence") ? "full" : "lite";
 }

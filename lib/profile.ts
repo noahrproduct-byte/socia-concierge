@@ -39,6 +39,8 @@ export type BrandDetail = {
   avoid?: string; // words/topics the AI must avoid
   /** What SOCIA Manager remembers (lib/manager/memory.ts): positioning, direction, likes and dislikes, and the log of changes. Written by /api/manager only. */
   manager?: import("./manager/memory").ManagerMemory;
+  /** What has worked on the account's own posts and what the person told SOCIA, each labelled by source (lib/preferences.ts). SOCIA's reading, never the customer's words. Written by the welcome setup (lib/welcomeSetupLoad.ts) only. */
+  preferences?: import("./preferences").ContentPreferences;
   /** "Automatic niche research" (lib/backgroundAi): off = SOCIA's scheduled AI work for this brand waits until asked. Written by /api/brand/automatic-ai only. */
   backgroundAi?: { off?: boolean; at?: string };
   strategist?: {
