@@ -145,3 +145,15 @@
   .ln-burst.is-left { right: auto; left: -14px; }
 }
 @media (prefers-reduced-motion: reduce) { .ln-ticket { transition: none; } .ln-ticket:hover { transform: none; } }
+
+/* ---- the first-visit offer as a pop-up (OfferPopup.tsx) -------------------
+   It opens outside the page, in the app's own dialog (.s-dialog in
+   app/styles/primitives.css), so it is set in the app's tokens, not the
+   homepage's. The time left is plain text here too. */
+.ln-pop-time { margin: var(--sp-3) 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); }
+.ln-pop-text { margin: 0 0 var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+.ln-pop-terms { margin: 0 0 var(--sp-5); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
+.ln-pop-terms summary { width: fit-content; cursor: pointer; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
+.ln-pop-terms summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.ln-pop-terms ul { display: grid; gap: var(--sp-1); margin: var(--sp-2) 0 0; padding-left: var(--sp-4); }
+.ln-pop .s-dialog-title { text-wrap: balance; }

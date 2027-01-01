@@ -568,3 +568,29 @@ Seen by the recheck and left as they are (not changed by this work, the same rul
 close on Escape and a focused one stays open when scrolled away; going back with Shift+Tab can leave a control
 behind the site's fixed header; a tapped label is see-through over plan values when the phone table is scrolled
 sideways (`pricing.css:164`); with the offer open at 125% zoom a row shows on the top pixel above the header.
+
+## Pop-up (2027-01-01, branch `offer-popup`)
+
+Noah, 2027-01-01: "make it a popup with the tier" (read as: with the timer). The offer, its clock and its terms are
+unchanged; this adds one more place they are shown.
+
+- [x] `components/pricing/OfferPopup.tsx`: the first-visit offer in the app's own dialog (`components/system`
+  Dialog), on the homepage and the pricing page. It opens by itself once per offer and per browser, when the server
+  says the offer is open. Never during the launch offer, never for someone signed in.
+- [x] It waits for the intro film (`components/intro/introState.ts`, set by `IntroGate`).
+- [x] Escape, the close button, "Not now" and a press outside close it, and it stays closed; the offer stays on the
+  page behind it. Remembered per offer in the browser's storage, and on the page itself when storage is blocked.
+- [x] The time left is the server's clock, as plain text. If it runs out while the pop-up is open, the pop-up says
+  so ("The first-visit offer has ended") instead of vanishing under a press meant for its button.
+- [x] The first term is shown; the others open under "All terms" in the pop-up.
+- [ ] Sentinel and qa.
+
+Anti-slop, written reasons: a pop-up on arrival interrupts the page (section 4, "modal when inline would be
+simpler", P2). It stays because Noah asked for it by name, it opens once, closes in one action and hides nothing
+the page doesn't also show. The countdown is not fake urgency (section 17.2): it is the server's own five minutes,
+the offer really ends with it, and it does not come back.
+
+Checked by hand in the built-in browser on a local server with its clock moved to January 21, 2027 and
+`/api/offer` answered in the page (no local Stripe coupon): opens once, all terms open, Escape and "Not now" close
+it, the same offer after a reload does not reopen it, the ended state shows at 0:00, 375px and desktop. Not checked:
+a real server answer, the intro film before it, dark mode, Safari or a real phone.
