@@ -54,7 +54,7 @@ export const isMade = (a: Pick<AskEntry, "state">): boolean => a.state === "done
 export function carriedOut(asks: AskEntry[], entry: AskEntry): AskEntry[] {
   const i = asks.findIndex((a) => a.id === entry.id);
   if (i < 0) return addAsk(asks, entry);
-  return i === asks.length - 1 && isMade(asks[i]) && isMade(entry) ? [...asks.slice(0, -1), { ...entry, said: asks[i].said }] : asks;
+  return i === asks.length - 1 && asks[i].state !== "back" && isMade(entry) ? [...asks.slice(0, -1), { ...entry, said: asks[i].said }] : asks;
 }
 
 const bare = ({ id: _id, ...s }: EdlScene) => JSON.stringify(s, Object.keys(s).sort());
@@ -67,7 +67,7 @@ const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v &&
 
 /** A shot as it is seen and heard: what means the same is the same ("1x", "no zoom", full volume and a plain cut are how a shot is without them). */
 const shot = (s: Edl["segments"][number]) => {
-  const { id: _i, note: _n, role: _r, volume, transition, motion, ...rest } = s as Edl["segments"][number] & { note?: unknown; role?: unknown };
+  const { id: _i, note: _n, role: _r, volume, transition, motion, intent: _w, chosen: _c, ...rest } = s as Edl["segments"][number] & { note?: unknown; role?: unknown };
   const { locked: _l, speed, ...moves } = (motion ?? {}) as Record<string, unknown> & { speed?: { rate?: number } };
   const moving = { ...moves, ...(speed && speed.rate !== 1 ? { speed } : {}) };
   return { ...rest, volume: volume ?? 1, transition: transition ?? "cut", motion: Object.keys(moving).length ? moving : null };
@@ -88,12 +88,14 @@ export function sameVideo(a: Edl, b: Edl): boolean {
 export function settleAsk(entry: AskEntry, before: Edl | null | undefined, sent: Edl, saved: Edl): AskEntry {
   if (!isMade(entry)) return entry;
   const had = new Set((before?.scenes ?? []).map(mark)), has = new Set((saved.scenes ?? []).map(mark));
-  const lost = (sent.scenes ?? []).filter((s) => !had.has(mark(s)) && !has.has(mark(s))).length;
-  const nothing = Boolean(before && sameVideo(before, saved));
+  const fresh = (sent.scenes ?? []).filter((s) => !had.has(mark(s))), lost = fresh.filter((s) => !has.has(mark(s))).length;
+  // None of its graphics is there: the lines that say they were added are not true either.
+  const done = lost && lost === fresh.length ? entry.done.filter((d) => !d.startsWith("graphic added")) : entry.done;
+  const nothing = Boolean(before && sameVideo(before, saved)) || (lost > 0 && !done.length);
   if (!lost && !nothing) return entry;
   const left = [...entry.left, nothing ? "the change didn't stay on the video when it was saved. Ask again, or say it another way" : `${lost === 1 ? "one graphic" : `${lost} graphics`} didn't stay on the video when it was saved`];
   const { sec: _sec, ...rest } = entry;
-  return nothing ? { ...rest, state: "nothing", done: [], left } : { ...entry, state: "partly", left };
+  return nothing ? { ...rest, state: "nothing", done: [], left } : { ...(done === entry.done ? entry : rest), state: "partly", done, left };
 }
 
 /** The last few requests for the model, so "still not there" and "move it later" have something to mean. Empty when there are none. */

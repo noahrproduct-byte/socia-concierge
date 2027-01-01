@@ -631,7 +631,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean; /** the request to SOCIA this save carries out (askHistory.ts) */ ask?: AskEntry } = {}): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean; /** the request to SOCIA this save carries out (askHistory.ts) */ ask?: AskEntry } = {}, tries = WRITE_TRIES): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
@@ -719,8 +719,13 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   const history = [...(row.edl_history ?? []), row.edl && asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
   const savedAt = now();
-  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: savedAt }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  const { data: written, error } = await unmoved(scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: savedAt }).eq("id", buildId).eq("user_id", ownerId), wsId), row).select("id");
   if (error) throw error;
+  // Something landed since this was read (a new cut, a design): saved again over that, so it is in the history and not lost.
+  if (!written?.length) {
+    if (tries <= 1) throw new Error("That build was saved somewhere else at the same time.");
+    return saveBuildEdl(client, ownerId, wsId, buildId, edited, onSaved, by, over, made, tries - 1);
+  }
   if (onSaved) {
     try { await onSaved({ before: row.edl ?? null, after: edl, savedAt, cutRound: row.regenerations ?? 0, cutBy: isOwnCutIdx(row.opportunity_idx) ? "person" : "socia" }); }
     catch (e) { console.error("[studio] the save's follow-up failed; the cut is saved:", e instanceof Error ? e.message : e); }
@@ -756,7 +761,9 @@ function unmoved(q: any, row: BuildRow): any {
   if (row.updated_at) q = q.eq("updated_at", row.updated_at);
   same("edl->motionRun->>at", runOf(row.edl)?.at);
   same("edl->motionRun->>state", runOf(row.edl)?.state);
-  same("edl->qc->>at", row.edl.qc?.at);
+  same("edl->qc->>at", row.edl?.qc?.at);
+  // Two new versions asked for at once: the second finds the first one's mark.
+  same("edl->remaking->>at", row.edl?.remaking?.at);
   return q;
 }
 const WRITE_TRIES = 5;

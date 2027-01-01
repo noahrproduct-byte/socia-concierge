@@ -14,8 +14,8 @@ export function nextCopyIdx(existing: number[]): number {
   return (used.length ? Math.min(...used) : COPY_IDX_BASE + 1) - 1;
 }
 
-/** A copy starts its own history of requests: the original's can't be gone back to from it. */
-const withoutAsks = (e: Edl): Edl => { if (!e?.asks) return e; const { asks: _a, ...rest } = e; void _a; return rest; };
+/** A copy starts its own history of requests: the original's can't be gone back to from it. And nothing is being made of it. */
+const withoutAsks = (e: Edl): Edl => { if (!e?.asks && !e?.remaking) return e; const { asks: _a, remaking: _r, ...rest } = e; void [_a, _r]; return rest; };
 
 export type CutRow = { project_id: string; edl: Edl; guide: unknown; caption: string | null };
 

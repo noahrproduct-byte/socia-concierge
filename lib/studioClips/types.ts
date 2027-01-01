@@ -372,9 +372,7 @@ export type Edl = {
   /** The sound mixed in, from the person's own playlist (lib/music/tracks.ts), and the two levels they chose. */
   soundtrack?: Soundtrack; /** Audio layers (lib/studioClips/audioMix.ts); absent = the cut's sound as before layers. Then the Creative Review tips the person dismissed (finishedReview.ts), by id. */ audioMix?: import("./audioMix").AudioMix; reviewDismissed?: string[]; /** what the person asked SOCIA to change and what came of it (askHistory.ts); the server's own list */ asks?: import("./askHistory").AskEntry[];
   /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
-  safeZone?: import("../safeZones").SafeZoneId;
-  /** A new cut of this video is being made (askHistory.ts remakingNow). The server's own, on the stored cut only: it is never sent to a browser nor taken from one. */
-  remaking?: { at: string; said: string };
+  safeZone?: import("../safeZones").SafeZoneId; /** A new cut is being made (askHistory.ts remakingNow): the server's own, never sent to a browser nor taken from one. */ remaking?: { at: string; said: string };
   /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
   brandLook?: { id: string; at: string };
   /** When SOCIA coloured the cut on its own (lib/studioClips/autoLook.ts), once per cut whatever happened. */

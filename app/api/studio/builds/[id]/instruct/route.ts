@@ -65,7 +65,8 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
       const { unseen: told } = await opsFor("Change nothing in the cut: ops is []. Answer only what is asked below.", describeCut(body.edl, clips), ctx.ownerId, unseen);
       return NextResponse.json({ edl: body.edl, reply: "", done: [], skipped: [], regenerate: null, changed: false, ...(told ? { unseen: told } : {}) });
     }
-    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "", ...(body.noRemake !== "first" ? { earlier: askedBefore(asksOf(data.build.edl)) } : {}) });
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "", ...(body.noRemake !== "first" ? { // What is left of a request isn't shown to the model as one already finished.
+      earlier: askedBefore(asksOf(data.build.edl).filter((a, i, all) => !(body.noRemake === "remade" && i === all.length - 1 && a.said === instruction))) } : {}) });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.noRemake !== "remade" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);

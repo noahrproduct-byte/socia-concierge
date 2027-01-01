@@ -81,7 +81,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
         // What is on the video, by its own words; what was asked for only where a graphic has none.
         done.push(...made.on.map((g) => `graphic added at ${clock(g.sec)}: ${g.text ? `"${g.text}"` : ask}`));
         const short = Math.max(otherAsks.length, made.designed) - made.on.length;
-        if (short > 0) skipped.push(`${short === 1 ? "one graphic" : `${short} graphics`} didn't make it onto the video (you asked for: ${ask}). There was no room at that moment, or it couldn't be drawn there. Ask for ${short === 1 ? "it" : "them"} at another moment`);
+        if (short > 0) skipped.push(`${short === 1 ? "one graphic" : `${short} graphics`} didn't make it onto the video (you asked for: ${ask}). Ask for ${short === 1 ? "it" : "them"} at another moment`);
         if (made.missed != null) skipped.push(`you asked for it at ${clock(made.missed)}, and it couldn't be shown there, so it is at ${made.on.map((g) => clock(g.sec)).join(", ")}`);
         if (made.replaced) done.push(`took off ${made.replaced} older graphic${made.replaced === 1 ? "" : "s"} to make room`);
       } else {
@@ -93,23 +93,34 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // Changed only when the video is: a step that found nothing to do ("there was no music") is not a change, and the
     // model's sentence about what it is doing is never shown over a video that stayed as it was.
     const changed = Boolean(regenerate) || !sameVideo(args.edl, edl);
-    if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); if (!skipped.length) skipped.push(whyNot(reply)); }
+    if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); // What is left after a new cut may be nothing at all, and that is the whole request done, not something missed.
+      const left = args.noRemake === "remade" ? reply.match(/\bnot done:\s*(.+)/is)?.[1] : whyNot(reply);
+      if (!skipped.length && left) skipped.push(left); }
     const said = !changed ? "Nothing changed." : graphicsLeft || skipped.length ? "Done, except what is listed below." : reply || "Done.";
     return { edl: changed ? edl : args.edl, reply: said, done, skipped, regenerate, ...(regenerate && regenerateAsk ? { regenerateAsk } : {}), changed, ...(changed && sec != null ? { sec } : {}), ...(unseen ? { unseen } : {}) };
 }
 
 /** What the model is told when the cut has just been made again for the same request. */
-const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left.";
+const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left. If a part of it can't be done, start the reply with \"Not done:\" and say which part and why.";
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
+const GRAPHIC = "(?:animations?|graphics?|visuals?|icons?|pop-?ups?)\\b(?!\\s+(?:novels?|studios?|design(?:er|ers)?|compan(?:y|ies)|artists?)\\b)";
+// A word here ends what the verb is about: "put the logo where the graphic is", "add music that matches the graphics".
+const ENDS = "(?:to|on|of|from|for|in|at|behind|under|over|with|that|which|where|when|while|before|after|about|around|like|as|saying|says|so|if|is|are|and|but|then|make|change|move|keep|fix|let|remove|delete)\\b";
+const upTo = (n: number) => `(?:(?!${ENDS})[\\w'-]+\\s+){0,${n}}?`;
+/** "Don't add any graphics", "without animations", "remove the music": what they don't want, taken out before looking for what they do. */
+const UNWANTED = new RegExp(`\\b(?:(?:do(?:n't| not)|never|not)\\s+(?:want|need|add|put|use|include|insert|create|make|show|like|animate)|remove|delete|without|fewer|less|reduce|no|avoid|skip|stop|take\\s+(?:off|out|away)|get\\s+rid\\s+of)\\b(?:\\s+(?:in|of|the|any|more))*\\s+${upTo(6)}(?:${GRAPHIC}|anything\\b)`, "gi");
+// "The part where I add icons" says what is filmed; "can we add an icon" asks.
+const TOLD = "(?<!(?<!\\b(?:can|could|should|may)\\s)\\b(?:i|we|he|she|they)\\s)";
+const ADDS = new RegExp(`${TOLD}\\b(?:add|put|insert|include|create|throw|drop)\\s+(?:in\\s+|at\\s+(?:the\\s+)?[\\w:]+\\s+(?:seconds?\\s+)?)?${upTo(6)}${GRAPHIC}`, "i");
+// "Make the animations slower" is about those already there: with these a new one is "an" animation, or "some".
+const WANTS = new RegExp(`\\b(?:show|make|give|want|need|have|get|(?:i'd|we'd|would)\\s+(?:like|love))\\s+(?:(?:me|us|it|this|there|to|be|see|have)\\s+)*(?:an?|some|more|another|one|two|three|\\d+)\\s+${upTo(4)}${GRAPHIC}`, "i");
+
 /** The person asks for an animation or a graphic to be put on the video (not for less of them, and not a caption's own movement). Pure. */
 export function asksForGraphic(said: string): boolean {
-  const noun = "(?:animations?|graphics?|visuals?|icons?|pop-?ups?)";
-  // "make the animations slower", "I want the visuals sharper" are about those already there: a new one is added, or is "an" animation.
-  const asks = new RegExp(`\\b(?:add|put|insert|include|create)\\b(?:(?!\\b(?:to|on|of|from|behind|under)\\s+(?:the|my|these|those)\\b)[^.!?])*?\\b${noun}\\b`, "i").test(said)
-    || new RegExp(`\\b(?:show|make|give|want|need|have)\\b(?:\\s+(?:me|us|it|this|there|to|be|see|have))*\\s+(?:an?|some|more|another|one|two|three|\\d+)\\s+(?:[\\w-]+\\s+){0,4}?${noun}\\b`, "i").test(said);
-  return asks && !/\b(?:remove|delete|without|fewer|less|reduce|no more|take (?:off|out|away)|get rid)\b/i.test(said) && !/\bcaptions?\b/i.test(said);
+  const wanted = said.replace(/[’‘]/g, "'").replace(UNWANTED, " . ").replace(/\b(?:do(?:n't| not)|never)\s+animate\b/gi, " . ");
+  return (ADDS.test(wanted) || WANTS.test(wanted) || new RegExp(`${TOLD}\\banimate\\b`, "i").test(wanted)) && !/\bcaptions?\b/i.test(wanted);
 }
 
 /** Why nothing was done, when the model did nothing: its sentence only when it is a reason, never one that says it is doing it. Pure. */

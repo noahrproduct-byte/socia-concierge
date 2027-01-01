@@ -99,14 +99,15 @@ describe("a save whose reply was lost", () => {
   });
 });
 
+/** The client, with something else written just before its first change of the cut. */
+const interrupted = (meanwhile: () => Promise<unknown>) => {
+  let todo: (() => Promise<unknown>) | null = meanwhile;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const late = (q: any): any => new Proxy(q, { get: (t, k) => k === "then" ? (ok: never, no: never) => { const f = todo; todo = null; return (f ? f() : Promise.resolve()).then(() => t).then(ok, no); } : typeof t[k] === "function" ? (...a: unknown[]) => { const r = t[k](...a); return r === t ? late(t) : r; } : t[k] });
+  return { rpc: svc.rpc, from: (table: string) => { const q = svc.from(table); return new Proxy(q, { get: (t, k) => k === "update" ? (v: unknown) => late(t.update(v)) : typeof t[k] === "function" ? t[k].bind(t) : t[k] }); } };
+};
+
 describe("an automatic step that lands between the read and the write", () => {
-  /** The client, with something else written just before its first change of the cut. */
-  const interrupted = (meanwhile: () => Promise<unknown>) => {
-    let todo: (() => Promise<unknown>) | null = meanwhile;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const late = (q: any): any => new Proxy(q, { get: (t, k) => k === "then" ? (ok: never, no: never) => { const f = todo; todo = null; return (f ? f() : Promise.resolve()).then(() => t).then(ok, no); } : typeof t[k] === "function" ? (...a: unknown[]) => { const r = t[k](...a); return r === t ? late(t) : r; } : t[k] });
-    return { rpc: svc.rpc, from: (table: string) => { const q = svc.from(table); return new Proxy(q, { get: (t, k) => k === "update" ? (v: unknown) => late(t.update(v)) : typeof t[k] === "function" ? t[k].bind(t) : t[k] }); } };
-  };
   const qc = (at: string) => ({ v: 1, at, looked: { frames: 1, sound: false }, fixes: [], left: [] }) as never;
   it("is kept by a request that changed nothing, and by going back", async () => {
     await noteAsk(interrupted(() => markMotionRun(svc, U.O, W.W1, BUILD, { state: "designed", at: "2027-01-01T01:00:00.000Z" })) as never, U.O, W.W1, BUILD, entry("ask-race-1", { state: "nothing", done: [] }));
@@ -115,6 +116,16 @@ describe("an automatic step that lands between the read and the write", () => {
     await goBackBefore(interrupted(() => markQc(svc, U.O, W.W1, BUILD, qc("2027-01-01T02:00:00.000Z"))) as never, U.O, W.W1, BUILD, "ask-back-7", "ask-back-8");
     e = (await read()).edl;
     expect([e.qc?.at, e.asks?.at(-1)?.id]).toEqual(["2027-01-01T02:00:00.000Z", "ask-back-8"]);
+  });
+});
+
+describe("a save that started before a new cut landed", () => {
+  it("is saved over the new cut, which stays in the history", async () => {
+    const e = (await read()).edl, was = (await read()).edl_history.length;
+    const late = interrupted(() => saveBuildEdl(svc, U.O, W.W1, BUILD, { ...e, caption: "the new cut" }, undefined, undefined, undefined, { ask: entry("ask-landed") }));
+    await saveBuildEdl(late as never, U.O, W.W1, BUILD, { ...e, caption: "late save" });
+    const row = await read();
+    expect([row.edl.caption, row.edl_history.at(-1)?.caption, row.edl.asks?.at(-1)?.id, row.edl_history.length]).toEqual(["late save", "the new cut", "ask-landed", was + 2]);
   });
 });
 
@@ -137,6 +148,13 @@ describe("the video cut again", () => {
     const row = await read();
     expect([row.edl.remaking, row.edl_history.at(-1)?.caption, row.edl_history.some((e) => e.remaking)]).toEqual([undefined, "saved meanwhile", false]);
     expect((await goBackBefore(svc, U.O, W.W1, BUILD, "ask-cut-1", "ask-back-5"))?.edl.caption).toBe("saved meanwhile");
+  });
+  it("two asked for at the same moment make one", async () => {
+    let made = 0;
+    model.during = async () => { made++; await new Promise((r) => setTimeout(r, 50)); };
+    const both = await Promise.allSettled([remake("ask-pair-1"), remake("ask-pair-2")]);
+    model.during = null;
+    expect([made, both.filter((r) => r.status === "fulfilled").length]).toEqual([1, 1]);
   });
   it("one that fails leaves the video as it was and no longer being made", async () => {
     const was = await read();

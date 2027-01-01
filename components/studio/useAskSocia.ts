@@ -57,7 +57,7 @@ export function useAskSocia(o: {
   commit: (next: Edl) => void;
   save: (next?: Edl, opts?: { own?: boolean; ask?: AskEntry }) => Promise<Edl | null>;
   /** cut the video again; the error when it couldn't be */
-  remake: (directive: RegenerateDirective, ask: string | undefined, entry: AskEntry) => Promise<{ error: string | null }>;
+  remake: (directive: RegenerateDirective, ask: string | undefined, entry: AskEntry) => Promise<{ error: string | null; /** the person left before it came */ left?: boolean }>;
   /** the stored video, its history included */
   onBuild: (b: StudioBuild, cut: boolean) => void;
   /** a request that changed nothing, when its history couldn't be stored: shown for this visit */
@@ -130,6 +130,8 @@ export function useAskSocia(o: {
         setAsking({ said, stage: "cut" });
         // Stored with the new cut as what is true of it then: what is left is said to be left until it is done below.
         const made = await remake(j.regenerate, j.regenerateAsk, { ...entry, state: j.rest ? "partly" : state, done: [CUT_DONE], left: j.rest ? [REST_LEFT] : j.skipped });
+        // Nobody knows yet how it ended: the new cut brings its own entry when it lands.
+        if (made.left) return "done";
         if (made.error) return nothing([made.error]);
         if (!j.rest) { setResult({ state, line: j.skipped[0] ?? CUT_DONE }); return state; }
         setAsking({ said, stage: "change" });

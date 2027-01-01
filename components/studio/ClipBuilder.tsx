@@ -81,7 +81,7 @@ import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel, { ASK_STATE } from "./AskPanel";
 import { ASKING_LINE, useAskSocia, type Answer, waitForCut } from "./useAskSocia";
-import { asksOf, type AskEntry } from "@/lib/studioClips/askHistory";
+import { asksOf, isMade, settleAsk, type AskEntry } from "@/lib/studioClips/askHistory";
 import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
@@ -585,11 +585,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     setEdl(next);
     setFuture([]); setDirty(true); setSaveErr(null);
   }, []);
+  // The video just before the unsaved request and as the request left it, and whether the person has undone it since.
+  const askBefore = useRef<Edl | null>(null), askMade = useRef<Edl | null>(null), askUndone = useRef(false);
   const undo = () => {
     const cur = edlRef.current, prev = past[past.length - 1];
     if (!prev || !cur) return;
     setPast((p) => p.slice(0, -1)); setFuture((f) => [cur, ...f]);
     sociaWork();
+    if (prev === askBefore.current) askUndone.current = true;
     edlRef.current = prev; setEdl(prev); setDirty(true);
   };
   const redo = () => {
@@ -597,6 +600,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (!next || !cur) return;
     setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
     sociaWork();
+    if (cur === askBefore.current && next === askMade.current) askUndone.current = false;
     edlRef.current = next; setEdl(next); setDirty(true);
   };
 
@@ -772,7 +776,11 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
    */
   // One save at a time: two together would each be built on the same stored cut, and the last would undo the first.
   const save = (next?: Edl, opts: { own?: boolean; /** the request to SOCIA this save carries out */ ask?: AskEntry } = {}): Promise<Edl | null> => {
-    if (opts.ask) unsavedAsk.current = opts.ask;
+    if (opts.ask) {
+      const cut = next ?? edlRef.current;
+      if (askMade.current !== cut) askBefore.current = null;
+      unsavedAsk.current = opts.ask; askMade.current = cut; askUndone.current = false;
+    }
     const mine = saves.current.then(() => saveNow(next, opts));
     saves.current = mine.catch(() => undefined);
     return mine;
@@ -785,7 +793,10 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     const byHand = opts.own !== false && workedNow === workedAtSave.current ? [...touched.current.keys()] : [];
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
     // Something the person asked for is their change of the cut, whoever made it, so it isn't sent as SOCIA's own save.
-    const ask = unsavedAsk.current ?? undefined;
+    // It is sent as it is true of this video: undone or taken off since, it isn't done.
+    const held = unsavedAsk.current;
+    const kept = !held ? null : askUndone.current ? { ...held, state: "nothing" as const, done: [], left: ["you undid it before it was saved"] } : askMade.current && askMade.current !== body ? settleAsk(held, askBefore.current, askMade.current, body) : held;
+    const ask = kept && isMade(kept) ? kept : undefined;
     setSaving(true); setSaveErr(null);
     try {
       const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, seen: [...new Set([...designsShown.current, ...designsSeen(body)])], ...(byHand.length ? { byHand } : {}), ...(opts.own === false && !ask ? { by: "socia" } : {}), ...(ask ? { ask } : {}) }) }).catch(() => null);
@@ -794,13 +805,14 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
       const { rememberOffers: offers, ...b } = j as StudioBuild & { rememberOffers?: RememberOffer[] };
       setRememberState((cur) => afterSave(cur, { allowed: Boolean(data?.remember?.on), saved: b.edl, byHand, offers }));
-      if (unsavedAsk.current === ask) unsavedAsk.current = null;
+      if (unsavedAsk.current === held) unsavedAsk.current = null;
       // Everything up to this save is saved now, named or not: what is touched or worked out from here on counts again.
       workedAtSave.current = workedNow;
       for (const [k, t] of touched.current) if (t <= tickNow) touched.current.delete(k);
       // Edits made while the save was in flight are kept: only an unchanged cut takes the server's re-snapped copy.
       const unchanged = edlRef.current === body;
       setData((d) => (d ? { ...d, build: b } : d));
+      if (kept && !ask) void fetch(`/api/studio/builds/${buildId}/asks`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entry: kept }) }).then((r) => (r.ok ? r.json() : null)).then((n: StudioBuild | null) => { if (n) setData((d) => (d ? { ...d, build: { ...d.build, ...n } } : d)); }).catch(() => undefined);
       if (unchanged) { edlRef.current = b.edl; setEdl(b.edl); setDirty(false); clearLocalDraft(buildId); }
       return b.edl;
     } finally {
@@ -810,7 +822,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
 
   const unmounted = useRef(false);
   useEffect(() => { unmounted.current = false; return () => { unmounted.current = true; }; }, []);
-  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string, entry?: AskEntry): Promise<{ error: string | null }> => {
+  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string, entry?: AskEntry): Promise<{ error: string | null; left?: boolean }> => {
     if (!edl || fixture) return { error: "the video can't be cut again here" };
     const fail = (error: string) => { if (!entry) setRegenErr(error); return { error }; };
     setRegen(directive); setRegenErr(null);
@@ -830,6 +842,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       // The connection was lost, not the cut: it is still being made, so the video stays covered until it is there.
       if (!res || res.status === 502 || res.status === 504) {
         const b = await waitForCut(buildId, () => unmounted.current);
+        if (unmounted.current) return { error: null, left: true };
         if (b && b.regenerations > had) return made(b);
         return fail(b ? "the connection was lost before the new version was made. Try again" : "SOCIA couldn't be reached. Check your connection, then reload to see whether the new version is there");
       }
@@ -844,7 +857,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // is saved before it is called done.
   const ask = useAskSocia({
     buildId, edlRef, dirtyRef, canRemake: !data?.manual,
-    commit: (next) => { sociaWork(); commit(next); setSel(null); },
+    commit: (next) => { sociaWork(); askBefore.current = edlRef.current; askMade.current = next; commit(next); setSel(null); },
     save,
     remake: (directive, words, entry) => regenerate(directive, undefined, words, entry),
     onBuild: (b, cut) => {
@@ -888,7 +901,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const mirrored = useRef(false);
   useEffect(() => {
     if (fixture) return;
-    if (dirty && edl) { mirrored.current = true; writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])], unsavedAsk.current ?? undefined); }
+    if (dirty && edl) { mirrored.current = true; writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])], askUndone.current ? undefined : unsavedAsk.current ?? undefined); }
     else if (mirrored.current) { mirrored.current = false; clearLocalDraft(buildId); }
   }, [dirty, edl, buildId, fixture]);
   const exporting = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error" && exp.phase !== "review";
@@ -899,7 +912,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, exporting, asking]);
   // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
-  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(draftSeen.current); unsavedAsk.current = draftAsk.current; sociaWork(); commit(localDraft); setLocalDraft(null); } };
+  const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(draftSeen.current); unsavedAsk.current = draftAsk.current; askBefore.current = edlRef.current; askMade.current = localDraft; askUndone.current = false; sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
   const resumed = useRef(false);
   const exportRef = useRef<((resume?: { path: string }) => Promise<void>) | null>(null);

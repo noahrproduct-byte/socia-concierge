@@ -128,6 +128,22 @@ describe("the answer is true of the video", () => {
       expect([ask, r.changed, s.asked.length]).toEqual([ask, false, 0]);
     }
   });
+  it("nothing left after the new cut is the whole request done; a part that can't be done says why", async () => {
+    s.ops = []; s.reply = "Nothing is left to do.";
+    expect((await run("make it shorter and mute it", { noRemake: "remade" })).skipped).toEqual([]);
+    s.reply = "Not done: there is no music on this video to turn down.";
+    expect((await run("make it shorter and turn the music down", { noRemake: "remade" })).skipped).toEqual(["there is no music on this video to turn down."]);
+    await run("make it shorter and don't add any graphics", { noRemake: "remade" });
+    expect(s.asked).toEqual([]);
+  });
+  it("leaves a graphic where it was designed when the time is part of what it says", async () => {
+    for (const ask of ["add a graphic saying we open at 9:00", "add a graphic that says order by 11:30", "add a graphic for happy hour from 4:00", "add a countdown graphic from 10 seconds", "add a title graphic with the words ten minutes at the start"]) {
+      s.ops = [{ op: "graphics", ask: "dough" }]; s.pictures = [[line(keyOf("flour"))]];
+      const plain = await run("add a dough graphic"); s.pictures = [[line(keyOf("flour"))]];
+      const r = await run(ask);
+      expect([ask, r.sec, r.skipped]).toEqual([ask, plain.sec, []]);
+    }
+  });
   it("hands the earlier requests to the model", async () => {
     await run("move it later", { earlier: "Asked before" });
     expect(s.earlier).toBe("Asked before");
@@ -145,6 +161,10 @@ describe("reading the request", () => {
     expect(["पिज़्ज़ा", "crème", "ten minute"].map((w) => namedMoment(`when I say ${w}`, other)?.key)).toEqual(["h", "n", "m"]);
     for (const t of ["put it on the word oven", "at the part about the oven add an icon", "when the oven is mentioned, show an icon"]) expect([t, [keyOf("oven"), `c0@${said.findIndex((x, i) => x.text === "the" && said[i + 1]?.text === "oven") * 600}`]]).toEqual([t, expect.arrayContaining([namedMoment(t, list)?.key])]);
     expect(["at 5 seconds", "at 0:05", "3 seconds in", "around the 7 second mark", "at second 4", "make it 20 seconds long", "a 10 minute timer"].map(namedSecond)).toEqual([5, 5, 3, 7, 4, null, null]);
+    expect(["saying we open at 9:00", "a graphic saying order by 11:30", "a countdown from 10 seconds", "happy hour from 5:00", "saying baked at 90 seconds"].map((t) => namedSecond(t, 12))).toEqual([null, null, null, null, null]);
+    expect(["a graphic saying hot at 5 seconds", "a countdown at 4 seconds", "at 0:45"].map((t) => namedSecond(t, 12))).toEqual([5, 4, 45]);
+    expect(namedMoment("add a title with the words oven at the start", list)).toBeNull();
+    for (const t of ["add a graphic saying hot when I say oven", "at the part that says oven add an icon", "when I'm saying oven add an icon"]) expect([t, namedMoment(t, list)?.key]).toEqual([t, keyOf("oven")]);
     expect(namedMoment("when I say pepperoni add a picture", list)).toBeNull();
     expect(namedMoment("when I say the pepperoni add a picture", list)).toBeNull();
     expect(namedMoment("add an animation at the end", list)).toBeNull();
@@ -152,6 +172,8 @@ describe("reading the request", () => {
   it("knows a graphic being asked for from one being taken off", () => {
     expect(asksForGraphic("add an animation here")).toBe(true);
     for (const yes of ["add animation for the oven part", "put a cool motion graphic at the end", "can you make an animation when I say flour", "I want some icons", "show me a big icon here", "add the animation at 3 seconds"]) expect([yes, asksForGraphic(yes)]).toEqual([yes, true]);
+    for (const yes of ["throw in a graphic", "animate the word dough", "can we get an animation here", "can we add an icon here", "I'd like a graphic when I say oven", "add a graphic and remove the music", "remove the music and add a graphic", "there is no animation, add an animation", "you didn't add the animation"]) expect([yes, asksForGraphic(yes)]).toEqual([yes, true]);
+    for (const no of ["don't add any graphics", "do not add graphics", "never add animations", "no graphics please", "make it shorter, without any graphics", "I don't want animations", "don't animate it", "put the logo where the graphic is", "add music that matches the graphics", "add the sound of a pop-up", "add a pause before the graphic", "put a transition after the animation", "put a whoosh before each animation", "add text saying free icons", "I need more time on the graphic", "include the part where I show the icons on my phone", "cut the clip where I create graphics for a client", "create a cut that starts with the animation", "I want a video about an animation studio", "give it a warmer look like a graphic novel"]) expect([no, asksForGraphic(no)]).toEqual([no, false]);
     expect(asksForGraphic("remove the animation")).toBe(false);
     expect(asksForGraphic("give the captions an animation")).toBe(false);
   });

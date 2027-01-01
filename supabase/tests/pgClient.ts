@@ -129,6 +129,8 @@ export function pgClient(db: Db, who: As) {
             params.push(f.value);
             return f.op === "in" ? `${c} = any($${params.length}::${t.udt}[])` : `not (${c} = any($${params.length}::${t.udt}[]))`;
           }
+          // PGlite hands a time back to the millisecond, PostgREST whole: what was read must still match.
+          if (f.op === "=" && f.value instanceof Date) { params.push(f.value.getTime()); return `date_trunc('milliseconds', ${c}) = 'epoch'::timestamptz + $${params.length}::bigint * interval '1 millisecond'`; }
           return `${c} ${f.op} ${param(c, f.value)}`;
         };
         const whereSql = where.length ? ` where ${where.map(cond).join(" and ")}` : "";

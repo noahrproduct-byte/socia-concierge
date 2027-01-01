@@ -50,9 +50,10 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   if (first.length && !fresh.length) fresh = showable(await design(` (These can't be drawn on this video, so make it another way: ${PERSON_FX.join(", ")}.)`));
   if (!fresh.length) return none;
   // One graphic for a moment the person named, by its words ("when I say fresh dough") or its time ("at 5 seconds"), goes there.
-  const word = namedMoment(typed, said), second = word ? null : namedSecond(typed);
+  const word = namedMoment(typed, said), second = word ? null : namedSecond(typed, cutSec);
   const named = word ? { sec: word.sec, at: { key: word.key } } : second != null ? { sec: second, at: { key: "", atSec: second } } : null;
-  if (named && fresh.length === 1 && fresh[0].kind !== "steps" && fresh[0].kind !== "sequence") {
+  // A time after the video ends is nowhere to put it: it stays where it was designed, and the answer says so.
+  if (named && named.sec < cutSec && fresh.length === 1 && fresh[0].kind !== "steps" && fresh[0].kind !== "sequence") {
     const [sp] = sceneSpans({ ...edl, scenes: fresh }, words);
     if (sp && Math.abs(sp.from / FPS - named.sec) > 1) {
       const { atSec: _a, ...rest } = fresh[0]; void _a;

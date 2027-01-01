@@ -34,6 +34,19 @@ describe("the history of requests", () => {
     const later = carriedOut(list, ask("ask-0002", { said: "other words", done: ["cut", "graphic"] }));
     expect(later[1]).toMatchObject({ said: "add an animation", state: "done", done: ["cut", "graphic"] });
   });
+  it("a request first thought lost takes the new cut's own entry, and never a step back", () => {
+    expect(carriedOut([ask("ask-0001", { state: "nothing", done: [] })], ask("ask-0001"))[0].state).toBe("done");
+    const back = [ask("ask-0001", { state: "back", done: [] })];
+    expect(carriedOut(back, ask("ask-0001"))).toBe(back);
+  });
+  it("a graphic taken off before the save is not said to be added", () => {
+    const sent = { ...base, scenes: [scene("A", 2)] }, e = ask("ask-0001", { done: ['graphic added at 0:02: "A"'] });
+    expect(settleAsk(e, base, sent, { ...base, caption: "other edit" })).toMatchObject({ state: "nothing", done: [] });
+    expect(settleAsk({ ...e, done: [...e.done, "music off"] }, base, sent, { ...base, caption: "other edit" })).toMatchObject({ state: "partly", done: ["music off"] });
+  });
+  it("SOCIA's own record of a shot is not the video", () => {
+    expect(sameVideo(base, { ...base, segments: base.segments.map((x) => ({ ...x, chosen: { speed: "1.00" } as never })) })).toBe(true);
+  });
   it("a new cut is being made until it lands, or until it can't be any more", () => {
     const at = "2027-01-01T20:50:00.000Z", e = { ...base, remaking: { at, said: "shorter" } };
     expect(remakingNow(e, Date.parse(at) + 60_000)?.said).toBe("shorter");
@@ -69,5 +82,13 @@ describe("the history of requests", () => {
     expect(askedBefore([])).toBe("");
     expect(askedBefore([ask("ask-0001", { state: "nothing", done: [], left: ["no second song"] })])).toMatch(/"add an animation" -> not done: no second song/);
     expect(asksOf({ ...base, asks: "x" } as never)).toEqual([]);
+  });
+});
+
+describe("a copy of a video that is being remade", () => {
+  it("is not being remade itself, and has no requests of its own yet", async () => {
+    const { copiedCutRow } = await import("./duplicateCut");
+    const row = copiedCutRow({ project_id: "p", edl: { ...base, remaking: { at: "2027-01-01T00:00:00.000Z", said: "shorter" } }, guide: [], caption: null }, "u", null, -2, "2027-01-01T00:00:00.000Z");
+    expect(Object.keys(row.edl as Edl).filter((k) => k === "remaking" || k === "asks")).toEqual([]);
   });
 });
