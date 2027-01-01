@@ -26,7 +26,7 @@ export type SetupStep = {
   progress: { done: number; total: number } | null;
 };
 export type SetupData = { name: string | null; steps: SetupStep[]; ready: boolean };
-/** Reads the setup; `start` also starts what's missing (the first read of a real welcome, never a replay). */
+/** Reads the setup; `start` also starts what's missing (every read of a real welcome, never a replay: some work can only start once an earlier step is done, and the server starts nothing twice). */
 export type SetupLoad = (start: boolean) => Promise<SetupData | null>;
 
 const LABEL: Record<SetupStepId, string> = {
@@ -86,7 +86,8 @@ const still0 = () => typeof window !== "undefined" && window.matchMedia("(prefer
 
 function stateText(s: SetupStep): string {
   if (s.state === "done") return "Done";
-  if (s.state === "running") return s.progress && s.progress.total > 0 ? `${Math.min(s.progress.done, s.progress.total)} of ${s.progress.total}` : "Working";
+  // The only count the setup gives is the niche scan's: Reels studied of those it picked.
+  if (s.state === "running") return s.progress && s.progress.total > 0 ? `${Math.min(s.progress.done, s.progress.total)} of ${s.progress.total} Reels studied` : "Working";
   if (s.state === "waiting") return "Waiting";
   return s.detail ?? "Not available yet";
 }
@@ -204,7 +205,7 @@ export default function WelcomeSetup({
       } else if (!live.current.data) {
         setFailed(true);
       }
-      if (polling && (!d || !d.ready) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(false), POLL_MS);
+      if (polling && (!d || !d.ready) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(!replay), POLL_MS);
     };
     void poll(!replay);
 
@@ -317,7 +318,7 @@ export default function WelcomeSetup({
   return (
     <div
       ref={root}
-      className={`ws${still ? " is-still" : ""}${on ? " is-on" : ""}`}
+      className={`ws${still ? " is-still" : ""}${on ? " is-on" : ""}${phase === "ready" && ready ? " is-ready" : ""}`}
       data-phase={phase}
       role="dialog"
       aria-modal="true"
@@ -335,8 +336,6 @@ export default function WelcomeSetup({
         api.current?.unmute();
       }}
     >
-      <div className="ws-bloom" aria-hidden />
-
       <div className="ws-hello" aria-hidden={phase !== "hello"}>
         <p className="ws-mark">SOCIA</p>
         <h1 className="ws-title">Welcome to SOCIA.</h1>

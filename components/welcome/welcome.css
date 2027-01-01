@@ -36,16 +36,9 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
 .ws:focus-visible { outline: none; }
 .ws > *:not(.ws-controls):not(.ws-sr) { transition: opacity 0.7s ease, filter 0.7s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
 
-/* ---- the light behind everything: it rises when SOCIA is ready */
-.ws-bloom {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(60vmax 60vmax at 50% 40%, rgba(205, 228, 255, 0.2), rgba(205, 228, 255, 0) 60%);
-  opacity: 0;
-  transition: opacity 1.6s ease;
-  pointer-events: none;
-}
-.ws[data-phase="ready"] .ws-bloom { opacity: 1; }
+/* ---- the screen lifts a little when SOCIA is ready (the sphere draws its own light) */
+.ws { transition: background-color 1.6s ease; }
+.ws.is-ready { background-color: #14161b; }
 
 /* ---- the hello */
 .ws-hello {
