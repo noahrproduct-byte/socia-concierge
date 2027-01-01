@@ -31,7 +31,7 @@ export type ProductEventName =
   | "background_ai_run"
   /** An account was created inside its visitor's five minutes; one account per visitor has the first-visit offer (lib/visitOfferServer.ts). Server only. */
   | "visit_offer_claimed"
-  /** A checkout with that offer started: props.window, and props.account as no user, so it outlives the account. Server only. */
+  /** A checkout with that offer started: props.window, and props.mark, a keyed fingerprint in place of the account, so it outlives the account without naming it. Server only. */
   | "visit_offer_started";
 
 export const PRODUCT_EVENT_NAMES: ProductEventName[] = [

@@ -35,6 +35,17 @@ function key(): string | null {
 }
 const sign = (k: string, startMs: number, id: string) => createHmac("sha256", k).update(`visit-offer:${startMs}:${id}`).digest("hex");
 
+/**
+ * An account's mark: what a started checkout is stored with in place of its id, so that nothing kept after the
+ * account is deleted says whose it was. It has a key of its own, made from the cookie's, and never leaves the server.
+ */
+function accountMark(userId: string): string {
+  const k = key();
+  if (!k) throw new Error("no key for an account's mark");
+  const own = createHmac("sha256", k).update("visit-offer-account-mark").digest();
+  return createHmac("sha256", own).update(userId).digest("hex");
+}
+
 /** A visitor's window: when it started, and a random id so that one window is redeemed by one account. */
 export type OfferWindow = { startMs: number; id: string };
 
@@ -153,7 +164,7 @@ async function finishedSignUp(svc: Supa, userId: string): Promise<boolean> {
 }
 
 /** What is stored about a window, in rows that are only ever added. */
-type EventRow = { user_id: string | null; props: { window?: unknown; confirmed?: unknown; account?: unknown } | null };
+type EventRow = { user_id: string | null; props: { window?: unknown; confirmed?: unknown; mark?: unknown } | null };
 
 /** With this many accounts stored for a window, no other is added. */
 const MAX_CLAIMS = 20;
@@ -185,23 +196,22 @@ function confirmedAt(u: User): number | null {
   return ms;
 }
 
-/** `started`: the account whose checkout with the coupon was stored first. `claims`: every account stored for the window, in order, with the confirmation time kept for it. */
+/** `started`: the mark of the account whose checkout with the coupon was stored first. `claims`: every account stored for the window, in order, with the confirmation time kept for it. */
 type WindowFacts = { started: string | null; claims: Map<string, number | null> };
 
 async function windowFacts(svc: Supa, windowId: string): Promise<WindowFacts> {
   const claims: WindowFacts["claims"] = new Map();
   const [start] = await windowRows(svc, STARTED, windowId, 1);
-  // It has the window for good: the other rows don't matter.
-  if (start) return { started: String(start.props?.account), claims };
   const rows = await windowRows(svc, CLAIMED, windowId, CLAIMS_READ);
-  if (rows.length >= CLAIMS_READ) throw new Error("too many rows for one window");
+  // A started checkout decides by itself, and its account was among these rows before it: later ones don't matter.
+  if (!start && rows.length >= CLAIMS_READ) throw new Error("too many rows for one window");
   for (const r of rows) {
     if (!r.user_id) continue;
     const kept = claims.get(r.user_id) ?? null;
     const at = typeof r.props?.confirmed === "string" ? Date.parse(r.props.confirmed) : NaN;
     claims.set(r.user_id, Number.isFinite(at) ? Math.min(at, kept ?? at) : kept);
   }
-  return { started: null, claims };
+  return { started: start ? String(start.props?.mark) : null, claims };
 }
 
 /** Who has a window. `settled`: a confirmed account; until there is one, any newer account made in the window takes it. `user`: when it was looked up. */
@@ -210,13 +220,16 @@ type Holder = { id: string; settled: boolean; confirmed: number | null; user: Us
 /**
  * The one place that says who has a window, for the page, the sign-up call and checkout (Noah, 2026-12-31). It is
  * worked out each time from what is stored and what the auth server says, and nothing is handed over:
- *   1. the account whose checkout with the coupon was stored first, for good, also once that account is deleted;
+ *   1. the account whose checkout with the coupon was stored first, for good: once that account is deleted, nobody;
  *   2. else the account whose email was confirmed first, the earlier row on a tie;
  *   3. else, nobody confirmed yet, the newest account.
  * Throws when any of it can't be read: then nobody is told they have it.
  */
 async function holderIn(svc: Supa, { started, claims }: WindowFacts): Promise<Holder | null> {
-  if (started !== null) return { id: started, settled: true, confirmed: null, user: null };
+  if (started !== null) {
+    const id = [...claims.keys()].find((c) => accountMark(c) === started);
+    return id === undefined ? null : { id, settled: true, confirmed: null, user: null };
+  }
   const users = new Map<string, User>();
   const times = new Map<string, number>();
   const look = (ids: string[]) => Promise.all(ids.map(async (id) => {
@@ -286,8 +299,8 @@ export async function claimFor(svc: Supa, user: Person, win: OfferWindow | null,
     const id = await windowOf(svc, user, mine, until);
     if (!id) return { state: "none" };
     if (checkout) {
-      // On no account's name: rows with one are deleted with the account, and this has to stay.
-      if ((await windowFacts(svc, id)).started === null) await store(svc, STARTED, null, { window: id, account: user.id });
+      // On no account's name: rows with one are deleted with the account, and this has to stay. So it holds no id either.
+      if ((await windowFacts(svc, id)).started === null) await store(svc, STARTED, null, { window: id, mark: accountMark(user.id) });
       if (!(await has(svc, id, user.id))) return { state: "none" };
     }
   } catch (e) {
@@ -336,9 +349,11 @@ export async function windowSignedOut(svc: Supa, win: OfferWindow, now: number =
     const facts = await windowFacts(svc, win.id);
     const n = facts.claims.size;
     if (facts.started === null && !n) return "free";
-    // An answer looks up each account at most twice, the one that has the window once.
-    if ((await rateHit(`offer-window:${win.id}`, 3600, Math.floor(LOOKUPS_PER_HOUR / Math.max(1, 2 * n - 1)))) !== "ok") return "unknown";
+    // An answer looks up each account at most twice, the one that has the window once; after a started checkout only that one.
+    const looks = facts.started === null ? 2 * n - 1 : 1;
+    if ((await rateHit(`offer-window:${win.id}`, 3600, Math.floor(LOOKUPS_PER_HOUR / looks))) !== "ok") return "unknown";
     const holder = await holderIn(svc, facts);
+    if (facts.started !== null && !holder) return "used";
     if (!holder?.settled) return n < MAX_CLAIMS ? "free" : "used";
     const until = claimUntil((holder.user ?? (await account(svc, holder.id)))?.created_at);
     if (until === null || now >= until || (await hadPlan(svc, holder.id)) || (await finishedSignUp(svc, holder.id))) return "used";

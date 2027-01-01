@@ -1,3 +1,4 @@
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OfferWindow } from "./visitOfferServer";
 import { FAKE_HALF, RIGHT_COUPON, asStripe, fakeDb, fakeStripe, interleave, orders, stubPrices, type Account } from "./visitOffer.fake";
@@ -159,7 +160,7 @@ describe("who has the window, when accounts are made in it together", () => {
   const pair = (a: Partial<Account> = {}, b: Partial<Account> = {}) => {
     const A: Account = { id: "A", created_at: at(1), ...a }, B: Account = { id: "B", created_at: at(2), ...b };
     const accounts = [A, B];
-    const d = fakeDb({ accounts }); d.add("A", { window: ID }); d.add("B", { window: ID });
+    const d = fakeDb({ accounts }); d.add(A.id, { window: ID }); d.add(B.id, { window: ID });
     const st = async (u: Account) => (await s.claimFor(d.svc, u, null, now)).state;
     const buy = async (u: Account) => (await s.claimFor(d.svc, u, null, now, true)).state;
     const page = () => s.windowSignedOut(d.svc, win(), now);
@@ -299,6 +300,62 @@ describe("who has the window, when accounts are made in it together", () => {
     after.gone("B");
     expect(await after.page()).toBe("used");
   });
+  describe("a started checkout's row", () => {
+    const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
+    const ready = () => pair({ id: A, email_confirmed_at: at(3) }, { id: B, email_confirmed_at: at(4) });
+    const mark = (p: ReturnType<typeof pair>) => p.d.rows.find((r) => r.name === "visit_offer_started")?.props.mark;
+    it("holds a mark and no account id; its account still has the window, and nobody else's mark is the same", async () => {
+      const p = ready(), other = pair({ id: A }, { id: B, email_confirmed_at: at(4) });
+      expect(await p.buy(p.A)).toBe("claimed");
+      expect(await other.buy(other.B)).toBe("claimed");
+      const row = p.d.rows.find((r) => r.name === "visit_offer_started")!;
+      expect(row.user_id).toBeNull();
+      expect(row.props).toEqual({ window: ID, mark: expect.stringMatching(/^[0-9a-f]{64}$/) });
+      expect(mark(other)).not.toBe(mark(p));
+      expect(await both(p)).toEqual(["claimed", "none"]);
+      expect(await p.page()).toEqual({ until: START + 61 * MIN });
+    });
+    it("is all that is left once the account is deleted, has its id nowhere, and keeps the window closed", async () => {
+      const p = ready();
+      expect(await p.buy(p.A)).toBe("claimed");
+      // No row in the account's name holds its id anywhere else either: those go with the account.
+      expect(JSON.stringify(p.d.rows.map((r) => r.props))).not.toContain(A);
+      p.gone(A);
+      expect(JSON.stringify(p.d.rows)).not.toContain(A);
+      expect(await p.st(p.B)).toBe("none");
+      expect(await p.buy(p.B)).toBe("none");
+      // A session of the deleted account that is still open gets nothing and stores nothing.
+      const left = p.d.rows.length;
+      expect((await s.claimFor(p.d.svc, p.A, win(), now, true)).state).toBe("none");
+      expect(p.d.rows).toHaveLength(left);
+      expect(await p.page()).toBe("used");
+    });
+    it("is made with the server's secret, under a key that isn't the secret itself: with another secret it matches nobody", async () => {
+      const p = ready();
+      expect(await p.buy(p.A)).toBe("claimed");
+      for (const text of [A, `visit-offer-account-mark${A}`, `visit-offer-account-mark:${A}`]) {
+        expect(mark(p)).not.toBe(createHmac("sha256", "test-key").update(text).digest("hex"));
+        expect(mark(p)).not.toBe(createHash("sha256").update(text).digest("hex"));
+      }
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "other-key");
+      expect(await both(p)).toEqual(["none", "none"]);
+      expect(await p.buy(p.A)).toBe("none");
+      expect(await p.page()).toBe("used");
+      const again = ready();
+      expect(await again.buy(again.A)).toBe("claimed");
+      expect(mark(again)).not.toBe(mark(p));
+    });
+    it("is neither made nor matched in production without the secret: the development key counts for nothing there", async () => {
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");
+      const dev = ready();
+      expect(await dev.buy(dev.A)).toBe("claimed");
+      vi.stubEnv("NODE_ENV", "production");
+      expect(await dev.st(dev.A)).toBe("unknown");
+      const p = ready();
+      expect(await p.buy(p.A)).toBe("unknown");
+      expect(mark(p)).toBeUndefined();
+    });
+  });
   it("when any account of the window can't be looked up, nobody is told they have it, and nothing is open", async () => {
     const p = pair({}, { email_confirmed_at: at(4) });
     const real = p.d.svc.auth.admin.getUserById;
@@ -314,8 +371,10 @@ describe("who has the window, when accounts are made in it together", () => {
     for (let i = 0; i < 48; i++) p.d.add("B", { window: ID });
     expect(await both(p)).toEqual(["unknown", "unknown"]);
     expect(await p.page()).toBe("unknown");
-    p.d.add(null, { window: ID, account: "A" }, "visit_offer_started");
-    expect(await both(p)).toEqual(["claimed", "none"]);
+    const started = pair({ email_confirmed_at: at(3) });
+    expect(await started.buy(started.A)).toBe("claimed");
+    for (let i = 0; i < 60; i++) started.d.add("B", { window: ID });
+    expect(await both(started)).toEqual(["claimed", "none"]);
   });
   it("takes a limited number of accounts, and a page then no longer calls the window open", async () => {
     const many = Array.from({ length: 21 }, (_, i) => ({ id: `n${i}`, created_at: iso(START + MIN + i * 1000) }));
