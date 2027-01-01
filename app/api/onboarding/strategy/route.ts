@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveContext, can, forbiddenCopy } from "@/lib/context";
-import { generateInitialPlan, needsInitialPlan } from "@/lib/initialPlan";
+import { needsInitialPlan, runInitialPlan } from "@/lib/initialPlan";
 import { perUserLimit } from "@/lib/rateLimit";
 import { startNicheScan } from "@/lib/nicheScan/run";
 import { runStrategyBuild } from "@/lib/onboardingBuildRun";
@@ -51,7 +51,7 @@ export async function POST() {
   after(async () => {
     try {
       if (process.env.ANTHROPIC_API_KEY && (await needsInitialPlan(ctx)) && !(await perUserLimit(ctx.ownerId, "initial_plan", 1, "first plans"))) {
-        const r = await generateInitialPlan(ctx).catch((e) => `failed: ${e instanceof Error ? e.message : String(e)}`);
+        const r = await runInitialPlan(ctx);
         console.log("[initial-plan]", ctx.ownerId, r);
       }
       await startNicheScan(ctx, "onboarding").catch(() => null);

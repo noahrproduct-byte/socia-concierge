@@ -36,10 +36,11 @@ export type SetupState = "done" | "running" | "waiting" | "none";
  *   ai_used_up     this month's AI is used up
  *   no_basis       too little is saved about the brand to write from
  *   no_plan        no weekly plan, and nothing is writing one
+ *   your_turn      the plan waits for the person (a day to decide), not for SOCIA
  */
 export type SetupReason =
   | "no_account" | "not_read" | "reading" | "upstream" | "starting" | "not_owner" | "not_started" | "failed" | "unsupported_platform"
-  | "too_few_posts" | "no_pattern" | "no_niche" | "no_ai" | "ai_used_up" | "no_basis" | "no_plan";
+  | "too_few_posts" | "no_pattern" | "no_niche" | "no_ai" | "ai_used_up" | "no_basis" | "no_plan" | "your_turn";
 
 export type SetupStep = { id: SetupStepId; state: SetupState; detail: string | null; reason: SetupReason | null; progress: { done: number; total: number } | null };
 export type SetupView = { name: string | null; steps: SetupStep[]; ready: boolean };
@@ -57,7 +58,10 @@ export type JobFact = { status: "queued" | "running" | "done" | "failed"; create
 export type InsightsFact = JobFact & { platforms?: string[] | null };
 export type ScanFact = JobFact & { size: ScanSize | null; phase: ScanPhase | null; counts: ScanCounts | null };
 
-/** The starts POST makes, each with its own once-only counter. */
+/** A plan as far as the workspace step needs it. `building`: its days are still being decided or written. */
+export type PlanFact = { building: boolean; slots: { state: string; writingAt: string | null }[] };
+
+/** The starts POST makes, each with its own once-only claim. */
 export type StartId = "insights" | "scan" | "note";
 
 export type SetupFacts = {
@@ -87,8 +91,10 @@ export type SetupFacts = {
   aiAvailable: boolean;
   /** This month's AI is used up (lib/aiSpend.ts); null when it couldn't be read or wasn't asked. */
   aiOver: boolean | null;
-  /** The latest weekly plan: whether one exists and whether the Planner is still making it day by day. */
-  plan: { building: boolean } | null;
+  /** The latest weekly plan; `slots` only for a plan built day by day (lib/planSteps.ts) that isn't finished. */
+  plan: PlanFact | null;
+  /** The latest first-plan job (lib/initialPlan.ts runInitialPlan, kind initial_plan): its plans row is saved only at the end. */
+  firstPlanJob: JobFact | null;
   /** The viewer is the brand's owner: only their welcome starts work. */
   canStart: boolean;
   /** A start's counter is used up for now, so POST would not start it. */
@@ -102,6 +108,10 @@ export const NOTE_STALE_MS = 10 * 60_000;
 export const SCAN_STALE_MS = 6 * 3_600_000;
 /** A connection not read within this long after it was made isn't being read. */
 export const SYNC_WAIT_MS = 10 * 60_000;
+/** A day's full post is one call, kept alive after its request (maxDuration 300 s): past this it has died. */
+export const SLOT_WRITE_STALE_MS = 10 * 60_000;
+/** The first plan is written after onboarding's request (maxDuration 300 s): past this it has died. */
+export const FIRST_PLAN_STALE_MS = 10 * 60_000;
 
 const open = (j: JobFact | null, staleMs: number, now: Date): boolean =>
   Boolean(j && (j.status === "queued" || j.status === "running") && now.getTime() - Date.parse(j.startedAt ?? j.createdAt) < staleMs);
@@ -203,7 +213,10 @@ function trends(f: SetupFacts, now: Date, started: Started["trends"]): SetupStep
   }
   if (s && stopped(s, SCAN_STALE_MS, now)) return step("trends", "none", "The research stopped before it finished", "failed");
   if (f.playbookFresh) return step("trends", "done", "Research saved");
-  return f.niche ? step("trends", "none", "Not started yet", "not_started") : step("trends", "none", "No niche saved yet", "no_niche");
+  if (!f.niche) return step("trends", "none", "No niche saved yet", "no_niche");
+  // Onboarding starts the research right after the first plan, in the same background work (app/api/onboarding/strategy).
+  if (open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("trends", "waiting", "Starts after your first plan", "upstream");
+  return step("trends", "none", "Not started yet", "not_started");
 }
 
 /** The saved preferences no longer match what they'd be worked out from (or are old): POST works them out again. */
@@ -220,10 +233,6 @@ function savedPreferences(p: ContentPreferences): SetupStep {
   if (posts) return step("preferences", "done", told ? "From your posts and your answers" : "From your posts");
   return step("preferences", "done", fewPosts ? "From your answers; too few posts to measure yet" : "From your answers; no clear pattern in your posts yet");
 }
-
-/** No preferences saved, and the owner's POST works them out now (no AI, inline): they will be there in its answer. */
-const preferencesDue = (f: SetupFacts, now: Date, started: Started["preferences"]) =>
-  !f.preferences && f.canStart && started !== "refused" && presence(f, now).state !== "running";
 
 function preferences(f: SetupFacts, now: Date, started: Started["preferences"]): SetupStep {
   // A saved reading is real and stays as saved: a refresh POST makes of it (new posts, or older than 30 days)
@@ -247,16 +256,17 @@ function noteBlocked(f: SetupFacts): { detail: string; reason: SetupReason } | n
 }
 
 /**
- * A step before the note that will really be there soon: an account being read now, or preferences this same POST
- * works out. In a GET nothing is worked out, so the note never waits for the preferences there.
+ * Work before the note that is really under way, so the note waits to be written from it: an account being read now,
+ * or the first plan being written (the note names the plan). The preferences need no wait: the same POST works them
+ * out just before it starts the note.
  */
-function noteWaitsFor(f: SetupFacts, now: Date, started: Started, posting: boolean): string | null {
+function noteWaitsFor(f: SetupFacts, now: Date): string | null {
   if (presence(f, now).state === "running") return UPSTREAM_ACCOUNTS;
-  if (posting && preferencesDue(f, now, started.preferences)) return "Waiting for your preferences";
+  if (open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return "Waiting for your first plan";
   return null;
 }
 
-function manager(f: SetupFacts, now: Date, all: Started, posting: boolean): SetupStep {
+function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
   const started = all.manager;
   if (f.note?.status === "done") return step("manager", "done", "Its first note is ready");
   if (started === "started" || open(f.note, NOTE_STALE_MS, now)) return step("manager", "running", "Writing its first note", "reading");
@@ -266,21 +276,36 @@ function manager(f: SetupFacts, now: Date, all: Started, posting: boolean): Setu
   if (owner) return step("manager", "none", owner.detail, owner.reason);
   const blocked = noteBlocked(f);
   if (blocked) return step("manager", "none", blocked.detail, blocked.reason);
-  const wait = noteWaitsFor(f, now, all, posting);
-  if (wait) return step("manager", "waiting", wait, "upstream");
-  if (!noteHasBasis(f)) return step("manager", "none", "Not enough is saved about your brand yet", "no_basis");
+  // What would stop it comes before a wait, so "next" is never said of a note that won't be written. The one wait
+  // that brings a basis with it is the first plan: it writes the strategy first (lib/initialPlan.ts).
   if (f.spent.note) return step("manager", "none", NOT_STARTED, "not_started");
+  if (!noteHasBasis(f) && !open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("manager", "none", "Not enough is saved about your brand yet", "no_basis");
+  const wait = noteWaitsFor(f, now);
+  if (wait) return step("manager", "waiting", wait, "upstream");
   return step("manager", "waiting", "Starting", "starting");
 }
 
-function workspace(f: SetupFacts): SetupStep {
-  // A plans row is the one marker of a plan: while the Planner is still filling it in day by day, it is running.
-  if (f.plan) return f.plan.building ? step("workspace", "running", "Your first plan is being made", "reading") : step("workspace", "done", "Your first weekly plan is ready");
+function workspace(f: SetupFacts, now: Date): SetupStep {
+  const p = f.plan;
+  if (p) {
+    if (!p.building) return step("workspace", "done", "Your weekly plan is ready");
+    // Running only while SOCIA is writing one of its days' posts now (a day accepted moments ago).
+    const writing = p.slots.some((s) => s.state === "writing" && s.writingAt && now.getTime() - Date.parse(s.writingAt) < SLOT_WRITE_STALE_MS);
+    if (writing) return step("workspace", "running", "Writing your plan's posts", "reading");
+    // A day with an idea to decide, or still to be given one as the person goes: the plan waits for them.
+    if (p.slots.some((s) => s.state === "reviewing" || s.state === "waiting")) return step("workspace", "none", "Your plan is waiting for you", "your_turn");
+    return step("workspace", "none", "Your plan stopped before it finished", "failed");
+  }
+  if (open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("workspace", "running", "Writing your first weekly plan", "reading");
   return step("workspace", "none", "No weekly plan yet", "no_plan");
 }
 
-/** A GET starts nothing: a step a POST would start is not started. */
-const asRead = (s: SetupStep): SetupStep => (s.reason === "starting" ? step(s.id, "none", "Not started yet", "not_started") : s);
+/**
+ * A GET starts nothing: a step a POST would start, now or once what it waits for is done, is not started. Only the
+ * research's wait behind the first plan stays: onboarding's own background work starts it, not this POST.
+ */
+const asRead = (s: SetupStep): SetupStep =>
+  s.reason === "starting" || (s.reason === "upstream" && s.id !== "trends") ? step(s.id, "none", "Not started yet", "not_started") : s;
 
 /**
  * The steps. `posting`: this is the owner's POST, which starts what is missing (`started` says what it did). Without
@@ -289,7 +314,7 @@ const asRead = (s: SetupStep): SetupStep => (s.reason === "starting" ? step(s.id
 export function setupView(f: SetupFacts, now: Date, started: Started = {}, posting = false): SetupView {
   const steps = [
     presence(f, now), brand(f), content(f, now, started.content), trends(f, now, started.trends),
-    preferences(f, now, started.preferences), manager(f, now, started, posting), workspace(f),
+    preferences(f, now, started.preferences), manager(f, now, started), workspace(f, now),
   ].map((s) => (posting ? s : asRead(s)));
   return { name: setupName(f), steps, ready: steps.every((s) => s.state !== "running" && s.state !== "waiting") };
 }
@@ -301,10 +326,10 @@ const upgradeDue = (f: SetupFacts, now: Date) =>
 /**
  * What the owner's POST starts, from the facts as read: each only when its result is missing, nothing is running for
  * it and its counter isn't used up. Nothing for anyone but the owner. The same conditions as the steps' "starting",
- * so a step says it is starting only when this would start it. `started`: what this POST already did.
+ * so a step says it is starting only when this would start it.
  */
 export type ToStart = { preferences: boolean; content: boolean; fullScan: boolean; manager: boolean };
-export function whatToStart(f: SetupFacts, now: Date, started: Started = {}): ToStart {
+export function whatToStart(f: SetupFacts, now: Date): ToStart {
   if (!f.canStart) return { preferences: false, content: false, fullScan: false, manager: false };
   return {
     // No AI: worked out when missing, or again when what they rest on has changed or they are old.
@@ -314,6 +339,6 @@ export function whatToStart(f: SetupFacts, now: Date, started: Started = {}): To
     // Paid: a full scan on an upgrade (the latest scan is the small one, finished or still running), once.
     fullScan: upgradeDue(f, now) && !f.spent.scan,
     // Paid, once per brand: no job yet, nothing it waits for, something to write from.
-    manager: !f.note && !noteBlocked(f) && !noteWaitsFor(f, now, started, true) && noteHasBasis(f) && !f.spent.note,
+    manager: !f.note && !noteBlocked(f) && !noteWaitsFor(f, now) && noteHasBasis(f) && !f.spent.note,
   };
 }

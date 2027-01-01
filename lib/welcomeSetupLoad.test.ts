@@ -9,6 +9,9 @@ type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, Row[]>,
   counters: new Map<string, { n: number; window: number }>(),
+  /** Once-only claims: rows under a fixed window_start, which the primary key lets exist once (never cleared by a window). */
+  claims: new Map<string, string>(),
+  claimWrites: 0,
   fail: null as string | null,
   calls: { insights: 0, scan: 0, note: 0, mediaReads: 0 },
   scanArgs: [] as unknown[],
@@ -37,13 +40,28 @@ function fake() {
     let order: { k: string; asc: boolean } | null = null;
     let lim = Infinity;
     let cols = "*";
-    let op: { kind: "select" } | { kind: "update"; patch: Row } | { kind: "insert"; rows: Row[] } | { kind: "upsert"; row: Row } = { kind: "select" };
+    let op: { kind: "select" } | { kind: "update"; patch: Row } | { kind: "insert"; rows: Row[] } | { kind: "upsert"; row: Row } | { kind: "delete" } = { kind: "select" };
     const rows = () => (db.tables[table] ??= []);
     const run = () => {
       if (db.fail === table) return { data: null, error: { code: "57014", message: "timeout" } };
       if (table === "api_rate_counters") {
-        // The server's counters, as socia_rate_hit keeps them: one row per key and window.
-        const all = [...db.counters].map(([key, c]) => ({ key, window_start: new Date(c.window).toISOString(), count: c.n }));
+        // The server's counters, as socia_rate_hit keeps them: one row per key and window; and the claims, whose
+        // primary key (key, window_start) refuses a second insert.
+        if (op.kind === "insert") {
+          const r = op.rows[0];
+          if (db.claims.has(String(r.key))) return { data: null, error: { code: "23505", message: "duplicate key" } };
+          db.claims.set(String(r.key), String(r.window_start));
+          db.claimWrites++;
+          return { data: null, error: null };
+        }
+        if (op.kind === "delete") {
+          for (const [key, at] of [...db.claims]) if (filters.every((f) => f({ key, window_start: at }))) db.claims.delete(key);
+          return { data: null, error: null };
+        }
+        const all = [
+          ...[...db.counters].map(([key, c]) => ({ key, window_start: new Date(c.window).toISOString(), count: c.n })),
+          ...[...db.claims].map(([key, at]) => ({ key, window_start: at, count: 1 })),
+        ];
         return { data: all.filter((r) => filters.every((f) => f(r))), error: null };
       }
       if (op.kind === "insert") { rows().push(...op.rows.map((r) => ({ id: crypto.randomUUID(), created_at: new Date().toISOString(), ...r }))); return { data: op.rows, error: null }; }
@@ -71,6 +89,7 @@ function fake() {
       insert: (r: Row | Row[]) => ((op = { kind: "insert", rows: Array.isArray(r) ? r : [r] }), q),
       update: (patch: Row) => ((op = { kind: "update", patch }), q),
       upsert: (row: Row) => ((op = { kind: "upsert", row }), q),
+      delete: () => ((op = { kind: "delete" }), q),
       maybeSingle: async () => { const r = run(); return { data: (r.data as Row[] | null)?.[0] ?? null, error: r.error }; },
       single: async () => { const r = run(); return { data: (r.data as Row[] | null)?.[0] ?? null, error: r.error }; },
       then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
@@ -133,6 +152,8 @@ const smallScan = (status: string) => job("niche_scan", status, { created_at: "2
 beforeEach(() => {
   db.fail = null;
   db.counters.clear();
+  db.claims.clear();
+  db.claimWrites = 0;
   db.calls = { insights: 0, scan: 0, note: 0, mediaReads: 0 };
   db.scanArgs = [];
   db.plan = "full";
@@ -241,16 +262,31 @@ describe("POST /api/welcome/setup's work", () => {
   });
 
   it("says none, not waiting, when the note's start is used up or its job can't be made", async () => {
-    db.counters.set("welcome:note:u1:-", { n: 1, window: Math.floor(Date.now() / 86_400_000) * 86_400_000 });
+    db.claims.set("welcome:once:note:u1:-", "2999-01-01T00:00:00.000Z");
     const spent = await startSetup(ctx());
     expect(stepOf(spent, "manager")).toMatchObject({ state: "none", reason: "not_started" });
     expect(db.calls.note).toBe(0);
 
-    db.counters.clear();
+    db.claims.clear();
     db.startJobNull = true;
     const noJob = await startSetup(ctx());
     expect(stepOf(noJob, "manager")).toMatchObject({ state: "none", reason: "not_started" });
     expect(db.calls.note).toBe(0);
+    // A claim whose job couldn't be made is given back: the next POST writes the note.
+    expect(db.claims.has("welcome:once:note:u1:-")).toBe(false);
+    db.startJobNull = false;
+    await startSetup(ctx());
+    expect(db.calls.note).toBe(1);
+  });
+
+  it("starts the paid work once per brand, with no window boundary to slip through", async () => {
+    await Promise.all([startSetup(ctx()), startSetup(ctx())]);
+    // Every counter window rolls over, and the brand's jobs are gone: the claims still stand.
+    db.counters.clear();
+    db.tables.intelligence_jobs = [smallScan("done")];
+    await Promise.all([startSetup(ctx()), startSetup(ctx())]);
+    expect(db.calls).toMatchObject({ insights: 1, scan: 1, note: 1 });
+    expect([...db.claims.values()].every((at) => at === "2999-01-01T00:00:00.000Z")).toBe(true);
   });
 
   it("starts nothing past its hourly limit, and says so instead of waiting", async () => {
@@ -335,13 +371,32 @@ describe("a real welcome, POSTing on every poll", () => {
     expect(stepOf(await startSetup(ctx()), "preferences").state).toBe("done");
   });
 
-  it("never shows the workspace or brand running without a plans row being filled in", async () => {
+  it("never shows the workspace running on a counter, or on a plan that waits for the person", async () => {
     db.tables.plans = [];
     db.counters.set("user:u1:initial_plan", { n: 1, window: Math.floor(Date.now() / 3_600_000) * 3_600_000 });
     const v = await startSetup(ctx());
     expect(stepOf(v, "workspace")).toMatchObject({ state: "none", reason: "no_plan", detail: "No weekly plan yet" });
     expect(stepOf(v, "brand").state).toBe("done");
-    db.tables.plans = [{ id: "plan1", user_id: "u1", created_at: "2027-01-01T00:00:00Z", build_status: "building" }];
-    expect(stepOf(await setupFor(ctx()), "workspace").state).toBe("running");
+    const plan = (slots: Row[]) => [{ id: "plan1", user_id: "u1", created_at: "2027-01-01T00:00:00Z", build_status: "building", slots }];
+    db.tables.plans = plan([{ state: "done" }, { state: "reviewing" }, { state: "waiting" }]);
+    expect(stepOf(await setupFor(ctx()), "workspace")).toMatchObject({ state: "none", reason: "your_turn", detail: "Your plan is waiting for you" });
+    db.tables.plans = plan([{ state: "done" }, { state: "writing", writingAt: new Date().toISOString() }, { state: "reviewing" }]);
+    expect(stepOf(await setupFor(ctx()), "workspace")).toMatchObject({ state: "running", detail: "Writing your plan's posts" });
+  });
+
+  it("while onboarding writes the first plan: the workspace runs, the research waits for it, the note waits to name it", async () => {
+    db.tables.plans = [];
+    db.tables.intelligence_jobs = [job("initial_plan", "running", { trigger: "onboarding" })];
+    const v = await startSetup(ctx());
+    expect(stepOf(v, "workspace")).toMatchObject({ state: "running", detail: "Writing your first weekly plan" });
+    expect(stepOf(v, "trends")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Starts after your first plan" });
+    expect(stepOf(v, "manager")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Waiting for your first plan" });
+    expect(db.calls.note).toBe(0);
+    // Once it is written, the next poll starts the note.
+    Object.assign(db.tables.intelligence_jobs[0], { status: "done", finished_at: new Date().toISOString() });
+    db.tables.plans = [{ id: "plan1", user_id: "u1", created_at: new Date().toISOString(), build_status: null }];
+    const after = await startSetup(ctx());
+    expect(db.calls.note).toBe(1);
+    expect(stepOf(after, "workspace").state).toBe("done");
   });
 });

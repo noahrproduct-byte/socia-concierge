@@ -151,6 +151,8 @@ export type BuildSlot = {
   tries: number;
   /** Attempts at writing the full post. */
   writes?: number;
+  /** When SOCIA began writing its full post (set as it turns "writing"); plans before 2027-01-02 lack it. */
+  writingAt?: string;
   /** The weeklyPlan item written for it. */
   itemId?: string;
   error?: string;

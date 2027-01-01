@@ -4,8 +4,10 @@
 // starts what is missing, each at most once, and only for the brand's owner: the content preferences (no AI; the
 // posts are read only when what they rest on has changed), the findings on the brand's own posts (no AI), a full
 // niche scan on an upgrade (paid), and the Manager's first note (paid, once per brand). Every start is guarded twice:
-// by the saved state (nothing starts whose result or run is already there) and by a counter only the server writes
-// (api_rate_counters), so two requests at once can't both start one. A counter that can't be read starts nothing.
+// by the saved state (nothing starts whose result or run is already there) and by a once-only claim only the server
+// writes: a row in api_rate_counters under a fixed far-future window_start, which its primary key (key,
+// window_start) lets exist once, whatever the time, and its daily cleanup (rows older than a day) never removes. So
+// two requests at once, on any boundary, can't both start one. A claim that can't be read or made starts nothing.
 // Server only.
 import type { Ctx } from "./context";
 import { brandWorkspace, nicheScopeId } from "./context";
@@ -13,6 +15,7 @@ import { createServiceClient } from "./supabase/service";
 import { scopeToWorkspace } from "./workspaces";
 import { isMissingTableError } from "./publishing/db";
 import { rateHit } from "./oauth/runtime";
+import { INITIAL_PLAN_KIND } from "./initialPlan";
 import { scheduleBackground } from "./background";
 import { getEntitlements } from "./entitlements";
 import { spendState } from "./aiSpend";
@@ -28,7 +31,7 @@ import type { IgMediaItem } from "./instagramSync";
 import type { BrandDetail } from "./profile";
 import {
   setupName, setupView, whatToStart,
-  type AccountFact, type JobFact, type ScanFact, type SetupFacts, type SetupView, type StartId, type Started,
+  type AccountFact, type JobFact, type PlanFact, type ScanFact, type SetupFacts, type SetupView, type StartId, type Started,
 } from "./welcomeSetup";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,14 +43,16 @@ type Row = Record<string, unknown>;
  * on every poll, about every 3 seconds for up to 3 minutes (about 60 calls); this leaves room for four of those.
  */
 export const POSTS_PER_HOUR = 240;
-/** The counters that make each start happen once, per brand. */
-export const START_CAPS: Record<StartId, { windowSec: number; limit: number }> = { insights: { windowSec: 600, limit: 1 }, scan: { windowSec: 86_400, limit: 1 }, note: { windowSec: 86_400, limit: 1 } };
+/** The starts, each claimed once per brand. */
+export const START_IDS: StartId[] = ["insights", "scan", "note"];
+/** The window_start of a once-only claim: far in the future, so no window boundary falls on it and no cleanup takes it. */
+export const ONCE_AT = "2999-01-01T00:00:00.000Z";
 /** Tries at a compare-and-set save before giving up. */
 const SAVE_TRIES = 3;
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const wsOf = (ctx: Ctx) => ctx.workspace?.id ?? null;
-const counterKey = (ctx: Ctx, what: StartId) => `welcome:${what}:${ctx.ownerId}:${wsOf(ctx) ?? "-"}`;
+const claimKey = (ctx: Ctx, what: StartId) => `welcome:once:${what}:${ctx.ownerId}:${wsOf(ctx) ?? "-"}`;
 
 /** Rows of one connection table for the brand; a table that isn't there yet is no rows, any other error throws. */
 async function connRows(ctx: Ctx, table: string, cols: string): Promise<Row[]> {
@@ -133,26 +138,31 @@ async function timezone(ctx: Ctx, detail: BrandDetail): Promise<string | null> {
   return ((data as { brand_detail?: BrandDetail | null } | null)?.brand_detail?.timezone) ?? null;
 }
 
-/** Which starts' counters are used up for this brand now (read, never counted). Unreadable is used up: nothing starts. */
-async function spentCounters(svc: Supa, ctx: Ctx, now: Date): Promise<Record<StartId, boolean>> {
-  const ids = Object.keys(START_CAPS) as StartId[];
+/** Which starts are already claimed for this brand (read only). Unreadable is claimed: nothing starts. */
+async function spentClaims(svc: Supa, ctx: Ctx): Promise<Record<StartId, boolean>> {
   const all = { insights: true, scan: true, note: true };
   if (!svc) return all;
   try {
-    const { data, error } = await svc.from("api_rate_counters").select("key, window_start, count").in("key", ids.map((id) => counterKey(ctx, id)));
+    const { data, error } = await svc.from("api_rate_counters").select("key").in("key", START_IDS.map((id) => claimKey(ctx, id))).eq("window_start", ONCE_AT);
     if (error) return all;
-    const rows = (data ?? []) as { key: string; window_start: string; count: number }[];
-    const out = { insights: false, scan: false, note: false };
-    for (const id of ids) {
-      const { windowSec, limit } = START_CAPS[id];
-      // socia_rate_hit's window: whole windows from the epoch.
-      const current = Math.floor(now.getTime() / 1000 / windowSec) * windowSec * 1000;
-      out[id] = rows.some((r) => r.key === counterKey(ctx, id) && Date.parse(r.window_start) === current && r.count >= limit);
-    }
-    return out;
+    const keys = new Set(((data ?? []) as { key: string }[]).map((r) => r.key));
+    return { insights: keys.has(claimKey(ctx, "insights")), scan: keys.has(claimKey(ctx, "scan")), note: keys.has(claimKey(ctx, "note")) };
   } catch {
     return all;
   }
+}
+
+/** A plan's days as the workspace step reads them (lib/schema.ts BuildSlot). */
+function planFact(row: { build_status?: unknown; slots?: unknown } | null): PlanFact | null {
+  if (!row) return null;
+  const slots = Array.isArray(row.slots) ? row.slots : [];
+  return {
+    building: row.build_status === "building",
+    slots: slots.map((x) => {
+      const o = (x ?? {}) as { state?: unknown; writingAt?: unknown };
+      return { state: typeof o.state === "string" ? o.state : "", writingAt: typeof o.writingAt === "string" ? o.writingAt : null };
+    }),
+  };
 }
 
 export type SetupRead = { facts: SetupFacts; ig: IgFact | null; detail: BrandDetail; tz: string | null; scanId: string | null };
@@ -162,18 +172,19 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
   const svc = createServiceClient();
   const db = svc ?? ctx.client;
   const canStart = ctx.viewerId === ctx.ownerId;
-  const [state, { accounts, ig }, insights, welcomeRun, scanRow, note, planRes, spent] = await Promise.all([
+  const [state, { accounts, ig }, insights, welcomeRun, scanRow, note, firstPlanRow, planRes, spent] = await Promise.all([
     readState(ctx),
     readAccounts(ctx),
     latestJob(db, ctx, "refresh_insights"),
     latestJob(db, ctx, "refresh_insights", "welcome"),
     latestJob(db, ctx, NICHE_SCAN_KIND),
     latestJob(db, ctx, NOTE_KIND),
-    scopeToWorkspace(ctx.client.from("plans").select("id, build_status:data->build->>status").eq("user_id", ctx.ownerId), wsOf(ctx)).order("created_at", { ascending: false }).limit(1),
-    canStart ? spentCounters(svc, ctx, now) : Promise.resolve({ insights: true, scan: true, note: true }),
+    latestJob(db, ctx, INITIAL_PLAN_KIND),
+    scopeToWorkspace(ctx.client.from("plans").select("id, build_status:data->build->>status, slots:data->build->slots").eq("user_id", ctx.ownerId), wsOf(ctx)).order("created_at", { ascending: false }).limit(1),
+    canStart ? spentClaims(svc, ctx) : Promise.resolve({ insights: true, scan: true, note: true }),
   ]);
   if (planRes.error) throw new Error(`plans unreadable: ${planRes.error.message}`);
-  const planRow = ((planRes.data ?? []) as { build_status?: string | null }[])[0] ?? null;
+  const planRow = ((planRes.data ?? []) as { build_status?: unknown; slots?: unknown }[])[0] ?? null;
 
   const scan: ScanFact | null = scanRow
     ? {
@@ -209,7 +220,8 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
     note: jobFact(note),
     aiAvailable: Boolean(process.env.ANTHROPIC_API_KEY),
     aiOver,
-    plan: planRow ? { building: planRow.build_status === "building" } : null,
+    plan: planFact(planRow),
+    firstPlanJob: jobFact(firstPlanRow),
     canStart,
     spent,
   };
@@ -250,10 +262,22 @@ export async function savePreferences(ctx: Ctx, p: ContentPreferences): Promise<
   return false;
 }
 
-/** One more start of `what` for this brand, within its cap, in the server's counters. False when refused or unreadable. */
-async function take(ctx: Ctx, what: StartId): Promise<boolean> {
-  const cap = START_CAPS[what];
-  return (await rateHit(counterKey(ctx, what), cap.windowSec, cap.limit).catch(() => "unavailable" as const)) === "ok";
+/**
+ * Claims `what` for this brand, once: an insert that the primary key lets succeed only for the first request. False
+ * when it was claimed before, or when the claim can't be made.
+ */
+async function claim(ctx: Ctx, what: StartId): Promise<boolean> {
+  const svc = createServiceClient();
+  if (!svc) return false;
+  const { error } = await svc.from("api_rate_counters").insert({ key: claimKey(ctx, what), window_start: ONCE_AT, count: 1 }).then((r: { error: unknown }) => r, (e: unknown) => ({ error: e }));
+  return !error;
+}
+
+/** Gives a claim back when the job it was for couldn't even be made, so a later POST can try. Best effort. */
+async function release(ctx: Ctx, what: StartId): Promise<void> {
+  const svc = createServiceClient();
+  if (!svc) return;
+  await svc.from("api_rate_counters").delete().eq("key", claimKey(ctx, what)).eq("window_start", ONCE_AT).then(() => undefined, () => undefined);
 }
 
 /** Work that runs after the response when there is one, inline otherwise (a script, a test). */
@@ -287,31 +311,39 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
       started.preferences = "started";
     } else started.preferences = "refused";
   }
-  const todo = whatToStart(facts, now, started);
+  const todo = whatToStart(facts, now);
 
-  // 2. The findings on the brand's own posts. No AI. Its job row (trigger "welcome") is made first, so the next poll
-  //    sees it running, and no later poll starts another: the welcome gets one run, whatever the counter's window.
+  // 2. The findings on the brand's own posts. No AI. Claimed once; its job row (trigger "welcome") is made before the
+  //    work, so the next poll sees it running and no later poll starts another.
   if (todo.content) {
-    const jobId = (await take(ctx, "insights")) ? await startJob(ctx, "refresh_insights", "welcome").catch(() => null) : null;
+    const mine = await claim(ctx, "insights");
+    const jobId = mine ? await startJob(ctx, "refresh_insights", "welcome").catch(() => null) : null;
     if (jobId) {
       await later("welcome insights", () => runInsights(ctx, "welcome", { jobId }));
       started.content = "started";
-    } else started.content = "refused";
+    } else {
+      started.content = "refused";
+      if (mine) await release(ctx, "insights");
+    }
   }
-  // 3. A full niche scan on an upgrade. A small scan still running gives way to it (startNicheScan upgrade); once
-  //    the full one is the latest, nothing starts another.
-  if (todo.fullScan && (await take(ctx, "scan"))) {
+  // 3. A full niche scan on an upgrade, claimed once. A small scan still running gives way to it (startNicheScan
+  //    upgrade). A start startNicheScan refuses (its own daily caps) keeps the claim: it isn't asked again every poll.
+  if (todo.fullScan && (await claim(ctx, "scan"))) {
     const id = await startNicheScan(ctx, "manual", { force: true, upgrade: true }).catch(() => null);
     started.trends = id && id !== read.scanId ? "started" : "refused";
   }
-  // 4. The Manager's first note: its job row first, so "once" holds and the step can show it running.
+  // 4. The Manager's first note, claimed once per brand; its job row first, so the step can show it running.
   if (todo.manager) {
-    const jobId = (await take(ctx, "note")) ? await startJob(ctx, NOTE_KIND, "onboarding").catch(() => null) : null;
+    const mine = await claim(ctx, "note");
+    const jobId = mine ? await startJob(ctx, NOTE_KIND, "onboarding").catch(() => null) : null;
     if (jobId) {
       const known = { name: setupName(facts), accounts: facts.accounts.map((a) => ({ platform: a.platform, handle: a.handle })) };
       await later("welcome first note", () => writeFirstNote(ctx, jobId, known));
       started.manager = "started";
-    } else started.manager = "refused";
+    } else {
+      started.manager = "refused";
+      if (mine) await release(ctx, "note");
+    }
   }
   return setupView(facts, now, started, true);
 }

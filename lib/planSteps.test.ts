@@ -110,6 +110,14 @@ describe("a day's decisions", () => {
     expect(b.slots[1].state).toBe("writing");
     expect(b.status).toBe("building");
   });
+  it("keeps when SOCIA began writing a day, so a write that died reads as stopped, not running", () => {
+    const at = new Date("2027-01-02T10:00:00Z");
+    let b = acceptDay(start(), 0, null, at);
+    expect(b.slots[0]).toMatchObject({ state: "writing", writingAt: at.toISOString() });
+    b = finishDay(b, 0, { error: "x" });
+    const again = new Date("2027-01-02T11:00:00Z");
+    expect(rewriteDay(b, 0, again).slots[0]).toMatchObject({ state: "writing", writingAt: again.toISOString() });
+  });
   it(`gives up writing a day after ${WRITES_PER_DAY} tries`, () => {
     let b = acceptDay(start(), 0);
     b = { ...b, slots: b.slots.map((s, i) => (i === 0 ? { ...s, writes: WRITES_PER_DAY } : s)) };
