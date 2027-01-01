@@ -40,7 +40,7 @@
 .sup-num { flex: 0 0 100%; }
 .sup-num { display: block; font-size: clamp(52px, 16vw, 72px); line-height: 1; letter-spacing: -0.045em; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .sup-unit { font-size: var(--fs-body); line-height: 32px; color: var(--ink-2); }
-.sup-badge { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--positive-bg); color: var(--positive-ink); font-size: var(--fs-body); line-height: 24px; font-weight: var(--fw-semibold); visibility: hidden; }
+.sup-badge { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--positive-bg); color: color-mix(in srgb, var(--positive-ink) 85%, var(--ink)); font-size: var(--fs-body); line-height: 24px; font-weight: var(--fw-semibold); visibility: hidden; }
 .sup-proof[data-side="with"] .sup-badge { visibility: visible; animation: sup-pop 320ms var(--ease-out) 1300ms both; }
 .sup-dots { margin: var(--sp-5) 0 0; display: grid; grid-template-columns: repeat(var(--per-row), 1fr); gap: clamp(4px, 1.2vw, 8px); }
 .sup-dots i { aspect-ratio: 1; border-radius: 50%; background: var(--border-strong); }
