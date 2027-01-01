@@ -42,9 +42,10 @@ Audio requests change only the sound: never answer one with regenerate, a trim o
 - {"op":"graphics","ask":"..."} for any request to add an animation or graphic: a counter, a timer, a chart, a list, an icon, a drawn picture, a map, a company's logo, a big title, a phone, chat bubbles, notifications, a search bar, a comparison, an effect behind the person, and anything like them. "ask" = what they asked for, in their own words, with any figures, words and the time or shot they named. SOCIA's motion designer makes it from that (it can place it by time, so it works when nobody talks). Never answer that the editor has no graphics or animations.
 - {"op":"regenerate","directive":"faster"|"energetic"|"professional"|"shorter"|"different_hook"|"different_clips"|"asked","ask":"..."} when the change needs a different cut (other shots, another order, a new story, a different hook, other clips) rather than a change this list can make. "asked" with "ask" = the request in the person's words, for any such change the other directives don't name
 
-Rules: "cut 3" and "the third shot" are cut 3; "the last cut" is the highest number; "the talking part" is the cut whose line says it. A time like "at 5 seconds" is an output time. Always change the cut: use the operations above, graphics for anything to add on screen, and regenerate with "asked" when only a new cut can do it. Return no operations only when it truly cannot be done with this footage (a shot that is not in any clip) and say why in reply, in one sentence, with what they can do instead. If part can be done, do that part and say what was left out. Never invent clip numbers that are not listed. Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others, so change only the ones the person's words (after "The person says:") are about and leave every other one as it is. "What is in Clip N" lines say what SOCIA saw when it watched that clip, with moments in clip time: when the person asks for something in the picture (open on a moment, show an action, put a line over a moment), use those moments and their times (trim_cut and move_cut for the shots, text_add over the cut's play time). A clip with no such line was not watched: never guess what is in it, and say in reply that a request about its picture could not be followed.`;
+Rules: "cut 3" and "the third shot" are cut 3; "the last cut" is the highest number; "the talking part" is the cut whose line says it. A time like "at 5 seconds" is an output time. Always change the cut: use the operations above, graphics for anything to add on screen, and regenerate with "asked" when only a new cut can do it. Return no operations only when it truly cannot be done with this footage (a shot that is not in any clip) and say why in reply, in one sentence, with what they can do instead. If part can be done, do that part and list what was left out in left. Never invent clip numbers that are not listed. Captions, headlines, text overlays, the end card, graphics, animations, typography, capitalisation and key-word highlighting are separate properties: a request about one says nothing about the others, so change only the ones the person's words (after "The person says:") are about and leave every other one as it is. "What is in Clip N" lines say what SOCIA saw when it watched that clip, with moments in clip time: when the person asks for something in the picture (open on a moment, show an action, put a line over a moment), use those moments and their times (trim_cut and move_cut for the shots, text_add over the cut's play time). A clip with no such line was not watched: never guess what is in it, and say in reply that a request about its picture could not be followed.`;
 
-const ANSWER = `\n\nAnswer with JSON only, no prose around it: {"ops":[...],"reply":"..."}.`;
+const ANSWER = `\n\nAnswer with JSON only, no prose around it: {"ops":[...],"reply":"...","left":[...]}.
+"left": every part of what they asked that no operation here does, each as one short plain sentence naming it and why ("The face blur: SOCIA can't blur a face"). [] when the operations do all of it. Never leave a part out without listing it here, and never list a part that is done.`;
 
 /** Asked with the person's words while their video is being made (STUDIO_CRAFT): which footage must not be seen. `hidden`: what is not shown now; `shows`: what SOCIA saw in the clips. */
 export type UnseenAsk = { typed: string; hidden: string[]; shows: string[] };
@@ -64,11 +65,14 @@ function jsonIn(text: string): unknown {
   return JSON.parse(t.slice(a, b + 1));
 }
 
-export async function opsFor(instruction: string, description: string, ownerId: string, unseen?: UnseenAsk): Promise<{ ops: EditOp[]; reply: string; rejected: number; unseen?: Told }> {
+/** The parts left out, as the model listed them. */
+const leftOf = (v: unknown): string[] => (Array.isArray(v) ? v : typeof v === "string" ? [v] : []).filter((x): x is string => typeof x === "string").map((x) => x.replace(/\s+/g, " ").trim().slice(0, 240)).filter(Boolean).slice(0, 6);
+
+export async function opsFor(instruction: string, description: string, ownerId: string, unseen?: UnseenAsk, /** what was asked before on this video and what came of it (askHistory.ts askedBefore) */ earlier?: string): Promise<{ ops: EditOp[]; reply: string; /** the parts of the request the model says it left out */ left?: string[]; rejected: number; unseen?: Told }> {
   const model = modelFor("studio_instruct");
   // The instructions are the same for every message in an editing session, so they are cached for five minutes
   // (lib/ai/cache.ts); the cut and what the person said come after the breakpoint.
-  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""${unseen ? unseenAsk(unseen) : ""}` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\n${earlier ? `${earlier}\n\n` : ""}The person says: """${instruction.trim()}"""${unseen ? unseenAsk(unseen) : ""}` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);
@@ -77,7 +81,7 @@ export async function opsFor(instruction: string, description: string, ownerId: 
   const block = res.content.find((b) => b.type === "text");
   const text = block && "text" in block ? block.text : "";
   if (!text) throw new AnalysisError("empty", "Empty response from the model.");
-  const data = jsonIn(text) as { ops?: unknown[]; reply?: string; unseen?: unknown };
+  const data = jsonIn(text) as { ops?: unknown[]; reply?: string; left?: unknown; unseen?: unknown };
   const { ops, rejected } = parseOps(data.ops);
-  return { ops, reply: typeof data.reply === "string" ? data.reply.trim().slice(0, 300) : "", rejected, ...(unseen && data.unseen && typeof data.unseen === "object" ? { unseen: toldOf(data.unseen) } : {}) };
+  return { ops, reply: typeof data.reply === "string" ? data.reply.trim().slice(0, 300) : "", left: leftOf(data.left), rejected, ...(unseen && data.unseen && typeof data.unseen === "object" ? { unseen: toldOf(data.unseen) } : {}) };
 }

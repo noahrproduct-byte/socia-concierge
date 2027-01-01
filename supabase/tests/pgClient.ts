@@ -108,6 +108,16 @@ export function pgClient(db: Db, who: As) {
           return `$${params.length}::${t.udt}`;
         };
         const cond = (f: Filter) => {
+          // A value inside a json column, as PostgREST writes it: edl->motionRun->>at.
+          const inside = f.col.match(/^([a-z_][a-z0-9_]*)((?:->[A-Za-z_]\w*)*)->>([A-Za-z_]\w*)$/);
+          if (inside) {
+            if (!ct.get(inside[1])?.json) throw new Error(`pgClient: ${table}.${inside[1]} is not json`);
+            const path = `${ident(inside[1])}${inside[2].replace(/->(\w+)/g, "->'$1'")}->>'${inside[3]}'`;
+            if (f.op === "is" && f.value === null) return `${path} is null`;
+            if (f.op !== "=") throw new Error(`pgClient: ${f.op} on a json value is not supported`);
+            params.push(String(f.value));
+            return `${path} = $${params.length}`;
+          }
           const c = ident(f.col);
           if (!ct.has(c)) throw new Error(`pgClient: ${table}.${c} does not exist`);
           if (f.op === "is" || f.op === "is not") {
@@ -119,6 +129,8 @@ export function pgClient(db: Db, who: As) {
             params.push(f.value);
             return f.op === "in" ? `${c} = any($${params.length}::${t.udt}[])` : `not (${c} = any($${params.length}::${t.udt}[]))`;
           }
+          // PGlite hands a time back to the millisecond, PostgREST whole: what was read must still match.
+          if (f.op === "=" && f.value instanceof Date) { params.push(f.value.getTime()); return `date_trunc('milliseconds', ${c}) = 'epoch'::timestamptz + $${params.length}::bigint * interval '1 millisecond'`; }
           return `${c} ${f.op} ${param(c, f.value)}`;
         };
         const whereSql = where.length ? ` where ${where.map(cond).join(" and ")}` : "";
