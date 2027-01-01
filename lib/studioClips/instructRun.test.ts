@@ -4,8 +4,8 @@ import { sanitizeScenes, sceneSpans, type EdlScene } from "./scenes";
 
 // What Tell SOCIA answers is true of the video. Noah, 2027-01-01: "i told it to add animation for a certain place and it
 // said it is but it didnt". The model and the motion designer are stood in for; no call is made.
-const s = vi.hoisted(() => ({ ops: [] as unknown[], reply: "", pictures: [] as unknown[][], asked: [] as string[], told: "", earlier: undefined as string | undefined }));
-vi.mock("./instructModel", () => ({ opsFor: vi.fn(async (i: string, _d: string, _o: string, _u: unknown, earlier?: string) => { s.told = i; s.earlier = earlier; return { ops: s.ops, reply: s.reply, rejected: 0 }; }) }));
+const s = vi.hoisted(() => ({ ops: [] as unknown[], reply: "", pictures: [] as unknown[][], asked: [] as string[], told: "", left: undefined as string[] | undefined, earlier: undefined as string | undefined }));
+vi.mock("./instructModel", () => ({ opsFor: vi.fn(async (i: string, _d: string, _o: string, _u: unknown, earlier?: string) => { s.told = i; s.earlier = earlier; return { ops: s.ops, reply: s.reply, ...(s.left ? { left: s.left } : {}), rejected: 0 }; }) }));
 vi.mock("./visualsModel", async (orig) => ({ ...(await orig<object>()), picturesFor: vi.fn(async (_w: unknown, ask: string) => { s.asked.push(ask); return s.pictures.shift() ?? []; }) }));
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: vi.fn(async () => null) }));
 const { asksForGraphic, runInstruct, whyNot } = await import("./instructRun");
@@ -131,10 +131,32 @@ describe("the answer is true of the video", () => {
   it("nothing left after the new cut is the whole request done; a part that can't be done says why", async () => {
     s.ops = []; s.reply = "Nothing is left to do.";
     expect((await run("make it shorter and mute it", { noRemake: "remade" })).skipped).toEqual([]);
-    s.reply = "Not done: there is no music on this video to turn down.";
-    expect((await run("make it shorter and turn the music down", { noRemake: "remade" })).skipped).toEqual(["there is no music on this video to turn down."]);
+    s.reply = "There is no music on this video to turn down.";
+    expect((await run("make it shorter and turn the music down", { noRemake: "remade" })).skipped).toEqual(["There is no music on this video to turn down."]);
     await run("make it shorter and don't add any graphics", { noRemake: "remade" });
     expect(s.asked).toEqual([]);
+  });
+  it("a part left out is said, with the rest done", async () => {
+    s.ops = [{ op: "speed", rate: 2, index: "all" }]; s.reply = "Speeding the clips up.";
+    s.left = ["The face blur: SOCIA can't blur a face"];
+    for (const o of [{}, { noRemake: "remade" as const }]) expect(await run("speed the clips up and blur my face", o)).toMatchObject({ changed: true, skipped: ["The face blur: SOCIA can't blur a face"] });
+    // Listed nothing, but its sentence says so.
+    s.left = [];
+    for (const reply of ["I can't blur a face here.", "Speeding the clips up. I can't blur a face here.", "Not done: the blur.", "There is no second song in your playlist.", "The blur couldn't be added."]) { s.reply = reply; expect([reply, (await run("speed the clips up and blur my face")).skipped.length]).toEqual([reply, 1]); }
+    for (const reply of ["Speeding every clip up.", "", "Speeding the clips up so nobody gets bored."]) { s.reply = reply; expect([reply, (await run("speed the clips up")).skipped]).toEqual([reply, []]); }
+    // A new cut with a part left out is not the whole request either.
+    s.ops = [{ op: "regenerate", directive: "shorter" }]; s.left = ["The face blur: SOCIA can't blur a face"];
+    expect(await run("make it shorter and blur my face")).toMatchObject({ regenerate: "shorter", skipped: ["The face blur: SOCIA can't blur a face"] });
+    // Nothing done at all, and the make screen's own brief.
+    s.ops = [];
+    expect(await run("blur my face")).toMatchObject({ changed: false, skipped: ["The face blur: SOCIA can't blur a face"] });
+    s.ops = [{ op: "speed", rate: 2, index: "all" }];
+    expect((await run("speed the clips up and blur my face", { noRemake: "first" })).skipped).toEqual([]);
+    s.left = undefined;
+  });
+  it("after a new cut, no operations and a reason is not done", async () => {
+    s.ops = []; s.reply = "I can't add a map to this cut.";
+    expect((await run("make it shorter and add a map", { noRemake: "remade" })).skipped).toEqual(["I can't add a map to this cut."]);
   });
   it("leaves a graphic where it was designed when the time is part of what it says", async () => {
     for (const ask of ["add a graphic saying we open at 9:00", "add a graphic that says order by 11:30", "add a graphic for happy hour from 4:00", "add a countdown graphic from 10 seconds", "add a title graphic with the words ten minutes at the start"]) {
@@ -162,7 +184,7 @@ describe("reading the request", () => {
     for (const t of ["put it on the word oven", "at the part about the oven add an icon", "when the oven is mentioned, show an icon"]) expect([t, [keyOf("oven"), `c0@${said.findIndex((x, i) => x.text === "the" && said[i + 1]?.text === "oven") * 600}`]]).toEqual([t, expect.arrayContaining([namedMoment(t, list)?.key])]);
     expect(["at 5 seconds", "at 0:05", "3 seconds in", "around the 7 second mark", "at second 4", "make it 20 seconds long", "a 10 minute timer"].map(namedSecond)).toEqual([5, 5, 3, 7, 4, null, null]);
     expect(["saying we open at 9:00", "a graphic saying order by 11:30", "a countdown from 10 seconds", "happy hour from 5:00", "saying baked at 90 seconds"].map((t) => namedSecond(t, 12))).toEqual([null, null, null, null, null]);
-    expect(["a graphic saying hot at 5 seconds", "a countdown at 4 seconds", "at 0:45"].map((t) => namedSecond(t, 12))).toEqual([5, 4, 45]);
+    expect(["a graphic saying hot at 5 seconds", "a countdown at 4 seconds", "at 0:45", "a graphic that says fresh dough at 0:02"].map((t) => namedSecond(t, 12))).toEqual([5, 4, 45, 2]);
     expect(namedMoment("add a title with the words oven at the start", list)).toBeNull();
     for (const t of ["add a graphic saying hot when I say oven", "at the part that says oven add an icon", "when I'm saying oven add an icon"]) expect([t, namedMoment(t, list)?.key]).toEqual([t, keyOf("oven")]);
     expect(namedMoment("when I say pepperoni add a picture", list)).toBeNull();

@@ -22,7 +22,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
-    const { ops, reply, rejected, unseen } = await opsFor(args.noRemake === "remade" ? `${instruction}\n\n${REMADE}` : instruction, description, args.ownerId, args.unseen, args.earlier);
+    const { ops, reply, left = [], rejected, unseen } = await opsFor(args.noRemake === "remade" ? `${instruction}\n\n${REMADE}` : instruction, description, args.ownerId, args.unseen, args.earlier);
     const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined, request: args.noRemake === "first" });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
     let done = [...result.done];
@@ -43,7 +43,8 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // SOCIA's own text (typed "" from the prompt path) never switches graphics on, even if the model asks for them.
     let graphicsAsked = args.typed === "" ? [] : result.graphics ?? [];
     // An animation was asked for and nothing came back to do: the motion designer is asked with the person's own words.
-    if (!graphicsAsked.length && !ops.length && typed && asksForGraphic(typed)) graphicsAsked = [typed.slice(0, 400)];
+    const designerAsked = !graphicsAsked.length && !ops.length && Boolean(typed) && asksForGraphic(typed);
+    if (designerAsked) graphicsAsked = [typed.slice(0, 400)];
     // A new cut is made from the stored video, so a graphic or a smaller change put on it now would be lost with it, and
     // the cut's own model makes no graphics. The cut comes first; the rest is carried out on the new one.
     if (regenerate && !args.noRemake && (!sameVideo(args.edl, edl) || graphicsAsked.length || asksForGraphic(typed))) {
@@ -93,15 +94,22 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // Changed only when the video is: a step that found nothing to do ("there was no music") is not a change, and the
     // model's sentence about what it is doing is never shown over a video that stayed as it was.
     const changed = Boolean(regenerate) || !sameVideo(args.edl, edl);
-    if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); // What is left after a new cut may be nothing at all, and that is the whole request done, not something missed.
-      const left = args.noRemake === "remade" ? reply.match(/\bnot done:\s*(.+)/is)?.[1] : whyNot(reply);
-      if (!skipped.length && left) skipped.push(left); }
+    // A part the model left out is not done, whatever else was: from its list, or from its sentence when it listed nothing.
+    // Not for the make screen's brief, which has its own account of what was made.
+    if (args.noRemake !== "first" && args.typed !== "") {
+      const out = left.length ? left : changed || args.noRemake === "remade" ? saidLeft(reply) : [];
+      // The motion designer was asked after the model gave up on the graphic: made, it isn't left out.
+      for (const x of out) if (!skipped.includes(x) && !(designerAsked && sec != null && new RegExp(GRAPHIC, "i").test(x))) skipped.push(x);
+    }
+    if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); 
+      // What is left after a new cut may be nothing at all, and that is the whole request done, not something missed.
+      if (!skipped.length && args.noRemake !== "remade") skipped.push(whyNot(reply)); }
     const said = !changed ? "Nothing changed." : graphicsLeft || skipped.length ? "Done, except what is listed below." : reply || "Done.";
     return { edl: changed ? edl : args.edl, reply: said, done, skipped, regenerate, ...(regenerate && regenerateAsk ? { regenerateAsk } : {}), changed, ...(changed && sec != null ? { sec } : {}), ...(unseen ? { unseen } : {}) };
 }
 
 /** What the model is told when the cut has just been made again for the same request. */
-const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left. If a part of it can't be done, start the reply with \"Not done:\" and say which part and why.";
+const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left. A part that can't be done on it goes in left.";
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
@@ -121,6 +129,11 @@ const WANTS = new RegExp(`\\b(?:show|make|give|want|need|have|get|(?:i'd|we'd|wo
 export function asksForGraphic(said: string): boolean {
   const wanted = said.replace(/[’‘]/g, "'").replace(UNWANTED, " . ").replace(/\b(?:do(?:n't| not)|never)\s+animate\b/gi, " . ");
   return (ADDS.test(wanted) || WANTS.test(wanted) || new RegExp(`${TOLD}\\banimate\\b`, "i").test(wanted)) && !/\bcaptions?\b/i.test(wanted);
+}
+
+/** The sentences of a reply that say something was left out. Pure. */
+export function saidLeft(reply: string): string[] {
+  return reply.replace(/[’‘]/g, "'").split(/(?<=[.!?])\s+/).filter((x) => /^not done\b|\b(?:i|we|socia|it)(?:'m| am| is| was| were)?\s+(?:can(?:no|')t|cannot|can not|couldn't|could not|not able|unable|wasn't able)\b|\b(?:can't|cannot|couldn't) be (?:done|made|added|changed)\b|\bthere(?:'s| is| are| was| were)(?: no\b|n't (?:a|an|any)\b)(?! (?:more|other|further|need|changes?)\b)/i.test(x)).map((x) => x.replace(/^not done:\s*/i, "").trim()).filter(Boolean);
 }
 
 /** Why nothing was done, when the model did nothing: its sentence only when it is a reason, never one that says it is doing it. Pure. */

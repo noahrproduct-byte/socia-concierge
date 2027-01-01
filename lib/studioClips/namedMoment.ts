@@ -13,7 +13,7 @@ const ON = /\b(?:on|at|over|during|for)\s+(?:the\s+)?(?:words?|lines?|phrase|par
 const SAID = /\b(?:when|where|as|while)\s+(.{2,60}?)\s+(?:is|are|gets?)\s+(?:being\s+)?(?:mentioned|said|named|brought\s+up|talked\s+about)\b/iu;
 
 // What the graphic should say is not where it goes: "saying we open at 9:00", "with the words fresh dough", "that says hot".
-const WORDS_ON_IT = /(?:(?<!\b(?:part|bit|moment|section|point|place|line)\s+)\b(?:that|which)\s+(?:says?|reads?)|(?<!(?:'m|'re|\bam|\bis|\bare|\bwas|\bwere|\bwhile|\bwhen|\bas)\s+)\bsaying|\bwith\s+(?:(?:the|a|my|our)\s+)?(?:words?|text|title|line|phrase|message)|\b(?:titled|called|reading))\s*:?\s+(?:["“„«][^"“”»]*["”»]|[^,;!?\n]*?(?=\s+(?:when|where|while|as)\s|\s+(?:on|at|over|during)\s+(?:the\s+)?(?:words?|part|bit|moment)\s|\s+(?:at|around)\s+(?:the\s+)?\d+(?:\.\d+)?[\s-]*s(?:ecs?|econds?)?\b|[,;!?\n]|$))/giu;
+const WORDS_ON_IT = /(?:(?<!\b(?:part|bit|moment|section|point|place|line)\s+)\b(?:that|which)\s+(?:says?|reads?)|(?<!(?:'m|'re|\bam|\bis|\bare|\bwas|\bwere|\bwhile|\bwhen|\bas)\s+)\bsaying|\bwith\s+(?:(?:the|a|my|our)\s+)?(?:words?|text|title|line|phrase|message)|\b(?:titled|called|reading))\s*:?\s+(?:["“„«][^"“”»]*["”»]|[^,;!?\n]*?(?=\s+(?:when|where|while|as)\s|\s+(?:on|at|over|during)\s+(?:the\s+)?(?:words?|part|bit|moment)\s|\s+(?:at|around)\s+0?0:[0-5]\d\b|\s+(?:at|around)\s+(?:the\s+)?\d+(?:\.\d+)?[\s-]*s(?:ecs?|econds?)?\b|[,;!?\n]|$))/giu;
 const placeOnly = (typed: string) => typed.replace(/[’‘]/g, "'").replace(WORDS_ON_IT, " ");
 
 /** The second of the video the person named ("at 5 seconds", "at 0:05", "3 seconds in"), or null. Pure. */

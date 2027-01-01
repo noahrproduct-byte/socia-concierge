@@ -600,7 +600,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     if (!next || !cur) return;
     setFuture((f) => f.slice(1)); setPast((p) => [...p.slice(-(HISTORY - 1)), cur]);
     sociaWork();
-    if (cur === askBefore.current && next === askMade.current) askUndone.current = false;
+    if (next === askMade.current) askUndone.current = false;
     edlRef.current = next; setEdl(next); setDirty(true);
   };
 
