@@ -521,3 +521,18 @@ without the offer, and in one interleaving two accounts could each reach the cou
 - Starting a checkout with the coupon keeps the window for that account even if it never pays.
 
 "Noah has to do, round 2" is unchanged.
+
+## Round 6 (2026-12-31 night): two findings from the round 5 recheck
+Noah, 2026-12-31: "yes, fix both and push it once the recheck passes". The recheck of round 5 (2d9ace05): the holder scheme held under review (no window gave two coupons or lost its holder in 7,920 interleaved runs) and qa passed; the review failed on one regression in the table's layers and raised the account id kept after deletion.
+1. **Info notes on a phone.** On phones the note on the first row of a table category opened under the category row after round 5's layer change (`app/pricing/pricing.css:201`, `:149`, `:177`). A note is fully visible when opened, on every row, at every width, by tap, hover and keyboard focus, and the round 5 layering (labels never paint over the header or a stuck category row while scrolling) still holds.
+2. **No account id outlives its account.** The `visit_offer_started` row no longer stores the account's id (`lib/visitOfferServer.ts:315`). It stores a keyed fingerprint of it (HMAC-SHA256 with a key derived from the server secret the offer cookie already uses, under its own label), and the holder is found by comparing fingerprints of the window's claimants. After an account is deleted the row matches nobody, so the window stays closed for good, as before, and nothing in it identifies the account. The privacy page stays as it is. Stated limit: if the server secret changes inside a claim's hour, a started checkout stops matching and that window gives no offer (it fails closed).
+3. **The 1px strip.** The category row's offset is rounded so that no scrolling row's letters show between the header and the stuck category row (qa saw a 1 CSS px strip in the launch state at 375 and 1280 and with the offer at 1280).
+- [x] 1, 2, 3 with tests; type check, lint, targeted tests
+- [ ] Targeted recheck; push to the draft pull request on a pass
+
+### Deviations, round 6
+- **1.** The note now opens from its label's left edge instead of centred on the icon, at every width: centred, the
+  table's edge cut a few. The table also scrolls a focused row clear of its stuck rows (`scroll-padding-top`), since
+  going back with Shift+Tab left notes under them.
+- **3.** The strip was the table's collapsed 1px line, which neither stuck row paints, so the category row goes under
+  the header by 1 to 2px, not by a fraction of one.
