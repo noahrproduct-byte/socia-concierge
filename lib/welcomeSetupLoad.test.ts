@@ -19,6 +19,7 @@ const db = vi.hoisted(() => ({
   scanReturns: "new" as "new" | "same",
   startJobNull: false,
   readPlatforms: ["instagram"] as string[],
+  noteKnown: [] as unknown[],
   /** Saves of the brand's row refused (another writer always in between). */
   saveRefused: false,
   /** Runs once before the next update of a table: another writer saving the same row in between. */
@@ -139,7 +140,7 @@ vi.mock("@/lib/nicheScan/run", () => ({
 }));
 vi.mock("@/lib/manager/firstNoteLoad", () => ({
   NOTE_KIND: "manager_note",
-  writeFirstNote: async (_ctx: unknown, id: string) => { db.calls.note++; Object.assign(db.tables.intelligence_jobs.find((j) => j.id === id)!, { status: "done" }); return true; },
+  writeFirstNote: async (_ctx: unknown, id: string, known: unknown) => { db.calls.note++; db.noteKnown.push(known); Object.assign(db.tables.intelligence_jobs.find((j) => j.id === id)!, { status: "done" }); return true; },
 }));
 
 const { readSetup, savePreferences, setupFor, startSetup } = await import("./welcomeSetupLoad");
@@ -160,6 +161,7 @@ beforeEach(() => {
   db.scanReturns = "new";
   db.startJobNull = false;
   db.readPlatforms = ["instagram"];
+  db.noteKnown = [];
   db.saveRefused = false;
   db.beforeUpdate = null;
   db.tables = {
@@ -339,7 +341,7 @@ describe("a real welcome, POSTing on every poll", () => {
     expect(last!.steps.some((s) => s.reason === "starting")).toBe(false);
   });
 
-  it("runs the findings once per welcome, even after their 10-minute counter rolls over", async () => {
+  it("runs the findings once per welcome, even once every counter window has rolled over", async () => {
     db.readPlatforms = [];
     const v = await startSetup(ctx());
     expect(stepOf(v, "content").state).toBe("running");
@@ -393,12 +395,26 @@ describe("a real welcome, POSTing on every poll", () => {
     // The note starts now: a person who leaves the welcome before the plan is written still gets it.
     expect(db.calls.note).toBe(1);
     expect(stepOf(v, "manager").state).toBe("running");
-    // The plan lands after they left: nothing was waiting on a POST that never comes.
+    // The plan lands after they left the welcome: the note, started before it, is done; nothing needed another POST.
     Object.assign(db.tables.intelligence_jobs[0], { status: "done", finished_at: new Date().toISOString() });
     db.tables.plans = [{ id: "plan1", user_id: "u1", created_at: new Date().toISOString(), build_status: null }];
     const after = await setupFor(ctx());
     expect(stepOf(after, "manager").state).toBe("done");
     expect(stepOf(after, "workspace").state).toBe("done");
+  });
+
+  it("reads a Facebook Page marked expired as a failed read, not one in progress", async () => {
+    db.tables.instagram_connections = [];
+    db.tables.facebook_connections = [{ user_id: "u1", page_id: "pg1", username: "salvo", connection_status: "expired", last_synced_at: null, created_at: new Date().toISOString() }];
+    const v = await setupFor(ctx());
+    expect(stepOf(v, "presence")).toMatchObject({ state: "none", reason: "not_read", detail: "Facebook couldn't be read; reconnect it" });
+  });
+
+  it("tells the note the first plan is being written, when it is", async () => {
+    db.tables.plans = [];
+    db.tables.intelligence_jobs = [job("initial_plan", "running", { trigger: "onboarding" })];
+    await startSetup(ctx());
+    expect(db.noteKnown[0]).toMatchObject({ planBeingWritten: true });
   });
 
   it("says the research waits for the plan only when the plan's job says the research comes after it", async () => {

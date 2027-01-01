@@ -50,8 +50,11 @@ export type Platform = "instagram" | "youtube" | "tiktok" | "facebook";
 export const PLATFORM_ORDER: Platform[] = ["instagram", "youtube", "tiktok", "facebook"];
 export const PLATFORM_NAME: Record<Platform, string> = { instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", facebook: "Facebook" };
 
-/** A connected account: `synced` when SOCIA has read it at least once (a finished sync). */
-export type AccountFact = { platform: Platform; handle: string | null; synced: boolean; connectedAt: string | null };
+/**
+ * A connected account: `synced` when SOCIA has read it at least once (a finished sync). `syncFailed` when its table
+ * records that reading it failed (only Facebook keeps that: connection_status "expired", lib/facebookSync.ts).
+ */
+export type AccountFact = { platform: Platform; handle: string | null; synced: boolean; connectedAt: string | null; syncFailed?: boolean };
 /** An intelligence_jobs row as far as a step needs it. */
 export type JobFact = { status: "queued" | "running" | "done" | "failed"; createdAt: string; startedAt: string | null; finishedAt: string | null; found?: number | null };
 /** A findings run: also the platforms it read (lib/intel/runIntel.ts IntelRun.platforms); null on runs that didn't say. */
@@ -147,10 +150,12 @@ function presence(f: Pick<SetupFacts, "accounts">, now: Date): SetupStep {
   const names = (ok: boolean) => PLATFORM_ORDER.filter((p) => f.accounts.some((a) => a.platform === p && a.synced === ok)).map((p) => PLATFORM_NAME[p]);
   const synced = names(true);
   if (synced.length) return step("presence", "done", `${list(synced)} connected`);
-  const reading = f.accounts.some((a) => a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
-  return reading
-    ? step("presence", "running", `Reading your ${list(names(false))} account`, "reading")
-    : step("presence", "none", `${list(names(false))} is connected but hasn't been read yet`, "not_read");
+  // Being read: connected moments ago, and its read hasn't failed.
+  const reading = f.accounts.some((a) => !a.syncFailed && a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
+  if (reading) return step("presence", "running", `Reading your ${list(names(false))} account`, "reading");
+  const failed = PLATFORM_ORDER.filter((p) => f.accounts.some((a) => a.platform === p && a.syncFailed)).map((p) => PLATFORM_NAME[p]);
+  if (failed.length) return step("presence", "none", `${list(failed)} couldn't be read; reconnect it`, "not_read");
+  return step("presence", "none", `${list(names(false))} is connected but hasn't been read yet`, "not_read");
 }
 
 function brand(f: SetupFacts): SetupStep {
@@ -176,7 +181,7 @@ const readable = (f: Pick<SetupFacts, "accounts">) => f.accounts.filter((a) => (
 const postsReadable = (f: Pick<SetupFacts, "accounts">) => readable(f).some((a) => a.synced);
 /** A readable account connected moments ago and being read now. */
 const postsBeingRead = (f: Pick<SetupFacts, "accounts">, now: Date) =>
-  !postsReadable(f) && readable(f).some((a) => !a.synced && a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
+  !postsReadable(f) && readable(f).some((a) => !a.synced && !a.syncFailed && a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
 /** The findings run finished and read at least one platform (a run from before runs said so counts). */
 const insightsRead = (j: InsightsFact | null) => Boolean(j && j.status === "done" && (j.platforms == null || j.platforms.length > 0));
 
@@ -279,6 +284,9 @@ function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
   return step("manager", "waiting", "Starting", "starting");
 }
 
+/** The first weekly plan is being written now (its job row open, within its cap); the note's facts say so. */
+export const firstPlanBeingWritten = (f: Pick<SetupFacts, "firstPlanJob" | "plan">, now: Date): boolean => !f.plan && open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now);
+
 function workspace(f: SetupFacts, now: Date): SetupStep {
   const p = f.plan;
   if (p) {
@@ -295,11 +303,15 @@ function workspace(f: SetupFacts, now: Date): SetupStep {
 }
 
 /**
- * A GET starts nothing: a step a POST would start, now or once what it waits for is done, is not started. Only the
- * research's wait behind the first plan stays: onboarding's own background work starts it, not this POST.
+ * Steps whose work something other than the welcome's POST also starts, so their wait behind running work holds in a
+ * GET: the research after the first plan (onboarding's own background work), and the findings and preferences once the
+ * accounts are read (the daily run, lib/intel/dailyRun.ts, does both for every brand).
  */
+const STARTED_ELSEWHERE: SetupStepId[] = ["trends", "content", "preferences"];
+
+/** A GET starts nothing: a step only a POST would start, now or once what it waits for is done, is not started. */
 const asRead = (s: SetupStep): SetupStep =>
-  s.reason === "starting" || (s.reason === "upstream" && s.id !== "trends") ? step(s.id, "none", "Not started yet", "not_started") : s;
+  s.reason === "starting" || (s.reason === "upstream" && !STARTED_ELSEWHERE.includes(s.id)) ? step(s.id, "none", "Not started yet", "not_started") : s;
 
 /**
  * The steps. `posting`: this is the owner's POST, which starts what is missing (`started` says what it did). Without

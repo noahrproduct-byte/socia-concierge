@@ -87,14 +87,15 @@ describe("the welcome's setup steps", () => {
     expect(stepOf({ preferences: null }, "preferences", {}, false)).toMatchObject({ state: "none", reason: "not_started", detail: "Not started yet" });
     // The note doesn't wait for preferences nothing is working out.
     expect(stepOf({ note: null, preferences: null }, "manager", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
-    // Work only a POST starts, behind something running, isn't waiting in a GET: the POST isn't coming.
+    // Behind an account being read, the findings and preferences wait in a GET too: the daily run starts them for
+    // every brand, whether or not a welcome POSTs again.
     const reading = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) }];
-    expect(stepOf({ accounts: reading, insights: null }, "content", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
-    expect(stepOf({ accounts: reading, insights: null }, "content", {}, true)).toMatchObject({ state: "waiting", reason: "upstream" });
+    expect(stepOf({ accounts: reading, insights: null }, "content", {}, false)).toMatchObject({ state: "waiting", reason: "upstream", detail: "Waiting for your accounts to be read" });
+    expect(stepOf({ accounts: reading, preferences: null }, "preferences", {}, false)).toEqual({ id: "preferences", state: "waiting", detail: "Waiting for your posts to be read", reason: "upstream", progress: null });
     expect(stepOf({ note: null, firstPlanJob: planJob("running", 2), plan: null }, "manager", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
     // The research onboarding starts after the first plan still waits in a GET: something else starts it.
     expect(stepOf({ scan: null, playbookFresh: false, firstPlanJob: planJob("running", 2), plan: null }, "trends", {}, false)).toMatchObject({ state: "waiting", reason: "upstream", detail: "Starts after your first plan" });
-    for (const f of everyFacts()) for (const s of view(f, {}, false).steps) if (s.reason === "upstream") expect(s.id).toBe("trends");
+    for (const f of everyFacts()) for (const s of view(f, {}, false).steps) if (s.reason === "upstream") expect(["trends", "content", "preferences"]).toContain(s.id);
   });
 
   it("after an account that was being read stops being read, promises nothing a POST can't start", () => {
@@ -142,6 +143,12 @@ describe("each step", () => {
     const fresh = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) }];
     expect(stepOf({ accounts: fresh }, "presence")).toMatchObject({ state: "running", reason: "reading", detail: "Reading your Instagram account" });
     expect(stepOf({ accounts: [{ ...fresh[0], connectedAt: ago(60) }] }, "presence")).toMatchObject({ state: "none", reason: "not_read", detail: "Instagram is connected but hasn't been read yet" });
+  });
+
+  it("presence: a Facebook Page whose read failed is not read, not running, and nothing waits behind it", () => {
+    const failed = [{ platform: "facebook" as const, handle: "salvo", synced: false, connectedAt: ago(1), syncFailed: true }];
+    expect(stepOf({ accounts: failed }, "presence")).toEqual({ id: "presence", state: "none", detail: "Facebook couldn't be read; reconnect it", reason: "not_read", progress: null });
+    expect(stepOf({ accounts: failed, preferences: null }, "preferences").reason).not.toBe("upstream");
   });
 
   it("brand: done with the brand read or a strategy saved, otherwise none: never running on a guess", () => {

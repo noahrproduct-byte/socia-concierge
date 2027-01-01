@@ -26,7 +26,7 @@ export const FIRST_NOTE_SYSTEM = [
   "You are SOCIA, the customer's social media manager. They run a business and have just joined SOCIA; you run their social media with them, as a trusted, experienced manager would: calm, direct, warm, never salesy.",
   "Write your first note to them. Two short paragraphs, 50 to 120 words in all.",
   "1. What you learned about their business and their accounts, from the facts below only.",
-  "2. What you will do first: the first plan's opening post when there is a plan, otherwise what the strategy puts first, otherwise the next step the facts allow (connecting an account, writing the strategy, making the first weekly plan). Say it as what we do next, never as something already done.",
+  "2. What you will do first: the first plan's opening post when there is a plan, otherwise what the strategy puts first, otherwise the next step the facts allow (connecting an account, writing the strategy, making the first weekly plan). When the facts say the first weekly plan is being written, never suggest making it: say it is on its way and what we do once it is in. Say it as what we do next, never as something already done.",
   "",
   "# Rules",
   "- Only claim what the facts show. Never invent a number, a result, a trend, a competitor or a past conversation. When something isn't known, leave it out.",
@@ -46,6 +46,8 @@ export type FirstNoteInput = {
   strategy: GrowthStrategy | null;
   preferences: unknown;
   plan: { headline: string | null; posts: { day: string; title: string; format: string }[] } | null;
+  /** SOCIA is writing the first weekly plan right now (its job row is open, lib/initialPlan.ts). */
+  planBeingWritten?: boolean;
 };
 
 function understandingLines(u: Understanding | null): string[] {
@@ -84,7 +86,7 @@ export function firstNoteFacts(i: FirstNoteInput): string {
     "# The first weekly plan",
     i.plan
       ? [i.plan.headline ? `Headline: ${i.plan.headline}` : "", ...i.plan.posts.slice(0, 7).map((p) => `- ${p.day}: ${p.title} (${p.format})`)].filter(Boolean).join("\n") || "A plan exists with no posts yet."
-      : "No plan yet.",
+      : i.planBeingWritten ? "Your first weekly plan is being written by SOCIA now; it isn't in yet." : "No plan yet.",
   ].join("\n");
 }
 

@@ -58,9 +58,10 @@ async function appendNote(ctx: Ctx, text: string, now: Date): Promise<string | n
 
 /**
  * Writes the note for the job `jobId` and finishes the job: done with the message id, or failed with the reason.
- * `known` is what the welcome already read (the brand's name and its connected accounts). Never throws.
+ * `known` is what the welcome already read (the brand's name, its connected accounts, and whether the first plan is
+ * being written now). Never throws.
  */
-export async function writeFirstNote(ctx: Ctx, jobId: string, known: Pick<FirstNoteInput, "name" | "accounts">, now = new Date()): Promise<boolean> {
+export async function writeFirstNote(ctx: Ctx, jobId: string, known: Pick<FirstNoteInput, "name" | "accounts" | "planBeingWritten">, now = new Date()): Promise<boolean> {
   const fail = async (reason: string) => { await finishJob(ctx, jobId, { ok: false, error: reason }).catch(() => undefined); return false; };
   try {
     if (ctx.viewerId !== ctx.ownerId) return fail("not_owner");
@@ -70,7 +71,7 @@ export async function writeFirstNote(ctx: Ctx, jobId: string, known: Pick<FirstN
     const facts = firstNoteFacts({
       today: now.toISOString().slice(0, 10), name: known.name, niche: state.niche, accounts: known.accounts,
       growth: state.detail.growth ?? null, understanding: state.detail.growth?.understanding ?? null,
-      strategy, preferences: state.detail.preferences ?? null, plan,
+      strategy, preferences: state.detail.preferences ?? null, plan, planBeingWritten: !plan && known.planBeingWritten === true,
     });
     const model = modelFor("manager_note");
     const began = Date.now();

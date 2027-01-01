@@ -10,7 +10,7 @@
 // two requests at once, on any boundary, can't both start one. A claim that can't be read or made starts nothing.
 // Server only.
 import type { Ctx } from "./context";
-import { brandWorkspace, nicheScopeId } from "./context";
+import { nicheScopeId } from "./context";
 import { createServiceClient } from "./supabase/service";
 import { scopeToWorkspace } from "./workspaces";
 import { isMissingTableError } from "./publishing/db";
@@ -26,11 +26,11 @@ import { isFresh } from "./nicheScan/playbook";
 import { planSize, readStoredPlaybook, startNicheScan } from "./nicheScan/run";
 import { readState } from "./manager/store";
 import { NOTE_KIND, writeFirstNote } from "./manager/firstNoteLoad";
-import { buildPreferences, preferencesKey, readPreferences, type ContentPreferences } from "./preferences";
-import type { IgMediaItem } from "./instagramSync";
+import { buildPreferences, preferencesKey, readPreferences } from "./preferences";
+import { brandTimezone, readIgMedia, savePreferences } from "./preferencesLoad";
 import type { BrandDetail } from "./profile";
 import {
-  setupName, setupView, whatToStart,
+  firstPlanBeingWritten, setupName, setupView, whatToStart,
   type AccountFact, type JobFact, type PlanFact, type ScanFact, type SetupFacts, type SetupView, type StartId, type Started,
 } from "./welcomeSetup";
 
@@ -47,8 +47,6 @@ export const POSTS_PER_HOUR = 240;
 export const START_IDS: StartId[] = ["insights", "scan", "note"];
 /** The window_start of a once-only claim: far in the future, so no window boundary falls on it and no cleanup takes it. */
 export const ONCE_AT = "2999-01-01T00:00:00.000Z";
-/** Tries at a compare-and-set save before giving up. */
-const SAVE_TRIES = 3;
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const wsOf = (ctx: Ctx) => ctx.workspace?.id ?? null;
@@ -83,22 +81,14 @@ export async function readAccounts(ctx: Ctx): Promise<{ accounts: AccountFact[];
   if (ytRow) accounts.push({ platform: "youtube", handle: str(ytRow.handle), synced: Boolean(str(ytRow.channel_id) && str(ytRow.title)), connectedAt: str(ytRow.connected_at) });
   // Facebook: a Page chosen and connected (not the list between sign-in and choosing one).
   const fbRow = fb.find((r) => r.page_id && (r.connection_status ?? "connected") === "connected");
+  // A Page whose read failed (lib/facebookSync.ts marks it "expired"): connected, not being read.
+  const fbFailed = fbRow ? null : fb.find((r) => r.page_id && r.connection_status === "expired");
   if (fbRow) accounts.push({ platform: "facebook", handle: str(fbRow.username), synced: Boolean(fbRow.last_synced_at), connectedAt: str(fbRow.created_at) });
+  else if (fbFailed) accounts.push({ platform: "facebook", handle: str(fbFailed.username), synced: false, connectedAt: str(fbFailed.created_at), syncFailed: true });
   const ttRow = tt[0];
   if (ttRow) accounts.push({ platform: "tiktok", handle: str(ttRow.username), synced: Boolean(ttRow.last_synced_at), connectedAt: str(ttRow.connected_at) });
   const mediaCount = typeof igRow?.media_count === "number" ? igRow.media_count : null;
   return { accounts, ig: igRow ? { igUserId: str(igRow.ig_user_id), mediaCount } : null };
-}
-
-/** The Instagram posts SOCIA holds for the brand's account: read only when the preferences are worked out. */
-async function readMedia(ctx: Ctx, ig: IgFact | null): Promise<IgMediaItem[]> {
-  if (!ig) return [];
-  let q = scopeToWorkspace(ctx.client.from("instagram_connections").select("media").eq("user_id", ctx.ownerId), wsOf(ctx));
-  if (ig.igUserId) q = q.eq("ig_user_id", ig.igUserId);
-  const { data, error } = await q.limit(1);
-  if (error) throw new Error(`posts unreadable: ${error.message}`);
-  const media = ((data ?? []) as { media?: unknown }[])[0]?.media;
-  return Array.isArray(media) ? (media as IgMediaItem[]) : [];
 }
 
 /** A job row with only the json paths a step reads: the scan's size, phase and counts, the findings run's count and platforms. */
@@ -130,13 +120,6 @@ function countsOf(v: unknown): ScanCounts | null {
 
 const jobFact = (j: JobRow | null): JobFact | null =>
   j ? { status: j.status, createdAt: j.created_at, startedAt: j.started_at, finishedAt: j.finished_at } : null;
-
-/** The brand's time zone for the posting time: the owner's own, from their browser (brand_detail.timezone). */
-async function timezone(ctx: Ctx, detail: BrandDetail): Promise<string | null> {
-  if (!brandWorkspace(ctx)) return detail.timezone ?? null;
-  const { data } = await ctx.client.from("profiles").select("brand_detail").eq("user_id", ctx.ownerId).maybeSingle();
-  return ((data as { brand_detail?: BrandDetail | null } | null)?.brand_detail?.timezone) ?? null;
-}
 
 /** Which starts are already claimed for this brand (read only). Unreadable is claimed: nothing starts. */
 async function spentClaims(svc: Supa, ctx: Ctx): Promise<Record<StartId, boolean>> {
@@ -200,7 +183,7 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
     scan ? Promise.resolve(false) : readStoredPlaybook(db, nicheScopeId(ctx)).then((p) => isFresh(p.playbook, now)).catch(() => false),
     smallScan && canStart && svc ? planSize(svc, ctx.ownerId).then((s) => s === "full").catch(() => null) : Promise.resolve(null),
     note || !canStart ? Promise.resolve(null) : getEntitlements(db, ctx.ownerId).then((ent) => spendState(ctx.ownerId, ent, now)).then((s) => (s ? s.over : null)).catch(() => null),
-    timezone(ctx, detail).catch(() => null),
+    brandTimezone(ctx, detail).catch(() => null),
   ]);
   const facts: SetupFacts = {
     brandName: state.brand_name,
@@ -228,38 +211,11 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
   return { facts, ig, detail, tz, scanId: scanRow?.id ?? null };
 }
 
+export { savePreferences };
+
 /** The steps as saved now. */
 export async function setupFor(ctx: Ctx, now = new Date()): Promise<SetupView> {
   return setupView((await readSetup(ctx, now)).facts, now);
-}
-
-/**
- * Saves the preferences on the brand's own row. A compare-and-set on the row's updated_at (the repo's pattern,
- * lib/commentDrafts.ts, lib/growthEngine/since.ts): the details are read, the preferences set, and the write lands only
- * if nobody saved the row in between; otherwise it reads again, at most SAVE_TRIES times. A writer that doesn't move
- * updated_at can't be seen by this check; every brand writer in the repo does.
- */
-export async function savePreferences(ctx: Ctx, p: ContentPreferences): Promise<boolean> {
-  const ws = brandWorkspace(ctx);
-  const table = ws ? "workspaces" : "profiles";
-  const mine = (q: Supa) => (ws ? q.eq("owner_id", ctx.ownerId).eq("id", ws.id) : q.eq("user_id", ctx.ownerId));
-  for (let i = 0; i < SAVE_TRIES; i++) {
-    const { data, error } = await mine(ctx.client.from(table).select("brand_detail, updated_at")).maybeSingle();
-    if (error || !data) {
-      if (error) console.error("[welcome] preferences read", error.message);
-      return false;
-    }
-    const row = data as { brand_detail?: BrandDetail | null; updated_at?: string | null };
-    const next: BrandDetail = { ...(row.brand_detail ?? {}), preferences: p };
-    const update = mine(ctx.client.from(table).update({ brand_detail: next, updated_at: new Date().toISOString() }));
-    const { data: hit, error: werr } = await (row.updated_at == null ? update.is("updated_at", null) : update.eq("updated_at", row.updated_at)).select("updated_at");
-    if (werr) {
-      console.error("[welcome] preferences save", werr.message);
-      return false;
-    }
-    if (((hit ?? []) as unknown[]).length) return true;
-  }
-  return false;
 }
 
 /**
@@ -304,7 +260,7 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
   // 1. The content preferences, from the posts SOCIA holds and the onboarding answers. No AI, so it is done here;
   //    the posts are read only now, when what the preferences rest on has changed.
   if (first.preferences) {
-    const media = await readMedia(ctx, read.ig).catch(() => null);
+    const media = read.ig ? await readIgMedia(ctx, read.ig.igUserId).catch(() => null) : [];
     const p = media ? buildPreferences({ media, growth: read.detail.growth ?? null, tz: read.tz, now, key: facts.prefsKey }) : null;
     if (p && (await savePreferences(ctx, p).catch(() => false))) {
       facts = { ...facts, preferences: p };
@@ -337,7 +293,7 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
     const mine = await claim(ctx, "note");
     const jobId = mine ? await startJob(ctx, NOTE_KIND, "onboarding").catch(() => null) : null;
     if (jobId) {
-      const known = { name: setupName(facts), accounts: facts.accounts.map((a) => ({ platform: a.platform, handle: a.handle })) };
+      const known = { name: setupName(facts), accounts: facts.accounts.map((a) => ({ platform: a.platform, handle: a.handle })), planBeingWritten: firstPlanBeingWritten(facts, now) };
       await later("welcome first note", () => writeFirstNote(ctx, jobId, known));
       started.manager = "started";
     } else {

@@ -53,7 +53,7 @@ function client() {
   return { from: q };
 }
 
-const { cleanNote, firstNoteFacts } = await import("./firstNote");
+const { FIRST_NOTE_SYSTEM, cleanNote, firstNoteFacts } = await import("./firstNote");
 const { writeFirstNote } = await import("./firstNoteLoad");
 const ctx = { viewerId: "u1", ownerId: "u1", workspace: null, role: "owner", client: client(), isOwner: true } as never;
 const adminCtx = { viewerId: "u2", ownerId: "u1", workspace: null, role: "admin", client: client(), isOwner: false } as never;
@@ -96,6 +96,15 @@ describe("the note's words", () => {
     expect(f).toMatch(/# What they told SOCIA \(their own answers\)\n- Main goal: Gain followers/);
     expect(f).toMatch(/# SOCIA's reading of their own posts \(from your posts; measured by SOCIA, not said by them\)\nNothing measured yet\./);
     expect(f).toContain("No plan yet.");
+  });
+  it("says the first plan is on its way while it is being written, and the prompt never asks to make it then", () => {
+    const base = { today: "2027-01-01", name: "Salvo's Pizza", niche: null, accounts: [], growth: null, understanding: null, strategy: null, preferences: null, plan: null };
+    const f = firstNoteFacts({ ...base, planBeingWritten: true });
+    expect(f).toContain("Your first weekly plan is being written by SOCIA now; it isn't in yet.");
+    expect(f).not.toContain("No plan yet.");
+    expect(FIRST_NOTE_SYSTEM).toMatch(/When the facts say the first weekly plan is being written, never suggest making it/);
+    // A plan that exists wins over the flag.
+    expect(firstNoteFacts({ ...base, planBeingWritten: true, plan: { headline: "Show the oven", posts: [] } })).toContain("Headline: Show the oven");
   });
 });
 

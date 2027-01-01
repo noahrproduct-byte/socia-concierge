@@ -11,6 +11,11 @@
 // whole to the next run, never refreshed without its YouTube posts: that
 // would mark its YouTube findings as no longer showing when nothing changed.
 //
+// Each refreshed brand's content preferences (lib/preferencesLoad.ts) are
+// worked out again too, when they are missing or what they rest on changed,
+// so no brand depends on the welcome for them; an unchanged brand reads no
+// posts for it.
+//
 // No AI call. Service role; server only.
 
 import type { Ctx } from "../context";
@@ -20,6 +25,7 @@ import { refreshProfileIfChanged } from "./profileLoad";
 import { competitorScopeId } from "../workspaces";
 import { brandWorkspace } from "../context";
 import { getProfile } from "../profile";
+import { refreshPreferences } from "../preferencesLoad";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -29,7 +35,7 @@ export const YT_PER_RUN = 25;
 const AT_ONCE = 3;
 
 export type Brand = { userId: string; workspaceId: string | null; youtube: boolean };
-export type DailyIntelRun = { brands: number; due: number; refreshed: number; deferredYouTube: number; outOfTime: number; errors: number; profilesRebuilt?: number };
+export type DailyIntelRun = { brands: number; due: number; refreshed: number; deferredYouTube: number; outOfTime: number; errors: number; profilesRebuilt?: number; preferencesSaved?: number };
 
 /** Time a brand's profile rebuild may need (a live niche read gives up after 15 s). */
 const PROFILE_TIME_MS = 30_000;
@@ -117,6 +123,10 @@ export async function runDailyInsights(svc: Supa, now = new Date(), budgetMs = 2
       try {
         await runInsights(ctx, "cron");
         result.refreshed++;
+        // The content preferences: no AI, and no posts read unless they are missing, stale or rest on changed
+        // inputs. A failure here never fails the brand's refresh.
+        const prefs = await refreshPreferences(ctx, now).catch((e) => { console.error("[intel-refresh] preferences", b.userId, (e as Error)?.message ?? e); return "failed" as const; });
+        if (prefs === "saved") result.preferencesSaved = (result.preferencesSaved ?? 0) + 1;
         // The brand's intelligence profile (lib/intel/profileLoad.ts): rebuilt only when what it rests on
         // changed, so features read it instead of each calling the platforms. Skipped near the deadline.
         if (deadline - Date.now() > PROFILE_TIME_MS) {
