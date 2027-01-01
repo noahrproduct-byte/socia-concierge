@@ -25,19 +25,19 @@ His answers (2027-01-01):
 
 ## Steps
 
-1. [ ] **Setup state** `lib/welcomeSetup.ts` + `GET /api/welcome/setup`: each step's real state from saved data
+1. [x] **Setup state** `lib/welcomeSetup.ts` + `GET /api/welcome/setup`: each step's real state from saved data
    (done, running with real counts where they exist, not started, not possible and why). Read only. Tests.
-2. [ ] **Start what's missing** `POST /api/welcome/setup`, idempotent, once per brand: insights if none, a full
+2. [x] **Start what's missing** `POST /api/welcome/setup`, idempotent, once per brand: insights if none, a full
    scan when the last was small and the plan allows full, preferences, Manager note. Spend guards apply.
-3. [ ] **Content preferences** `lib/preferences.ts`: what works on their own posts (format, length, time, by
+3. [x] **Content preferences** `lib/preferences.ts`: what works on their own posts (format, length, time, by
    their own medians; nothing when too few posts) plus what they told SOCIA, each labelled by source.
    `brandContext` prints it as SOCIA's reading, never as the customer's words. Tests.
-4. [ ] **Manager first note**: one grounded model call writes the Manager's opening note (what SOCIA learned,
+4. [x] **Manager first note**: one grounded model call writes the Manager's opening note (what SOCIA learned,
    what it will do first), saved in the Manager thread as a note. Says only what the saved data shows.
-5. [ ] **Due at trial start**: `lib/welcome.ts` counts `trialing` as the first checkout. Plays once either way.
-6. [ ] **The screen** `components/welcome/WelcomeSetup.tsx` replaces `WelcomeFilm.tsx`: black, white type, the
+5. [x] **Due at trial start**: `lib/welcome.ts` counts `trialing` as the first checkout. Plays once either way.
+6. [x] **The screen** `components/welcome/WelcomeSetup.tsx` replaces `WelcomeFilm.tsx`: black, white type, the
    Manager's sphere (exception 18.1 extended by Noah's brief), steps polled from step 1, the name (brand name,
    else handle, else "you"), "Your SOCIA is ready.", Enter SOCIA. About 20 seconds at most before Enter SOCIA
    shows, with what's still running named. Skip, Escape, reduced motion, sound on a tap, no JS = the app.
-7. [ ] **Remove the old film** and its sound; `/admin/welcome` and `/dev/welcome-lab` replay the new one.
+7. [x] **Remove the old film** and its sound; `/admin/welcome` and `/dev/welcome-lab` replay the new one.
 8. [ ] Review (sentinel) and tests (qa), then the PR for Noah.
