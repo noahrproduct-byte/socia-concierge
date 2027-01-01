@@ -28,16 +28,31 @@ export function welcomeSeen(user: WelcomeUser | null | undefined): boolean {
 }
 
 /**
- * Confirmed: a paid plan on a subscription Stripe calls active, or trialing (a free trial started with a card on
- * file, lib/trial.ts). Past due, incomplete and the rest are not. A trial that turns active later is the same
- * first subscription, so the welcome still plays once (welcomeSeen).
+ * A trial counts from this moment (US Central midnight on January 2, 2027): a trial whose first subscription was made
+ * earlier gets no late welcome in the middle of its trial. It gets the welcome at its first payment, as before.
  */
-export function paymentConfirmed(b: { plan: PlanId; status: string | null; hasSubscription: boolean }): boolean {
-  return b.hasSubscription && b.plan !== "free" && (b.status === "active" || b.status === "trialing");
+export const TRIAL_WELCOME_SINCE = "2027-01-02T06:00:00Z";
+
+/**
+ * What the profile confirms: "paid", a paid plan on a subscription Stripe calls active; "trial", one it calls trialing
+ * (a free trial started with a card on file, lib/trial.ts); null for past due, incomplete and the rest. A trial that
+ * turns active later is the same first subscription, so the welcome still plays once (welcomeSeen).
+ */
+export function confirmedAs(b: { plan: PlanId; status: string | null; hasSubscription: boolean }): "paid" | "trial" | null {
+  if (!b.hasSubscription || b.plan === "free") return null;
+  return b.status === "active" ? "paid" : b.status === "trialing" ? "trial" : null;
 }
 
-/** True when this person's first subscription was made after the film shipped. An unknown date is never a yes. */
-export function firstSubscriptionIsNew(firstSubscribedAt: string | null | undefined): boolean {
+/** Paid and confirmed, or a trial started. */
+export function paymentConfirmed(b: { plan: PlanId; status: string | null; hasSubscription: boolean }): boolean {
+  return confirmedAs(b) != null;
+}
+
+/**
+ * True when this person's first subscription was made after the welcome shipped: WELCOME_SINCE for a payment,
+ * TRIAL_WELCOME_SINCE for a trial. An unknown date is never a yes.
+ */
+export function firstSubscriptionIsNew(firstSubscribedAt: string | null | undefined, as: "paid" | "trial" = "paid"): boolean {
   const at = Date.parse(firstSubscribedAt ?? "");
-  return Number.isFinite(at) && at >= Date.parse(WELCOME_SINCE);
+  return Number.isFinite(at) && at >= Date.parse(as === "trial" ? TRIAL_WELCOME_SINCE : WELCOME_SINCE);
 }

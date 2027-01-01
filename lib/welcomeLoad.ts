@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readBillingInfo } from "@/lib/billing";
 import { getStripe } from "@/lib/stripe";
 import { createServiceClient } from "@/lib/supabase/service";
-import { firstSubscriptionIsNew, paymentConfirmed, welcomeSeen } from "@/lib/welcome";
+import { confirmedAs, firstSubscriptionIsNew, welcomeSeen } from "@/lib/welcome";
 
 /** Longest the page waits for Stripe, in the one case it is asked. */
 const STRIPE_WAIT_MS = 2500;
@@ -48,10 +48,13 @@ async function firstSubscribedAt(userId: string): Promise<string | null> {
 export async function welcomeDue(supabase: SupabaseClient, user: Viewer | null | undefined): Promise<boolean> {
   if (!user || welcomeSeen(user) || earlier.has(user.id)) return false;
   try {
-    if (!paymentConfirmed(await readBillingInfo(supabase, user.id))) return false;
+    const as = confirmedAs(await readBillingInfo(supabase, user.id));
+    if (!as) return false;
     const first = await firstSubscribedAt(user.id);
-    if (first && !firstSubscriptionIsNew(first)) earlier.add(user.id);
-    return firstSubscriptionIsNew(first);
+    const due = firstSubscriptionIsNew(first, as);
+    // Only a payment settles it for good: a trial from before the trial date still gets the welcome when it is paid.
+    if (first && !due && as === "paid") earlier.add(user.id);
+    return due;
   } catch (e) {
     console.error("[welcome] could not check:", e instanceof Error ? e.message : e);
     return false;

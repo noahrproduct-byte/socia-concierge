@@ -34,10 +34,13 @@ async function latestPlan(ctx: Ctx): Promise<FirstNoteInput["plan"]> {
   };
 }
 
-/** Puts the note at the end of the viewer's Manager conversation, unless a first note is already there. */
+/**
+ * Puts the note at the end of the brand owner's own Manager conversation, unless a first note is already there. Only
+ * the owner's welcome starts the note (lib/welcomeSetupLoad.ts), so this is the owner's session writing its own row.
+ */
 async function appendNote(ctx: Ctx, text: string, now: Date): Promise<string | null> {
   const title = threadTitle(ctx.workspace?.id ?? null);
-  const { data, error } = await ctx.client.from("conversations").select("id, messages").eq("user_id", ctx.viewerId).eq("title", title).order("updated_at", { ascending: false }).limit(1);
+  const { data, error } = await ctx.client.from("conversations").select("id, messages").eq("user_id", ctx.ownerId).eq("title", title).order("updated_at", { ascending: false }).limit(1);
   if (error) throw new Error(`thread unreadable: ${error.message}`);
   const row = ((data ?? []) as { id: string; messages: unknown }[])[0] ?? null;
   const messages = cleanThread(row?.messages) ?? [];
@@ -47,8 +50,8 @@ async function appendNote(ctx: Ctx, text: string, now: Date): Promise<string | n
   const next = cleanThread([...messages, msg]) ?? [msg];
   const at = now.toISOString();
   const { error: werr } = row
-    ? await ctx.client.from("conversations").update({ messages: next, updated_at: at }).eq("id", row.id).eq("user_id", ctx.viewerId)
-    : await ctx.client.from("conversations").insert({ user_id: ctx.viewerId, title, messages: next, updated_at: at });
+    ? await ctx.client.from("conversations").update({ messages: next, updated_at: at }).eq("id", row.id).eq("user_id", ctx.ownerId)
+    : await ctx.client.from("conversations").insert({ user_id: ctx.ownerId, title, messages: next, updated_at: at });
   if (werr) throw new Error(`thread unsaved: ${werr.message}`);
   return msg.id;
 }
@@ -60,6 +63,7 @@ async function appendNote(ctx: Ctx, text: string, now: Date): Promise<string | n
 export async function writeFirstNote(ctx: Ctx, jobId: string, known: Pick<FirstNoteInput, "name" | "accounts">, now = new Date()): Promise<boolean> {
   const fail = async (reason: string) => { await finishJob(ctx, jobId, { ok: false, error: reason }).catch(() => undefined); return false; };
   try {
+    if (ctx.viewerId !== ctx.ownerId) return fail("not_owner");
     if (!process.env.ANTHROPIC_API_KEY) return fail("no_key");
     if (await aiBudgetDenied(ctx.ownerId)) return fail("ai_budget");
     const [state, strategy, plan] = await Promise.all([readState(ctx), readStrategy(ctx), latestPlan(ctx)]);

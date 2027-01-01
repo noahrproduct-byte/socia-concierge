@@ -9,8 +9,9 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 // The welcome's setup for the current brand (lib/welcomeSetup.ts): each step's real state from saved data.
-//   GET   -> { data: { name, steps, ready } }   read only
-//   POST  -> the same shape, after starting what is missing (idempotent: a second call starts nothing new)
+//   GET   -> { data: { name, steps: [{ id, state, detail, reason, progress }], ready } }   read only
+//   POST  -> the same shape, after starting what is missing; only the brand owner's POST starts anything
+//            (idempotent: a second call starts nothing new)
 // A read that fails answers 503, never a step shown as not done.
 async function context(req: Request) {
   const crossSite = refuseCrossSite(req);

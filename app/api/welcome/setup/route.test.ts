@@ -5,7 +5,7 @@ let user: { id: string } | null = { id: "u1" };
 vi.mock("@/lib/crossSite", () => ({ refuseCrossSite: () => null }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) } }) }));
 vi.mock("@/lib/context", () => ({ resolveContext: async () => ({ ownerId: "u1", viewerId: "u1", workspace: null, role: "owner" }) }));
-const view = { name: "Salvo's Pizza", steps: [{ id: "presence", state: "done", detail: "Instagram connected", progress: null }], ready: true };
+const view = { name: "Salvo's Pizza", steps: [{ id: "presence", state: "done", detail: "Instagram connected", reason: null, progress: null }], ready: true };
 let fail = false;
 const calls: string[] = [];
 vi.mock("@/lib/welcomeSetupLoad", () => ({

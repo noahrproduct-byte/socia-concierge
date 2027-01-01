@@ -91,18 +91,45 @@ export function firstNoteFacts(i: FirstNoteInput): string {
 const NUMBER = /\d[\d,]*(?:\.\d+)?/g;
 const norm = (n: string) => n.replace(/,/g, "").replace(/\.0+$/, "");
 
+/** Numbers written as words. "one" is left out: it is ordinary speech far more often than a count ("one thing"). */
+const WORD_VALUE: Record<string, number> = {
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12,
+  thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+  twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+  hundred: 100, thousand: 1000, million: 1_000_000,
+};
+const UNITS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9 };
+const NUMBER_WORD = new RegExp(`\\b(${Object.keys(WORD_VALUE).join("|")})(?:-(${Object.keys(UNITS).join("|")}))?\\b`, "gi");
+/** A comparison as a word ("twice as many", "doubled"): a claim about numbers, kept only when the facts say it too. */
+const MULTIPLIER = /\b(twice|double[ds]?|doubling|triple[ds]?|tripling|quadruple[ds]?|half as (?:many|much))\b/gi;
+
+/** The numbers a sentence names that the facts don't hold, in digits or in words. */
+function unknownNumbers(sentence: string, known: Set<string>, facts: string): boolean {
+  if ((sentence.match(NUMBER) ?? []).some((n) => !known.has(norm(n)))) return true;
+  const lower = facts.toLowerCase();
+  for (const m of sentence.matchAll(NUMBER_WORD)) {
+    const value = WORD_VALUE[m[1].toLowerCase()] + (m[2] ? UNITS[m[2].toLowerCase()] : 0);
+    if (!known.has(String(value)) && !lower.includes(m[0].toLowerCase())) return true;
+  }
+  for (const m of sentence.matchAll(MULTIPLIER)) if (!lower.includes(m[0].toLowerCase())) return true;
+  return false;
+}
+
 /**
  * The model's note, kept only as far as it is honest: dashes made plain, every sentence that claims something was
- * done or names a number the facts don't hold dropped. null when too little is left to be a note.
+ * done, or names a number the facts don't hold (in digits or in words), dropped. null when too little is left.
  */
 export function cleanNote(text: string, facts: string): string | null {
   const known = new Set((facts.match(NUMBER) ?? []).map(norm));
   const paragraphs = text
-    .replace(/\s*—\s*/g, ", ").replace(/\s*–\s*/g, " to ").replace(/\r/g, "")
+    .replace(/\s*—\s*/g, ", ")
+    // An en dash between two numbers is a range; any other is a pause.
+    .replace(/(\d)\s*–\s*(?=\d)/g, "$1 to ").replace(/\s*–\s*/g, ", ")
+    .replace(/\r/g, "")
     .split(/\n{2,}/)
-    .map((p) => (p.replace(/\s+/g, " ").trim().match(/[^.!?]+[.!?]+["')]*|[^.!?]+$/g) ?? [])
+    .map((p) => p.replace(/\s+/g, " ").trim().split(/(?<=[.!?]["')]?)\s+(?=\S)/)
       .map((s) => s.trim())
-      .filter((s) => s && !claimsDone(s) && (s.match(NUMBER) ?? []).every((n) => known.has(norm(n))))
+      .filter((s) => s && !claimsDone(s) && !unknownNumbers(s, known, facts))
       .join(" "))
     .filter(Boolean);
   const out = paragraphs.join("\n\n").replace(/!/g, ".").trim().slice(0, NOTE_MAX_CHARS);

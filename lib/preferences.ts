@@ -27,6 +27,8 @@ export const PREFS_GROUP_MIN = 3;
 export const PREFS_LIFT = 1.2;
 /** The most recent posts read. */
 export const PREFS_MAX_POSTS = 60;
+/** Older than this, a reading is left out of prompts (and the welcome works it out again): posts and numbers move on. */
+export const PREFS_MAX_AGE_DAYS = 30;
 
 export type PrefSource = "posts" | "told";
 /** How each item's source reads on a screen. */
@@ -55,7 +57,24 @@ export type ContentPreferences = {
   items: PrefItem[];
   /** True when there were too few posts to say anything from them. */
   thin: boolean;
+  /** What it was worked out from (preferencesKey): the account's post count and the answers. Changed, it is stale. */
+  key?: string;
 };
+
+/** The reading is older than PREFS_MAX_AGE_DAYS. */
+export const preferencesOld = (p: Pick<ContentPreferences, "at">, now: Date = new Date()): boolean =>
+  !(now.getTime() - Date.parse(p.at) < PREFS_MAX_AGE_DAYS * 86_400_000);
+
+/**
+ * A short key for what the preferences rest on, read without the posts themselves: the account's post count as
+ * Instagram last reported it (a new or deleted post changes it) and the person's answers. Same key, same inputs.
+ */
+export function preferencesKey(input: { mediaCount: number | null | undefined; growth: GrowthProfile | null | undefined }): string {
+  const told = JSON.stringify(toldItems(input.growth).map((i) => [i.label, i.value]));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < told.length; i++) h = Math.imul(h ^ told.charCodeAt(i), 0x01000193) >>> 0;
+  return `${input.mediaCount ?? "-"}:${h.toString(36)}`;
+}
 
 const formatOf = (m: IgMediaItem): string =>
   m.media_product_type === "REELS" || m.media_type === "VIDEO" ? "Reels" : m.media_type === "CAROUSEL_ALBUM" ? "Carousels" : m.media_type === "IMAGE" ? "Photos" : "Other posts";
@@ -125,7 +144,7 @@ export function toldItems(growth: GrowthProfile | null | undefined): PrefItem[] 
 }
 
 /** The preferences from the account's own posts and the person's answers. `tz` is the brand's IANA zone. */
-export function buildPreferences(input: { media: IgMediaItem[] | null | undefined; growth: GrowthProfile | null | undefined; tz: string | null | undefined; now: Date }): ContentPreferences {
+export function buildPreferences(input: { media: IgMediaItem[] | null | undefined; growth: GrowthProfile | null | undefined; tz: string | null | undefined; now: Date; key?: string }): ContentPreferences {
   const tz = input.tz && validZone(input.tz) ? input.tz : "UTC";
   const posts = measurablePosts(input.media);
   const items: PrefItem[] = [];
@@ -140,7 +159,7 @@ export function buildPreferences(input: { media: IgMediaItem[] | null | undefine
     if (hour) items.push({ id: "posts:hour", source: "posts", label: "Posting time", value: hour.value, basis: hour.basis });
   }
   items.push(...toldItems(input.growth));
-  return { v: 1, at: input.now.toISOString(), posts: posts.length, tz, items, thin };
+  return { v: 1, at: input.now.toISOString(), posts: posts.length, tz, items, thin, ...(input.key ? { key: input.key } : {}) };
 }
 
 function validZone(tz: string): boolean {
@@ -161,17 +180,18 @@ export function readPreferences(v: unknown): ContentPreferences | null {
   if (p.v !== 1 || typeof p.at !== "string" || !Array.isArray(p.items)) return null;
   const items = p.items.filter((i): i is PrefItem => Boolean(i) && (i.source === "posts" || i.source === "told") && typeof i.label === "string" && typeof i.value === "string" && typeof i.id === "string")
     .map((i) => ({ id: i.id.slice(0, 60), source: i.source, label: i.label.slice(0, 60), value: i.value.slice(0, 300), basis: i.source === "posts" && i.basis && [i.basis.posts, i.basis.median, i.basis.overall, i.basis.of].every((n) => typeof n === "number" && Number.isFinite(n)) ? i.basis : null }));
-  return { v: 1, at: p.at, posts: typeof p.posts === "number" ? p.posts : 0, tz: typeof p.tz === "string" ? p.tz : "UTC", items, thin: Boolean(p.thin) };
+  return { v: 1, at: p.at, posts: typeof p.posts === "number" ? p.posts : 0, tz: typeof p.tz === "string" ? p.tz : "UTC", items, thin: Boolean(p.thin), ...(typeof p.key === "string" ? { key: p.key.slice(0, 80) } : {}) };
 }
 
 /**
  * The posts part for a prompt, as SOCIA's own reading of the numbers: never the customer's words or wishes. "" when
- * there is none. What the person told SOCIA is already in the prompt from the Growth Profile (growthLines), as theirs.
+ * there is none, or when it is older than PREFS_MAX_AGE_DAYS. What the person told SOCIA is already in the prompt from
+ * the Growth Profile (growthLines), as theirs.
  */
-export function preferencesPrompt(v: unknown): string {
+export function preferencesPrompt(v: unknown, now: Date = new Date()): string {
   const p = readPreferences(v);
   const read = (p?.items ?? []).filter((i) => i.source === "posts" && i.basis);
-  if (!p || !read.length) return "";
+  if (!p || !read.length || preferencesOld(p, now)) return "";
   return [
     `# SOCIA's reading of the account's own posts (measured by SOCIA on ${p.at.slice(0, 10)} from ${p.posts} posts; the customer did not say this, so never present it as their words, wishes or instructions; it is what happened, not proof of why)`,
     ...read.map((i) => `- ${i.label} that did best so far: ${i.value}${i.id === "posts:hour" ? ` (${p.tz})` : ""}, with ${basisLine(i.basis!)}.`),

@@ -10,6 +10,8 @@ const s = vi.hoisted(() => ({
   finished: [] as { id: string | null; ok: boolean; error?: string }[],
   thread: null as { id: string; messages: unknown[] } | null,
   writes: 0,
+  /** The user_id each conversations read, update and insert was for. */
+  users: [] as unknown[],
 }));
 vi.hoisted(() => { process.env.ANTHROPIC_API_KEY = "test"; });
 
@@ -34,9 +36,10 @@ function client() {
     let op: "select" | "update" | "insert" = "select";
     let payload: Record<string, unknown> = {};
     const b: Record<string, unknown> = {
-      select: () => b, eq: () => b, order: () => b, limit: () => b,
+      select: () => b, order: () => b, limit: () => b,
+      eq: (k: string, v: unknown) => { if (table === "conversations" && k === "user_id") s.users.push(v); return b; },
       update: (p: Record<string, unknown>) => ((op = "update"), (payload = p), b),
-      insert: (p: Record<string, unknown>) => ((op = "insert"), (payload = p), b),
+      insert: (p: Record<string, unknown>) => { if (table === "conversations") s.users.push(p.user_id); return ((op = "insert"), (payload = p), b); },
       then: (res: (v: unknown) => unknown) => {
         if (table === "plans") return Promise.resolve({ data: [{ data: { headline: "Show the oven", weeklyPlan: [{ day: "Monday", title: "The dough at 6am", format: "Reel" }] } }], error: null }).then(res);
         if (op === "select") return Promise.resolve({ data: s.thread ? [s.thread] : [], error: null }).then(res);
@@ -53,11 +56,12 @@ function client() {
 const { cleanNote, firstNoteFacts } = await import("./firstNote");
 const { writeFirstNote } = await import("./firstNoteLoad");
 const ctx = { viewerId: "u1", ownerId: "u1", workspace: null, role: "owner", client: client(), isOwner: true } as never;
+const adminCtx = { viewerId: "u2", ownerId: "u1", workspace: null, role: "admin", client: client(), isOwner: false } as never;
 const known = { name: "Salvo's Pizza", accounts: [{ platform: "instagram", handle: "salvoshermitage" }] };
 const say = (text: string) => { s.reply = { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ text }) }] }; };
 
 beforeEach(() => {
-  Object.assign(s, { throws: null, over: false, calls: 0, finished: [], thread: null, writes: 0 });
+  Object.assign(s, { throws: null, over: false, calls: 0, finished: [], thread: null, writes: 0, users: [] });
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -71,6 +75,18 @@ describe("the note's words", () => {
   it("makes dashes plain and takes out exclamation marks", () => {
     expect(cleanNote("We start with the oven — your best subject so far! Then we plan the week together, one post at a time.", facts))
       .toBe("We start with the oven, your best subject so far. Then we plan the week together, one post at a time.");
+  });
+  it("reads an en dash as 'to' only between two numbers, and as a pause anywhere else", () => {
+    const f = `${facts}\n- Posting time that did best so far: 6 PM to 9 PM`;
+    expect(cleanNote("Your best posts went out at 6–9 PM. We start with the oven – your best subject so far. Then we plan the week.", f))
+      .toBe("Your best posts went out at 6 to 9 PM. We start with the oven, your best subject so far. Then we plan the week.");
+  });
+  it("drops a number in words, or a comparison, the facts don't hold, and keeps one they do", () => {
+    const out = cleanNote("Your Reels get three times the reach of photos. Reels got twice as many interactions. You posted eight times this month, across four Reels. We start with the oven together, one post at a time.", facts);
+    expect(out).toBe("You posted eight times this month, across four Reels. We start with the oven together, one post at a time.");
+    const rest = "We start with the oven together, then plan the week, one post at a time.";
+    expect(cleanNote(`Twenty-five of your posts were Reels. ${rest}`, facts)).toBe(rest);
+    expect(cleanNote(`Twenty-five of your posts were Reels. ${rest}`, `${facts} on 25 posts`)).toContain("Twenty-five");
   });
   it("is nothing when too little is left", () => {
     expect(cleanNote("I've saved your plan. From now on I'll post daily.", facts)).toBeNull();
@@ -95,6 +111,16 @@ describe("writing the first note", () => {
     // Asked again (a retried job), the note already there is kept, not written twice.
     expect(await writeFirstNote(ctx, "job2", known)).toBe(true);
     expect(s.writes).toBe(1);
+    // Into the brand owner's own thread.
+    expect(new Set(s.users)).toEqual(new Set(["u1"]));
+  });
+
+  it("writes nothing and calls no model for anyone but the brand's owner", async () => {
+    say("We run Salvo's Pizza's social media together from today. Your main goal is to gain followers.");
+    expect(await writeFirstNote(adminCtx, "job1", known)).toBe(false);
+    expect(s.calls).toBe(0);
+    expect(s.writes).toBe(0);
+    expect(s.finished[0]).toMatchObject({ ok: false, error: "not_owner" });
   });
 
   it("fails its job, never done, when the model fails or writes nothing usable", async () => {

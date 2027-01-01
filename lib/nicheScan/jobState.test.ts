@@ -350,6 +350,31 @@ describe("starting scans", () => {
     expect(rows).toHaveLength(SCAN_CAPS.startsPerBrandDay);
   });
 
+  it("an upgrade: a small scan still running gives way to a full one, once; a running full scan is kept", async () => {
+    const small = serverJob("job-small", { size: "lite", startedAt: new Date(Date.now() - 60_000).toISOString() });
+    expect(await startNicheScan(ctx(), "manual", { force: true }), "no upgrade: the running one").toBe("job-small");
+    const id = await startNicheScan(ctx(), "manual", { force: true, upgrade: true });
+    expect(id).not.toBe("job-small");
+    expect(rows).toHaveLength(2);
+    expect((jobOf(id!).result as ScanState).size).toBe("full");
+    // The small one stops at its next step, having read nothing more.
+    await runSlice(db, small.id, BIG);
+    expect(small.error).toBe(REFUSED.superseded);
+    nothingDone();
+    // Asked again, the full one running is kept: no second full scan. (The latest job comes first, as the real read
+    // orders it; this stand-in database keeps rows in the order they were added.)
+    rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    expect(await startNicheScan(ctx(), "manual", { force: true, upgrade: true })).toBe(id);
+    expect(rows).toHaveLength(2);
+  });
+
+  it("an upgrade on a plan that still has the small scan keeps the running one", async () => {
+    plan = "free";
+    serverJob("job-small", { size: "lite" });
+    expect(await startNicheScan(ctx(), "manual", { force: true, upgrade: true })).toBe("job-small");
+    expect(rows).toHaveLength(1);
+  });
+
   it("nothing starts when the count can't be read", async () => {
     countersDown = true;
     expect(await startNicheScan(ctx(), "manual", { force: true })).toBeNull();

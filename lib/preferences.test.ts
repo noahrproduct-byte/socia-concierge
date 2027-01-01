@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IgMediaItem } from "./instagramSync";
-import { PREFS_MIN_POSTS, SOURCE_LABEL, blockOf, buildPreferences, preferencesPrompt, readPreferences } from "./preferences";
+import { PREFS_MAX_AGE_DAYS, PREFS_MIN_POSTS, SOURCE_LABEL, blockOf, buildPreferences, preferencesKey, preferencesOld, preferencesPrompt, readPreferences } from "./preferences";
 import { brandContext } from "./prompt";
 
 const NOW = new Date("2027-01-01T12:00:00Z");
@@ -73,7 +73,8 @@ describe("what the person told SOCIA", () => {
 
 describe("in prompts", () => {
   it("prints what the posts show as SOCIA's reading, never under the settings the user saved", () => {
-    const preferences = buildPreferences({ media, growth: { main_goal: "followers" }, tz: "UTC", now: NOW });
+    // Measured now: brandContext leaves out a reading older than PREFS_MAX_AGE_DAYS.
+    const preferences = buildPreferences({ media, growth: { main_goal: "followers" }, tz: "UTC", now: new Date() });
     const text = brandContext({ voice: "Casual", preferences });
     const [settings, reading] = text.split("# SOCIA's reading");
     expect(settings).toContain("Brand voice: Casual");
@@ -90,5 +91,26 @@ describe("in prompts", () => {
     expect(preferencesPrompt({ v: 2 })).toBe("");
     expect(readPreferences("nope")).toBeNull();
     expect(brandContext({})).toBe("");
+  });
+});
+
+describe("staying current", () => {
+  it("keys the reading by the account's post count and the answers, so a change in either is seen without reading the posts", () => {
+    const k = preferencesKey({ mediaCount: 40, growth: { main_goal: "followers" } });
+    expect(preferencesKey({ mediaCount: 40, growth: { main_goal: "followers" } })).toBe(k);
+    expect(preferencesKey({ mediaCount: 41, growth: { main_goal: "followers" } })).not.toBe(k);
+    expect(preferencesKey({ mediaCount: 40, growth: { main_goal: "views" } })).not.toBe(k);
+    expect(preferencesKey({ mediaCount: null, growth: null })).toMatch(/^-:/);
+    const p = buildPreferences({ media, growth: null, tz: "UTC", now: NOW, key: k });
+    expect(readPreferences(JSON.parse(JSON.stringify(p)))?.key).toBe(k);
+  });
+
+  it("is left out of prompts once older than PREFS_MAX_AGE_DAYS", () => {
+    const p = buildPreferences({ media, growth: null, tz: "UTC", now: NOW });
+    const day = 86_400_000;
+    expect(preferencesOld(p, new Date(NOW.getTime() + PREFS_MAX_AGE_DAYS * day - 1))).toBe(false);
+    expect(preferencesPrompt(p, new Date(NOW.getTime() + 10 * day))).toContain("# SOCIA's reading");
+    expect(preferencesOld(p, new Date(NOW.getTime() + PREFS_MAX_AGE_DAYS * day + 1))).toBe(true);
+    expect(preferencesPrompt(p, new Date(NOW.getTime() + 31 * day))).toBe("");
   });
 });

@@ -35,7 +35,7 @@ vi.mock("@/lib/supabase/service", () => ({
   }),
 }));
 
-import { WELCOME_SEEN_KEY, WELCOME_SINCE, firstSubscriptionIsNew, paymentConfirmed } from "./welcome";
+import { TRIAL_WELCOME_SINCE, WELCOME_SEEN_KEY, WELCOME_SINCE, firstSubscriptionIsNew, paymentConfirmed } from "./welcome";
 import { welcomeDue } from "./welcomeLoad";
 
 const db = {} as never;
@@ -74,9 +74,23 @@ describe("when the welcome film is due", () => {
     expect(await welcomeDue(db, user)).toBe(true);
     expect(state.stripeCalls).toBe(0);
   });
-  it("plays at the start of a first subscription's free trial", async () => {
+  it("plays at the start of a first subscription's free trial, for trials from the trial date on", async () => {
     state.billing = { plan: "growth", status: "trialing", hasSubscription: true };
-    expect(await welcomeDue(db, user)).toBe(true);
+    const trialFrom = Date.parse(TRIAL_WELCOME_SINCE);
+    state.events = [{ received_at: new Date(trialFrom).toISOString() }];
+    expect(await welcomeDue(db, { id: "t1", user_metadata: {} })).toBe(true);
+    // A trial started before it (after the film shipped) gets no late welcome in the middle of its trial...
+    state.events = [{ received_at: new Date(trialFrom - 60_000).toISOString() }];
+    expect(await welcomeDue(db, { id: "t2", user_metadata: {} })).toBe(false);
+    // ...and still gets it at its first payment, as before.
+    state.billing = { plan: "growth", status: "active", hasSubscription: true };
+    expect(await welcomeDue(db, { id: "t2", user_metadata: {} })).toBe(true);
+  });
+  it("dates a trial by US Central midnight on January 2, 2027", () => {
+    expect(TRIAL_WELCOME_SINCE).toBe("2027-01-02T06:00:00Z");
+    expect(firstSubscriptionIsNew("2027-01-02T05:59:59Z", "trial")).toBe(false);
+    expect(firstSubscriptionIsNew("2027-01-02T06:00:00Z", "trial")).toBe(true);
+    expect(firstSubscriptionIsNew("2027-01-02T05:59:59Z", "paid")).toBe(true);
   });
   it("plays once either way: not again when the trial turns into a payment", async () => {
     state.billing = { plan: "growth", status: "active", hasSubscription: true };
