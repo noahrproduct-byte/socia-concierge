@@ -91,9 +91,11 @@ export async function generateInitialPlan(ctx: Ctx, now = new Date()): Promise<"
 /**
  * generateInitialPlan inside its job row: running while it writes, then done with what happened, or failed. The
  * routes call it only for a brand that needs its first plan. A job row that can't be made doesn't stop the plan.
+ * `scanAfter`: the caller starts the niche research once the plan is written (app/api/onboarding/strategy), kept on
+ * the running job as `scan_after` so the welcome can say the research waits for the plan only when it really does.
  */
-export async function runInitialPlan(ctx: Ctx, now = new Date()): Promise<string> {
-  const job = await startJob(ctx, INITIAL_PLAN_KIND, "onboarding").catch(() => null);
+export async function runInitialPlan(ctx: Ctx, opts: { scanAfter?: boolean } = {}, now = new Date()): Promise<string> {
+  const job = await startJob(ctx, INITIAL_PLAN_KIND, "onboarding", opts.scanAfter ? { result: { scan_after: true } } : {}).catch(() => null);
   try {
     const outcome = await generateInitialPlan(ctx, now);
     await finishJob(ctx, job, { ok: true, result: { outcome } }).catch(() => undefined);

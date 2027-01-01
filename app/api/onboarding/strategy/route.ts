@@ -51,7 +51,7 @@ export async function POST() {
   after(async () => {
     try {
       if (process.env.ANTHROPIC_API_KEY && (await needsInitialPlan(ctx)) && !(await perUserLimit(ctx.ownerId, "initial_plan", 1, "first plans"))) {
-        const r = await runInitialPlan(ctx);
+        const r = await runInitialPlan(ctx, { scanAfter: true });
         console.log("[initial-plan]", ctx.ownerId, r);
       }
       await startNicheScan(ctx, "onboarding").catch(() => null);

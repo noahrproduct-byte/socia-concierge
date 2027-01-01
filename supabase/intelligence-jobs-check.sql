@@ -35,7 +35,7 @@ select
     case when j.finished_at > now() + interval '1 minute' then 'finished in the future' end,
     case when j.status in ('queued', 'running') and j.created_at < now() - interval '6 hours' then 'open past six hours' end,
     case when j.status = 'done' and j.finished_at is null then 'done without a finish time' end,
-    case when j.kind not in ('niche_scan', 'refresh_insights') then 'unknown kind' end
+    case when j.kind not in ('niche_scan', 'refresh_insights', 'initial_plan', 'manager_note') then 'unknown kind' end
   ], null) as reasons
 from j
 left join public.profiles p on p.user_id = j.user_id
@@ -53,7 +53,7 @@ where array_length(array_remove(array[
     case when j.finished_at > now() + interval '1 minute' then 1 end,
     case when j.status in ('queued', 'running') and j.created_at < now() - interval '6 hours' then 1 end,
     case when j.status = 'done' and j.finished_at is null then 1 end,
-    case when j.kind not in ('niche_scan', 'refresh_insights') then 1 end
+    case when j.kind not in ('niche_scan', 'refresh_insights', 'initial_plan', 'manager_note') then 1 end
   ], null), 1) > 0
 order by j.created_at desc
 limit 500;

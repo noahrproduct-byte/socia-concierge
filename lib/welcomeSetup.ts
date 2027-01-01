@@ -93,8 +93,11 @@ export type SetupFacts = {
   aiOver: boolean | null;
   /** The latest weekly plan; `slots` only for a plan built day by day (lib/planSteps.ts) that isn't finished. */
   plan: PlanFact | null;
-  /** The latest first-plan job (lib/initialPlan.ts runInitialPlan, kind initial_plan): its plans row is saved only at the end. */
-  firstPlanJob: JobFact | null;
+  /**
+   * The latest first-plan job (lib/initialPlan.ts runInitialPlan, kind initial_plan): its plans row is saved only at
+   * the end. `scanAfter`: the route that runs it starts the niche research once the plan is written.
+   */
+  firstPlanJob: (JobFact & { scanAfter?: boolean }) | null;
   /** The viewer is the brand's owner: only their welcome starts work. */
   canStart: boolean;
   /** A start's counter is used up for now, so POST would not start it. */
@@ -108,10 +111,13 @@ export const NOTE_STALE_MS = 10 * 60_000;
 export const SCAN_STALE_MS = 6 * 3_600_000;
 /** A connection not read within this long after it was made isn't being read. */
 export const SYNC_WAIT_MS = 10 * 60_000;
-/** A day's full post is one call, kept alive after its request (maxDuration 300 s): past this it has died. */
-export const SLOT_WRITE_STALE_MS = 10 * 60_000;
-/** The first plan is written after onboarding's request (maxDuration 300 s): past this it has died. */
-export const FIRST_PLAN_STALE_MS = 10 * 60_000;
+/**
+ * A day's full post is written in its request's after() (app/api/plan/steps, maxDuration 300 s): the platform ends
+ * the function at 300 s, so a write older than that plus a margin for clocks is dead, whatever its row says.
+ */
+export const SLOT_WRITE_STALE_MS = 330_000;
+/** The first plan is written in onboarding's after() (maxDuration 300 s): the same limit, the same margin. */
+export const FIRST_PLAN_STALE_MS = 330_000;
 
 const open = (j: JobFact | null, staleMs: number, now: Date): boolean =>
   Boolean(j && (j.status === "queued" || j.status === "running") && now.getTime() - Date.parse(j.startedAt ?? j.createdAt) < staleMs);
@@ -214,8 +220,8 @@ function trends(f: SetupFacts, now: Date, started: Started["trends"]): SetupStep
   if (s && stopped(s, SCAN_STALE_MS, now)) return step("trends", "none", "The research stopped before it finished", "failed");
   if (f.playbookFresh) return step("trends", "done", "Research saved");
   if (!f.niche) return step("trends", "none", "No niche saved yet", "no_niche");
-  // Onboarding starts the research right after the first plan, in the same background work (app/api/onboarding/strategy).
-  if (open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("trends", "waiting", "Starts after your first plan", "upstream");
+  // The strategy route starts the research right after the first plan, in the same background work; its job says so.
+  if (f.firstPlanJob?.scanAfter && open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("trends", "waiting", "Starts after your first plan", "upstream");
   return step("trends", "none", "Not started yet", "not_started");
 }
 
@@ -255,17 +261,6 @@ function noteBlocked(f: SetupFacts): { detail: string; reason: SetupReason } | n
   return null;
 }
 
-/**
- * Work before the note that is really under way, so the note waits to be written from it: an account being read now,
- * or the first plan being written (the note names the plan). The preferences need no wait: the same POST works them
- * out just before it starts the note.
- */
-function noteWaitsFor(f: SetupFacts, now: Date): string | null {
-  if (presence(f, now).state === "running") return UPSTREAM_ACCOUNTS;
-  if (open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return "Waiting for your first plan";
-  return null;
-}
-
 function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
   const started = all.manager;
   if (f.note?.status === "done") return step("manager", "done", "Its first note is ready");
@@ -276,12 +271,11 @@ function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
   if (owner) return step("manager", "none", owner.detail, owner.reason);
   const blocked = noteBlocked(f);
   if (blocked) return step("manager", "none", blocked.detail, blocked.reason);
-  // What would stop it comes before a wait, so "next" is never said of a note that won't be written. The one wait
-  // that brings a basis with it is the first plan: it writes the strategy first (lib/initialPlan.ts).
   if (f.spent.note) return step("manager", "none", NOT_STARTED, "not_started");
-  if (!noteHasBasis(f) && !open(f.firstPlanJob, FIRST_PLAN_STALE_MS, now)) return step("manager", "none", "Not enough is saved about your brand yet", "no_basis");
-  const wait = noteWaitsFor(f, now);
-  if (wait) return step("manager", "waiting", wait, "upstream");
+  // No wait on any other step: only the welcome's own POSTs start the note, so a note held back for work that ends
+  // after the person leaves the welcome would never be written. It is written from what is saved when it starts
+  // (a plan included, when there is one).
+  if (!noteHasBasis(f)) return step("manager", "none", "Not enough is saved about your brand yet", "no_basis");
   return step("manager", "waiting", "Starting", "starting");
 }
 
@@ -339,6 +333,6 @@ export function whatToStart(f: SetupFacts, now: Date): ToStart {
     // Paid: a full scan on an upgrade (the latest scan is the small one, finished or still running), once.
     fullScan: upgradeDue(f, now) && !f.spent.scan,
     // Paid, once per brand: no job yet, nothing it waits for, something to write from.
-    manager: !f.note && !noteBlocked(f) && !noteWaitsFor(f, now) && noteHasBasis(f) && !f.spent.note,
+    manager: !f.note && !noteBlocked(f) && noteHasBasis(f) && !f.spent.note,
   };
 }

@@ -30,7 +30,7 @@ vi.hoisted(() => { process.env.ANTHROPIC_API_KEY = "test"; });
 /** What PostgREST answers for the json paths the job read selects (lib/welcomeSetupLoad.ts JOB_COLS). */
 const jobView = (r: Row) => {
   const res = (r.result ?? {}) as Row;
-  return { ...r, size: res.size ?? null, phase: res.phase ?? null, counts: res.counts ?? null, found: res.found ?? null, platforms: res.platforms ?? null };
+  return { ...r, size: res.size ?? null, phase: res.phase ?? null, counts: res.counts ?? null, found: res.found ?? null, platforms: res.platforms ?? null, scan_after: res.scan_after ?? null };
 };
 
 /** A tiny query builder over db.tables: enough of PostgREST's chain for the reads and writes under test. */
@@ -384,19 +384,26 @@ describe("a real welcome, POSTing on every poll", () => {
     expect(stepOf(await setupFor(ctx()), "workspace")).toMatchObject({ state: "running", detail: "Writing your plan's posts" });
   });
 
-  it("while onboarding writes the first plan: the workspace runs, the research waits for it, the note waits to name it", async () => {
+  it("while onboarding writes the first plan: the workspace runs, the research waits for it, and the note doesn't", async () => {
     db.tables.plans = [];
-    db.tables.intelligence_jobs = [job("initial_plan", "running", { trigger: "onboarding" })];
+    db.tables.intelligence_jobs = [job("initial_plan", "running", { trigger: "onboarding", result: { scan_after: true } })];
     const v = await startSetup(ctx());
     expect(stepOf(v, "workspace")).toMatchObject({ state: "running", detail: "Writing your first weekly plan" });
     expect(stepOf(v, "trends")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Starts after your first plan" });
-    expect(stepOf(v, "manager")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Waiting for your first plan" });
-    expect(db.calls.note).toBe(0);
-    // Once it is written, the next poll starts the note.
+    // The note starts now: a person who leaves the welcome before the plan is written still gets it.
+    expect(db.calls.note).toBe(1);
+    expect(stepOf(v, "manager").state).toBe("running");
+    // The plan lands after they left: nothing was waiting on a POST that never comes.
     Object.assign(db.tables.intelligence_jobs[0], { status: "done", finished_at: new Date().toISOString() });
     db.tables.plans = [{ id: "plan1", user_id: "u1", created_at: new Date().toISOString(), build_status: null }];
-    const after = await startSetup(ctx());
-    expect(db.calls.note).toBe(1);
+    const after = await setupFor(ctx());
+    expect(stepOf(after, "manager").state).toBe("done");
     expect(stepOf(after, "workspace").state).toBe("done");
+  });
+
+  it("says the research waits for the plan only when the plan's job says the research comes after it", async () => {
+    db.tables.plans = [];
+    db.tables.intelligence_jobs = [job("initial_plan", "running", { trigger: "onboarding" })];
+    expect(stepOf(await setupFor(ctx()), "trends")).toMatchObject({ state: "none", reason: "not_started" });
   });
 });

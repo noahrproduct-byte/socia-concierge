@@ -102,8 +102,8 @@ async function readMedia(ctx: Ctx, ig: IgFact | null): Promise<IgMediaItem[]> {
 }
 
 /** A job row with only the json paths a step reads: the scan's size, phase and counts, the findings run's count and platforms. */
-type JobRow = { id: string; status: JobFact["status"]; created_at: string; started_at: string | null; finished_at: string | null; size?: unknown; phase?: unknown; counts?: unknown; found?: unknown; platforms?: unknown };
-const JOB_COLS = "id, status, created_at, started_at, finished_at, size:result->>size, phase:result->>phase, counts:result->counts, found:result->found, platforms:result->platforms";
+type JobRow = { id: string; status: JobFact["status"]; created_at: string; started_at: string | null; finished_at: string | null; size?: unknown; phase?: unknown; counts?: unknown; found?: unknown; platforms?: unknown; scan_after?: unknown };
+const JOB_COLS = "id, status, created_at, started_at, finished_at, size:result->>size, phase:result->>phase, counts:result->counts, found:result->found, platforms:result->platforms, scan_after:result->scan_after";
 
 /** The brand's latest job of `kind` (started by `trigger`, when given). A read that fails throws: an unread job is never shown as none. */
 async function latestJob(db: Supa, ctx: Ctx, kind: string, trigger?: IntelTrigger): Promise<JobRow | null> {
@@ -221,7 +221,7 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
     aiAvailable: Boolean(process.env.ANTHROPIC_API_KEY),
     aiOver,
     plan: planFact(planRow),
-    firstPlanJob: jobFact(firstPlanRow),
+    firstPlanJob: firstPlanRow ? { ...jobFact(firstPlanRow)!, scanAfter: firstPlanRow.scan_after === true } : null,
     canStart,
     spent,
   };

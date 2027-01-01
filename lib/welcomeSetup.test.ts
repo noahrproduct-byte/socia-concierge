@@ -12,6 +12,8 @@ const KEY = preferencesKey({ mediaCount: 40, growth: GROWTH });
 const prefs = (media: IgMediaItem[] = [], growth: typeof GROWTH | null = GROWTH) => buildPreferences({ media, growth, tz: "UTC", now: NOW, key: KEY });
 const flat = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, media_type: i % 2 ? "VIDEO" : "IMAGE", like_count: 50, timestamp: ago(60 * (i + 1) * 24), caption: "x" }) as IgMediaItem);
 const job = (status: "queued" | "running" | "done" | "failed", min = 1) => ({ status, createdAt: ago(min), startedAt: ago(min), finishedAt: status === "done" || status === "failed" ? ago(min) : null });
+/** The first plan's job as the strategy route runs it: the research starts after it. */
+const planJob = (status: "queued" | "running" | "done" | "failed", min = 1, scanAfter = true) => ({ ...job(status, min), scanAfter });
 
 /** A brand that finished everything, seen by its owner. */
 const done = (): SetupFacts => ({
@@ -33,7 +35,8 @@ const view = (f: Partial<SetupFacts>, started: Started = {}, posting = true) => 
 const stepOf = (f: Partial<SetupFacts>, id: SetupStepId, started: Started = {}, posting = true) => view(f, started, posting).steps.find((s) => s.id === id)!;
 const everyFacts = (): Partial<SetupFacts>[] => [
   {}, { accounts: [] }, { note: null }, { insights: null }, { preferences: null }, { plan: null, strategy: false },
-  { plan: null, firstPlanJob: job("running", 2), scan: null, playbookFresh: false, note: null },
+  { plan: null, firstPlanJob: planJob("running", 2), scan: null, playbookFresh: false, note: null },
+  { plan: null, firstPlanJob: planJob("running", 2, false), scan: null, playbookFresh: false, note: null },
   { plan: { building: true, slots: [{ state: "reviewing", writingAt: null }] } },
   { note: null, brandRead: false, strategy: false, preferences: null, accounts: [{ platform: "instagram", handle: "a", synced: false, connectedAt: ago(2) }] },
   { accounts: [{ platform: "tiktok", handle: "t", synced: true, connectedAt: null }], insights: null, note: null },
@@ -88,9 +91,9 @@ describe("the welcome's setup steps", () => {
     const reading = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) }];
     expect(stepOf({ accounts: reading, insights: null }, "content", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
     expect(stepOf({ accounts: reading, insights: null }, "content", {}, true)).toMatchObject({ state: "waiting", reason: "upstream" });
-    expect(stepOf({ note: null, firstPlanJob: job("running", 2), plan: null }, "manager", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
+    expect(stepOf({ note: null, firstPlanJob: planJob("running", 2), plan: null }, "manager", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
     // The research onboarding starts after the first plan still waits in a GET: something else starts it.
-    expect(stepOf({ scan: null, playbookFresh: false, firstPlanJob: job("running", 2), plan: null }, "trends", {}, false)).toMatchObject({ state: "waiting", reason: "upstream", detail: "Starts after your first plan" });
+    expect(stepOf({ scan: null, playbookFresh: false, firstPlanJob: planJob("running", 2), plan: null }, "trends", {}, false)).toMatchObject({ state: "waiting", reason: "upstream", detail: "Starts after your first plan" });
     for (const f of everyFacts()) for (const s of view(f, {}, false).steps) if (s.reason === "upstream") expect(s.id).toBe("trends");
   });
 
@@ -230,15 +233,16 @@ describe("each step", () => {
     expect(stepOf({ note: null, brandRead: false, strategy: false, preferences: prefs([], null) }, "manager")).toMatchObject({ state: "none", reason: "no_basis" });
     // The preferences need no wait: the same POST works them out just before the note.
     expect(stepOf({ note: null, preferences: null }, "manager")).toMatchObject({ state: "waiting", reason: "starting" });
-    // It waits for the first plan being written, so it can name it, and starts once that ends.
-    expect(stepOf({ note: null, plan: null, firstPlanJob: job("running", 2) }, "manager")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Waiting for your first plan" });
-    expect(whatToStart({ ...done(), note: null, plan: null, firstPlanJob: job("running", 2) }, NOW).manager).toBe(false);
-    expect(whatToStart({ ...done(), note: null, firstPlanJob: job("failed", 3) }, NOW).manager).toBe(true);
-    expect(stepOf({ note: null, plan: null, firstPlanJob: job("running", 30) }, "manager"), "a first plan job past its cap").toMatchObject({ state: "waiting", reason: "starting" });
-    // Never "next" for a note that won't start: a used claim, or nothing to write from, comes before any wait.
+    // It waits on no other step: only the welcome's POSTs start it, so a wait could outlast the welcome and strand it.
     const reading = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) }];
+    for (const f of [{ plan: null, firstPlanJob: planJob("running", 2) }, { accounts: reading }]) {
+      expect(stepOf({ ...f, note: null }, "manager")).toMatchObject({ state: "waiting", reason: "starting" });
+      expect(whatToStart({ ...done(), ...f, note: null }, NOW).manager).toBe(true);
+    }
+    for (const f of everyFacts()) expect(view(f).steps.find((s) => s.id === "manager")!.reason, JSON.stringify(f)).not.toBe("upstream");
+    // With nothing to write from yet, while the first plan is still being written: no_basis, which is true.
+    expect(stepOf({ note: null, plan: null, firstPlanJob: planJob("running", 2), brandRead: false, strategy: false, preferences: prefs([], null) }, "manager")).toMatchObject({ state: "none", reason: "no_basis" });
     expect(stepOf({ note: null, accounts: reading, spent: { insights: false, scan: false, note: true } }, "manager")).toMatchObject({ state: "none", reason: "not_started" });
-    expect(stepOf({ note: null, accounts: reading, brandRead: false, strategy: false, preferences: prefs([], null) }, "manager")).toMatchObject({ state: "none", reason: "no_basis" });
     expect(stepOf({ note: null }, "manager", { manager: "started" })).toMatchObject({ state: "running" });
     for (const status of ["queued", "running", "failed"] as const) expect(stepOf({ note: job(status) }, "manager").state).not.toBe("done");
   });
@@ -248,25 +252,31 @@ describe("each step", () => {
     const slot = (state: string, min: number | null = null) => ({ state, writingAt: min == null ? null : ago(min) });
     const building = (...slots: { state: string; writingAt: string | null }[]) => ({ plan: { building: true, slots } });
     expect(stepOf(building(slot("done"), slot("writing", 1), slot("waiting")), "workspace")).toMatchObject({ state: "running", detail: "Writing your plan's posts" });
+    expect(stepOf(building(slot("writing", 6), slot("failed")), "workspace"), "past 330 s").toMatchObject({ state: "none", reason: "failed" });
     expect(stepOf(building(slot("done"), slot("reviewing"), slot("waiting")), "workspace")).toEqual({ id: "workspace", state: "none", detail: "Your plan is waiting for you", reason: "your_turn", progress: null });
     // A day accepted long ago whose write died, or a plan from before days kept their start: not running.
     expect(stepOf(building(slot("writing", 30), slot("reviewing")), "workspace")).toMatchObject({ state: "none", reason: "your_turn" });
     expect(stepOf(building(slot("writing")), "workspace")).toMatchObject({ state: "none", reason: "failed" });
     expect(stepOf(building(slot("writing", 30), slot("failed")), "workspace")).toMatchObject({ state: "none", reason: "failed", detail: "Your plan stopped before it finished" });
     // The first plan: its plans row is saved only at the end, so its job row says it is being written.
-    expect(stepOf({ plan: null, firstPlanJob: job("running", 2) }, "workspace")).toMatchObject({ state: "running", detail: "Writing your first weekly plan" });
-    expect(stepOf({ plan: null, firstPlanJob: job("running", 2) }, "workspace", {}, false)).toMatchObject({ state: "running" });
-    expect(stepOf({ plan: null, firstPlanJob: job("running", 11) }, "workspace")).toMatchObject({ state: "none", reason: "no_plan" });
+    expect(stepOf({ plan: null, firstPlanJob: planJob("running", 2) }, "workspace")).toMatchObject({ state: "running", detail: "Writing your first weekly plan" });
+    expect(stepOf({ plan: null, firstPlanJob: planJob("running", 2, false) }, "workspace", {}, false)).toMatchObject({ state: "running" });
+    // The routes end at 300 s: past 330 s the job's "running" is dead.
+    expect(stepOf({ plan: null, firstPlanJob: planJob("running", 5) }, "workspace").state).toBe("running");
+    expect(stepOf({ plan: null, firstPlanJob: planJob("running", 6) }, "workspace")).toMatchObject({ state: "none", reason: "no_plan" });
     expect(stepOf({ plan: null, firstPlanJob: job("failed", 2) }, "workspace")).toMatchObject({ state: "none", reason: "no_plan" });
     expect(stepOf({ plan: null, strategy: false }, "workspace")).toEqual({ id: "workspace", state: "none", detail: "No weekly plan yet", reason: "no_plan", progress: null });
   });
 
-  it("trends: waits behind the first plan only while it is really being written and there is no research yet", () => {
+  it("trends: waits behind the first plan only while it is being written by the route that starts the research after it", () => {
     const f: Partial<SetupFacts> = { scan: null, playbookFresh: false, plan: null };
-    expect(stepOf({ ...f, firstPlanJob: job("running", 2) }, "trends")).toMatchObject({ state: "waiting", reason: "upstream" });
-    expect(stepOf({ ...f, firstPlanJob: job("done", 2) }, "trends")).toMatchObject({ state: "none", reason: "not_started" });
-    expect(stepOf({ ...f, firstPlanJob: job("running", 2), niche: null }, "trends")).toMatchObject({ state: "none", reason: "no_niche" });
-    expect(stepOf({ firstPlanJob: job("running", 2) }, "trends").state).toBe("done");
+    expect(stepOf({ ...f, firstPlanJob: planJob("running", 2) }, "trends")).toMatchObject({ state: "waiting", reason: "upstream" });
+    // /api/onboarding/initialize writes the plan but starts its research on its own: nothing waits.
+    expect(stepOf({ ...f, firstPlanJob: planJob("running", 2, false) }, "trends")).toMatchObject({ state: "none", reason: "not_started" });
+    expect(stepOf({ ...f, firstPlanJob: planJob("done", 2) }, "trends")).toMatchObject({ state: "none", reason: "not_started" });
+    expect(stepOf({ ...f, firstPlanJob: planJob("running", 6) }, "trends")).toMatchObject({ state: "none", reason: "not_started" });
+    expect(stepOf({ ...f, firstPlanJob: planJob("running", 2), niche: null }, "trends")).toMatchObject({ state: "none", reason: "no_niche" });
+    expect(stepOf({ firstPlanJob: planJob("running", 2) }, "trends").state).toBe("done");
   });
 });
 
