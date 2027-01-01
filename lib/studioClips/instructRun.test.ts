@@ -142,8 +142,8 @@ describe("the answer is true of the video", () => {
     for (const o of [{}, { noRemake: "remade" as const }]) expect(await run("speed the clips up and blur my face", o)).toMatchObject({ changed: true, skipped: ["The face blur: SOCIA can't blur a face"] });
     // Listed nothing, but its sentence says so.
     s.left = [];
-    for (const reply of ["I can't blur a face here.", "Speeding the clips up. I can't blur a face here.", "Not done: the blur.", "There is no second song in your playlist.", "The blur couldn't be added."]) { s.reply = reply; expect([reply, (await run("speed the clips up and blur my face")).skipped.length]).toEqual([reply, 1]); }
-    for (const reply of ["Speeding every clip up.", "", "Speeding the clips up so nobody gets bored."]) { s.reply = reply; expect([reply, (await run("speed the clips up")).skipped]).toEqual([reply, []]); }
+    for (const reply of ["I can't blur a face here.", "Speeding the clips up. I can't blur a face here.", "Not done: the blur.", "There is no second song in your playlist.", "The blur couldn't be added.", "Sped up the clips but couldn't blur your face.", "Blurring isn't something SOCIA can do.", "The request about clip 2 could not be followed.", "The second song isn't in your playlist."]) { s.reply = reply; expect([reply, (await run("speed the clips up and blur my face")).skipped.length]).toEqual([reply, 1]); }
+    for (const reply of ["Speeding every clip up.", "", "Speeding the clips up so nobody gets bored.", "Muted, so there is no sound now.", "Done. There's no sound on the video now.", "I muted it so it can't be heard.", "Every cut is muted, so it cannot be heard.", "Captions are off, so there are no captions on screen.", "Muting the clips so there's no background noise.", "Moving the text up so it can't cover your face.", "I made the title bigger so it cannot be missed.", "There are no other sounds to change."]) { s.reply = reply; expect([reply, (await run("speed the clips up")).skipped]).toEqual([reply, []]); }
     // A new cut with a part left out is not the whole request either.
     s.ops = [{ op: "regenerate", directive: "shorter" }]; s.left = ["The face blur: SOCIA can't blur a face"];
     expect(await run("make it shorter and blur my face")).toMatchObject({ regenerate: "shorter", skipped: ["The face blur: SOCIA can't blur a face"] });
@@ -152,6 +152,19 @@ describe("the answer is true of the video", () => {
     expect(await run("blur my face")).toMatchObject({ changed: false, skipped: ["The face blur: SOCIA can't blur a face"] });
     s.ops = [{ op: "speed", rate: 2, index: "all" }];
     expect((await run("speed the clips up and blur my face", { noRemake: "first" })).skipped).toEqual([]);
+    s.left = undefined;
+  });
+  it("the storyboard: what it can do is done, and the part that needs a new cut is said to be left", async () => {
+    s.ops = [{ op: "speed", rate: 2, index: "all" }, { op: "regenerate", directive: "asked", ask: "another clip" }]; s.reply = "";
+    const r = await run("Speed it up. Shot 3: use a different clip here.", { noRemake: "later" });
+    expect(r).toMatchObject({ changed: true, regenerate: null, skipped: ["the part that needs a new cut: ask for it in the editor, under Tell SOCIA"] });
+    expect([r.rest, r.edl === edl]).toEqual([undefined, false]);
+  });
+  it("a graphic the designer made after all isn't left out, and a sound beside it is", async () => {
+    s.ops = []; s.reply = ""; s.left = ["The map: nothing here draws a map"]; s.pictures = [[line(keyOf("ten"))]];
+    expect((await run("add an animation of a map")).skipped).toEqual([]);
+    s.left = ["The pop-up sound: there is no such sound"]; s.pictures = [[line(keyOf("ten"))]];
+    expect((await run("add a graphic and a pop-up sound")).skipped).toEqual(s.left);
     s.left = undefined;
   });
   it("after a new cut, no operations and a reason is not done", async () => {

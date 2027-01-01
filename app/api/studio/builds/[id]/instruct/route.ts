@@ -34,7 +34,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
   // typed: the person's own words when the instruction carries more (the editor's settings); "" when SOCIA wrote the request.
   // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now;
   // "remade": it has just been made again for this same request, and only what is left of it is to be done).
-  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first" | "remade"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
+  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first" | "remade" | /** the storyboard, which doesn't start a new cut: the rest is done and that part is said to be left */ "later"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
   // The person's words read only for what must not be seen: no change of the cut was asked for here.
   const only = !instruction && body?.noRemake === "first" && typeof body.own === "string" && Boolean(body.own.trim()) && craftOn(ctx.ownerId);

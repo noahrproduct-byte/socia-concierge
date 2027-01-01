@@ -18,7 +18,7 @@ export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: st
 /**
  * One request carried out on a cut. `typed` is the person's own words when the instruction carries more, "" when SOCIA
  * wrote the request (then no graphics are made); `noRemake` when this cut can't be made again from here. */
-export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first" | "remade"; unseen?: UnseenAsk; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean; /** the requests before this one (askHistory.ts askedBefore) */ earlier?: string }): Promise<InstructRun> {
+export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first" | "remade" | "later"; unseen?: UnseenAsk; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean; /** the requests before this one (askHistory.ts askedBefore) */ earlier?: string }): Promise<InstructRun> {
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
@@ -34,7 +34,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     if (regenerate && args.noRemake === "remade") { done = done.filter((d) => !d.startsWith("SOCIA makes")); regenerate = null; }
     if (regenerate && args.noRemake) {
       for (let i = done.length - 1; i >= 0; i--) if (done[i].startsWith("SOCIA makes")) done.splice(i, 1);
-      skipped.push(args.noRemake === "manual" ? "making the cut again: this is your own edit, which SOCIA doesn't remake. Make that change on the timeline" : "making the cut again: open Tell SOCIA once the cut is made and ask for it there");
+      skipped.push(args.noRemake === "later" ? "the part that needs a new cut: ask for it in the editor, under Tell SOCIA" : args.noRemake === "manual" ? "making the cut again: this is your own edit, which SOCIA doesn't remake. Make that change on the timeline" : "making the cut again: open Tell SOCIA once the cut is made and ask for it there");
       regenerate = null;
     }
     const typed = typeof args.typed === "string" ? args.typed.slice(0, 600) : instruction;
@@ -48,7 +48,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // A new cut is made from the stored video, so a graphic or a smaller change put on it now would be lost with it, and
     // the cut's own model makes no graphics. The cut comes first; the rest is carried out on the new one.
     if (regenerate && !args.noRemake && (!sameVideo(args.edl, edl) || graphicsAsked.length || asksForGraphic(typed))) {
-      return { edl: args.edl, reply: "", done: done.filter((d) => d.startsWith("SOCIA makes")), skipped: [], regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), rest: true, changed: true, ...(unseen ? { unseen } : {}) };
+      return { edl: args.edl, reply: "", done: done.filter((d) => d.startsWith("SOCIA makes")), skipped: [...left], regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), rest: true, changed: true, ...(unseen ? { unseen } : {}) };
     }
     // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
     // they go on the cut with the rest, so the request changes the video rather than being answered.
@@ -97,9 +97,11 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // A part the model left out is not done, whatever else was: from its list, or from its sentence when it listed nothing.
     // Not for the make screen's brief, which has its own account of what was made.
     if (args.noRemake !== "first" && args.typed !== "") {
-      const out = left.length ? left : changed || args.noRemake === "remade" ? saidLeft(reply) : [];
+      const out = left.length ? left : changed || args.noRemake === "remade" ? saidLeft(reply, changed) : [];
       // The motion designer was asked after the model gave up on the graphic: made, it isn't left out.
-      for (const x of out) if (!skipped.includes(x) && !(designerAsked && sec != null && new RegExp(GRAPHIC, "i").test(x))) skipped.push(x);
+      const oneThing = !/\b(?:and|then|also|plus)\b|[,;]/i.test(typed);
+      const made = (x: string) => designerAsked && sec != null && (oneThing || (new RegExp(`${GRAPHIC}|\\banimat(?:e|ing)\\b`, "i").test(x) && !/\b(?:sounds?|music|songs?|audio)\b/i.test(x)));
+      for (const x of out) if (!skipped.includes(x) && !made(x)) skipped.push(x);
     }
     if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); 
       // What is left after a new cut may be nothing at all, and that is the whole request done, not something missed.
@@ -109,7 +111,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
 }
 
 /** What the model is told when the cut has just been made again for the same request. */
-const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left. A part that can't be done on it goes in left.";
+const REMADE = "The cut below has just been made again for this request, so its order, length, pace and choice of shots are finished: never use regenerate, and leave the shots as they are. Do only what is left of the request on this cut: a graphic or animation, text, captions, sound, colour. ops is [] when nothing is left. A part that can't be done on it goes in left; what the new cut was for (its length, order, pace, shots) never does.";
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 
@@ -131,9 +133,13 @@ export function asksForGraphic(said: string): boolean {
   return (ADDS.test(wanted) || WANTS.test(wanted) || new RegExp(`${TOLD}\\banimate\\b`, "i").test(wanted)) && !/\bcaptions?\b/i.test(wanted);
 }
 
-/** The sentences of a reply that say something was left out. Pure. */
-export function saidLeft(reply: string): string[] {
-  return reply.replace(/[’‘]/g, "'").split(/(?<=[.!?])\s+/).filter((x) => /^not done\b|\b(?:i|we|socia|it)(?:'m| am| is| was| were)?\s+(?:can(?:no|')t|cannot|can not|couldn't|could not|not able|unable|wasn't able)\b|\b(?:can't|cannot|couldn't) be (?:done|made|added|changed)\b|\bthere(?:'s| is| are| was| were)(?: no\b|n't (?:a|an|any)\b)(?! (?:more|other|further|need|changes?)\b)/i.test(x)).map((x) => x.replace(/^not done:\s*/i, "").trim()).filter(Boolean);
+const CANT = "(?:can(?:no|')t|cannot|can not|couldn't|could not|(?:am |'m |is |was |were )?(?:not able|unable)|wasn't able|isn't able)";
+const OWN = "(?:playlist|clips?|footage|library)";
+// The model owning up to a part it didn't do. How the video is now is not that: "muted, so it can't be heard", "there's no sound now".
+const OWNS_UP = new RegExp(`^not done\\b|^(?:(?!\\b(?:so|because|until|unless|where|which)\\b).)*?(?:\\b(?:i|we|socia)\\s*${CANT}\\b|\\bbut\\s+(?:it\\s+)?${CANT}\\b|\\b(?:can't|cannot|couldn't|could not)\\s+be\\s+(?:done|made|added|found|followed)\\b|\\b(?:isn't|is not|not)\\s+something\\s+(?:i|we|socia)\\s+can\\b|\\bthere(?:'s| is| are| was| were)\\s+no\\b.*\\bin\\s+(?:your|the)\\s+${OWN}\\b(?!\\s+now)|\\b(?:isn't|is not|aren't)\\s+in\\s+(?:your|the)\\s+${OWN}\\b|\\b${OWN}\\s+(?:has|have)\\s+no\\b)`, "i");
+/** The sentences of a reply that say something was left out. `changed`: whether the video changed; when it didn't, "there is no music on it" is a reason too. Pure. */
+export function saidLeft(reply: string, changed = true): string[] {
+  return reply.replace(/[’‘]/g, "'").split(/(?<=[.!?])\s+/).filter((x) => OWNS_UP.test(x) || (!changed && /^there(?:'s| is| are| was| were)\s+no\b(?!\s+(?:more|other|further|need|changes?)\b)/i.test(x))).map((x) => x.replace(/^not done:\s*/i, "").trim()).filter(Boolean);
 }
 
 /** Why nothing was done, when the model did nothing: its sentence only when it is a reason, never one that says it is doing it. Pure. */

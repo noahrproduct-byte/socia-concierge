@@ -41,7 +41,7 @@ export async function waitForCut(buildId: string, gone: () => boolean): Promise<
   }
   return null;
 }
-const newId = () => `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export const newId = () => `ask-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const post = async <T,>(url: string, body: unknown): Promise<{ ok: boolean; reached: boolean; data: (T & { error?: string }) | null }> => {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   return { ok: Boolean(res?.ok), reached: Boolean(res), data: res ? ((await res.json().catch(() => null)) as (T & { error?: string }) | null) : null };
@@ -138,7 +138,8 @@ export function useAskSocia(o: {
         const more = await post<InstructReply>(`${url}/instruct`, { instruction: said, edl: edlRef.current, noRemake: "remade" });
         const k = more.ok ? more.data : null;
         if (!k?.edl) { setResult({ state: "partly", line: REST_LEFT }); return "partly"; }
-        const left = k.skipped.filter((x) => !x.startsWith("already that way"));
+        // What was left out the first time still is, unless the second says more about it.
+        const now = k.skipped.filter((x) => !x.startsWith("already that way")), left = now.length ? now : j.skipped;
         return store(k, { ...entry, state: left.length ? "partly" : "done", done: [CUT_DONE, ...k.done], left });
       }
       if (!j.changed) return nothing(j.skipped);
