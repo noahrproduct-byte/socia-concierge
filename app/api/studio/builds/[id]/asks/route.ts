@@ -19,9 +19,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   const body = (await req.json().catch(() => null)) as { entry?: unknown; before?: unknown; id?: unknown } | null;
-  const entry = cleanAsk(body?.entry), before = typeof body?.before === "string" ? body.before : null;
+  // Only a request that left the video as it was: one that changed it is written by the save that did.
+  const sent = cleanAsk(body?.entry), entry = sent?.state === "nothing" ? sent : null;
+  const before = typeof body?.before === "string" ? body.before : null;
   const own = typeof body?.id === "string" && /^[\w-]{6,40}$/.test(body.id) ? body.id : null;
-  if (!(entry && entry.state === "nothing") && !(before && own)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  if (body?.entry !== undefined ? !entry : !(before && own)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   const wsId = ctx.workspace?.id ?? null;
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, wsId, id);

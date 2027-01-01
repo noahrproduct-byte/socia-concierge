@@ -14,7 +14,7 @@ describe("graphics asked for back to back (2026-12-11)", () => {
     const clips = [0, 1, 2, 3, 4, 5].map((i) => ({ id: `c${i}`, durationSec: 5, position: i }));
     const edl = validateEdl({ segments: clips.map((c) => ({ clipId: c.id, in: 0, out: 2 })) } as never, clips as never).edl;
     const got = await askedGraphics(edl, {}, "a number from 1 to 6 on each clip", "a number from 1 to 6 on each clip", "owner", {});
-    expect(got.made).toBe(6);
+    expect(got.on).toHaveLength(6);
     expect(got.scenes.map((s) => [s.text, s.atSec, s.dur])).toEqual([["1", 0, 2], ["2", 2, 2], ["3", 4, 2], ["4", 6, 2], ["5", 8, 2], ["6", 10, 3]]);
   });
 });

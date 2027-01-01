@@ -17,6 +17,9 @@ describe("the history of requests", () => {
     expect(cleanAsk({ ...ask("ask-0001"), state: "great" })).toBeNull();
     expect(cleanAsk({ ...ask("ask-0001"), id: "<b>" })).toBeNull();
     expect(cleanAsk(null)).toBeNull();
+    // Half an emoji can't be stored.
+    expect(cleanAsk({ ...ask("ask-0001"), said: `${"a".repeat(599)}🍕🍕` })?.said.endsWith("a🍕")).toBe(true);
+    expect(cleanAsk({ ...ask("ask-0001"), said: "a\ud83c\u0000b" })?.said).toBe("a b");
   });
   it("holds the newest, and the same request once", () => {
     let list: AskEntry[] = [];

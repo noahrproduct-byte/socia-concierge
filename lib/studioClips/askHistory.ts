@@ -1,4 +1,5 @@
 import type { EdlScene } from "./scenes";
+import { LEGACY_STYLE } from "./style";
 import type { Edl } from "./types";
 
 // What the person asked SOCIA to change on this video, and what came of it: the history under "Tell SOCIA what to
@@ -23,7 +24,8 @@ export type AskEntry = {
 
 export const ASKS_MAX = 30;
 const STATES = ["done", "partly", "nothing", "back"] as const;
-const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+// Cut by whole characters: half an emoji, or a control character, can't be stored in the database.
+const line = (v: unknown, max: number) => (typeof v === "string" ? [...v.replace(/[\s\u0000-\u001f]+/g, " ").replace(/\p{Cs}/gu, "").trim()].slice(0, max).join("") : "");
 const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => line(x, 300)).filter(Boolean).slice(0, 12) : []);
 
 /** An entry from the browser or stored JSON, bounded; null when it isn't one. */
@@ -33,7 +35,7 @@ export function cleanAsk(raw: unknown): AskEntry | null {
   const said = line(r.said, 600);
   if (!said || !STATES.includes(r.state as AskEntry["state"])) return null;
   const at = typeof r.at === "string" && !Number.isNaN(Date.parse(r.at)) ? new Date(r.at).toISOString() : new Date(0).toISOString();
-  return { id: r.id, at, said, state: r.state as AskEntry["state"], done: list(r.done), left: list(r.left), ...(typeof r.sec === "number" && Number.isFinite(r.sec) && r.sec >= 0 ? { sec: Math.round(r.sec * 10) / 10 } : {}) };
+  return { id: r.id, at, said, state: r.state as AskEntry["state"], done: list(r.done), left: list(r.left), ...(typeof r.sec === "number" && Number.isFinite(r.sec) && r.sec >= 0 && r.sec < 3600 ? { sec: Math.round(r.sec * 10) / 10 } : {}) };
 }
 
 /** The requests on a cut, oldest first. */
@@ -47,12 +49,22 @@ const bare = ({ id: _id, ...s }: EdlScene) => JSON.stringify(s, Object.keys(s).s
 const mark = (s: EdlScene) => [s.kind, s.fx ?? "", s.text ?? "", s.label ?? "", s.atSec ?? "", s.atSec == null ? s.key : ""].join("|");
 
 // What a request can change in the finished video. Records (notes, the check, this list) are not the video.
-const SEEN = ["segments", "text", "captions", "captionsOff", "captionOverrides", "captionPlaces", "style", "theme", "music", "soundtrack", "audioMix", "voiceover", "cleanSound", "endCard", "lowerThird", "stopwatch", "logo", "finish", "broll", "covers", "emphasis", "scenesSound", "scenesSkin", "scenesBehind", "scenesSplit", "scenesFocus", "width", "height", "caption", "cta", "textLook"] as const;
+const SEEN = ["text", "captions", "captionsOff", "captionOverrides", "captionPlaces", "theme", "music", "soundtrack", "audioMix", "voiceover", "cleanSound", "endCard", "lowerThird", "stopwatch", "logo", "finish", "broll", "covers", "emphasis", "scenesSound", "scenesSkin", "scenesBehind", "scenesSplit", "scenesFocus", "width", "height", "caption", "cta", "textLook"] as const;
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v);
+
+/** A shot as it is seen and heard: what means the same is the same ("1x", "no zoom", full volume and a plain cut are how a shot is without them). */
+const shot = (s: Edl["segments"][number]) => {
+  const { id: _i, note: _n, role: _r, volume, transition, motion, ...rest } = s as Edl["segments"][number] & { note?: unknown; role?: unknown };
+  const { locked: _l, speed, ...moves } = (motion ?? {}) as Record<string, unknown> & { speed?: { rate?: number } };
+  const moving = { ...moves, ...(speed && speed.rate !== 1 ? { speed } : {}) };
+  return { ...rest, volume: volume ?? 1, transition: transition ?? "cut", motion: Object.keys(moving).length ? moving : null };
+};
+/** The style as it is drawn: a stored cut without one, or missing a value, has the look it always had (style.ts LEGACY_STYLE). */
+const look = (e: Edl) => ({ ...LEGACY_STYLE, ...e.style, captions: { ...LEGACY_STYLE.captions, ...e.style?.captions } });
 
 /** Whether two cuts are the same video. */
 export function sameVideo(a: Edl, b: Edl): boolean {
-  const of = (e: Edl) => JSON.stringify([...SEEN.map((k) => sorted((e as unknown as Record<string, unknown>)[k] ?? null)), (e.scenes ?? []).map((s) => bare(s))]);
+  const of = (e: Edl) => JSON.stringify([sorted(e.segments.map(shot)), sorted(look(e)), ...SEEN.map((k) => sorted((e as unknown as Record<string, unknown>)[k] ?? null)), (e.scenes ?? []).map((s) => bare(s))]);
   return of(a) === of(b);
 }
 

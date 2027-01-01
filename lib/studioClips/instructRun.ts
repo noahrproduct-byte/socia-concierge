@@ -75,10 +75,13 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
         console.error("[studio] instruct graphics:", e instanceof Error ? e.message : e);
         return null;
       });
-      if (made && made.made > 0) {
+      if (made && made.on.length > 0) {
         edl = { ...edl, scenes: made.scenes };
-        sec = made.at[0];
-        done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added at ${made.at.map(clock).join(", ")}: ${ask}`);
+        sec = made.on[0].sec;
+        // What is on the video, by its own words; what was asked for only where a graphic has none.
+        done.push(...made.on.map((g) => `graphic added at ${clock(g.sec)}: ${g.text ? `"${g.text}"` : ask}`));
+        const short = Math.max(otherAsks.length, made.designed) - made.on.length;
+        if (short > 0) skipped.push(`${short === 1 ? "one graphic" : `${short} graphics`} didn't make it onto the video (you asked for: ${ask}). There was no room at that moment, or it couldn't be drawn there. Ask for ${short === 1 ? "it" : "them"} at another moment`);
         if (made.replaced) done.push(`took off ${made.replaced} older graphic${made.replaced === 1 ? "" : "s"} to make room`);
       } else {
         graphicsLeft = true;
@@ -89,7 +92,7 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // Changed only when the video is: a step that found nothing to do ("there was no music") is not a change, and the
     // model's sentence about what it is doing is never shown over a video that stayed as it was.
     const changed = Boolean(regenerate) || !sameVideo(args.edl, edl);
-    if (!changed) { skipped.push(...done.splice(0)); if (!skipped.length) skipped.push(whyNot(reply)); }
+    if (!changed) { skipped.push(...done.splice(0).map((d) => `already that way: ${d}`)); if (!skipped.length) skipped.push(whyNot(reply)); }
     const said = !changed ? "Nothing changed." : graphicsLeft || skipped.length ? "Done, except what is listed below." : reply || "Done.";
     return { edl: changed ? edl : args.edl, reply: said, done, skipped, regenerate, ...(regenerate && regenerateAsk ? { regenerateAsk } : {}), changed, ...(changed && sec != null ? { sec } : {}), ...(unseen ? { unseen } : {}) };
 }

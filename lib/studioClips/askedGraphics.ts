@@ -1,4 +1,4 @@
-import { sceneSpans, tokens, withPictures, type EdlScene } from "./scenes";
+import { sanitizeScenes, sceneSpans, tokens, withPictures, type EdlScene } from "./scenes";
 import { coverNote } from "./oneClip";
 import { FPS, timeline } from "./timeline";
 import { picturesFor, type SaidWord } from "./visualsModel";
@@ -27,20 +27,23 @@ export function saidIn(edl: Edl, words: Words): SaidWord[] {
 
 /**
  * The cut's scenes with the graphics asked for added: new ones win a clash with an older card,
- * an older picture or effect stays unless a new one lands on it. `made` is how many new
- * graphics the finished video really shows (0 when nothing asked for could be shown), `at` the second each comes on,
- * `replaced` how many older graphics gave way to them.
+ * an older picture or effect stays unless a new one lands on it. `on` is the new graphics
+ * the finished video really shows, in order (none when nothing asked for could be shown); `designed` how many there
+ * were to show; `replaced` how many older graphics gave way to them.
  */
 /** `ask` is what to make (it may be SOCIA's summary of the request); `typed` is the person's own words, the only typed source of a figure or line. */
-export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; made: number; at: number[]; replaced: number }> {
+export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; on: { sec: number; text: string }[]; designed: number; replaced: number }> {
   const tl = timeline(edl), cutSec = tl.durationSec, said = saidIn(edl, words);
   const design = (note: string) => picturesFor(said, ask + coverNote(edl) + note, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   // What the video can really show: a graphic the player would leave out is never put on the cut and counted as made.
-  const showable = (list: EdlScene[]) => list.map((s) => fits(edl, s, words, cutSec)).filter((s): s is EdlScene => {
-    const [sp] = s ? sceneSpans({ ...edl, scenes: [s] }, words) : [];
-    return Boolean(sp) && isDrawn(edl, sp, tl.segments);
+  // Each is read as the save reads it (sanitizeScenes), so one the save would change or refuse is never counted either.
+  const clipIds = new Set(edl.segments.map((s) => s.clipId));
+  const showable = (list: EdlScene[]) => list.flatMap((s) => {
+    const [kept] = sanitizeScenes([fits(edl, s, words, cutSec)], clipIds) ?? [];
+    const [sp] = kept ? sceneSpans({ ...edl, scenes: [kept] }, words) : [];
+    return sp && isDrawn(edl, sp, tl.segments) ? [kept] : [];
   });
-  const none = { scenes: edl.scenes ?? [], made: 0, at: [], replaced: 0 };
+  const none = { scenes: edl.scenes ?? [], on: [], designed: 0, replaced: 0 };
   const first = await design("");
   let fresh = showable(first);
   // Everything it chose was something this video can't show: asked once more, told which those are.
@@ -77,14 +80,14 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   // Counted on the cut as it now is, not on what was sent to it.
   const like = (s: EdlScene) => JSON.stringify([s.kind, s.fx, s.text, s.label, s.atSec, s.key, s.dur]);
   const mineNow = new Set(shown.map(like)), now = sceneSpans({ ...edl, scenes }, words);
-  const at = now.filter((sp) => mineNow.has(like(sp.scene))).map((sp) => Math.round((sp.from / FPS) * 10) / 10);
-  if (!at.length) return none;
-  return { scenes, made: at.length, at, replaced: Math.max(0, sceneSpans(edl, words).length - (now.length - at.length)) };
+  const on = now.filter((sp) => mineNow.has(like(sp.scene))).map((sp) => ({ sec: Math.round((sp.from / FPS) * 10) / 10, text: (sp.scene.text || sp.scene.label || "").replace(/\s+/g, " ").trim() }));
+  if (!on.length) return none;
+  return { scenes, on, designed: Math.max(first.length, fresh.length), replaced: Math.max(0, sceneSpans(edl, words).length - (now.length - on.length)) };
 }
 
 /** A graphic that would start too near the end to be seen starts early enough to be; anything else is as it was. */
 function fits(edl: Edl, s: EdlScene, words: Words, cutSec: number): EdlScene {
-  if (sceneSpans({ ...edl, scenes: [s] }, words).length || s.kind === "steps" || s.kind === "logo") return s;
+  if (sceneSpans({ ...edl, scenes: [s] }, words).length || s.kind === "steps" || s.kind === "sequence" || s.kind === "logo") return s;
   const start = s.atSec ?? tokens(edl, words).filter((t) => t.key === s.key).map((t) => t.startMs / 1000)[0];
-  return start == null || cutSec < 1.5 ? s : { ...s, atSec: Math.round(Math.max(0, cutSec - Math.min(s.dur, 2.5)) * 10) / 10 };
+  return start == null || cutSec < 1.5 ? s : { ...s, key: "", atSec: Math.round(Math.max(0, cutSec - Math.min(s.dur, 2.5)) * 10) / 10 };
 }

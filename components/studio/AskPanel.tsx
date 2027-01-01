@@ -71,6 +71,7 @@ export default function AskPanel({ canEdit, busy, asking, error, asks, canGoBack
           className="sd-ask-input"
           rows={2}
           value={text}
+          maxLength={600}
           placeholder={listening ? "Listening…" : `For example: ${EXAMPLES[Math.floor(Date.now() / 60000) % EXAMPLES.length]}`}
           disabled={locked && !listening}
           aria-label="What to change"
