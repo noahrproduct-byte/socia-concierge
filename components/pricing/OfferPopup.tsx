@@ -11,7 +11,7 @@ import { Button, ButtonLink, Dialog } from "@/components/system";
 import { useIntroState } from "@/components/intro/introState";
 import { START_HREF } from "@/lib/signups";
 import { OFFER_CREDITS, OFFER_FINE, OFFER_MONTHS, OFFER_PERCENT_OFF, OFFER_TERMS, clockText } from "@/lib/visitOffer";
-import { nextView, popupShown, rememberPopup, type PopupView } from "./offerPopupState";
+import { nextView, popupShown, rememberPopup, timeUp, type PopupView } from "./offerPopupState";
 import { useSecondsLeft, useVisitOffer } from "./visitOfferClock";
 import "./launch.css";
 
@@ -19,18 +19,19 @@ export const POPUP_TITLE = `First-visit offer: ${OFFER_PERCENT_OFF}% off your fi
 export const POPUP_ENDED_TITLE = "The first-visit offer has ended";
 export const POPUP_ENDED_TEXT = "The time to create an account ran out. Plans are at the standard price.";
 
-/** What the pop-up says while the offer is open. */
+/** What the pop-up says while the offer is open: the clock, with the offer's terms beside it as everywhere else. */
 export function OfferPopupBody({ seconds, onClose }: { seconds: number; onClose: () => void }) {
   return (
     <>
       <p className="ln-pop-time">
         Time left to create your account: <span role="timer" aria-live="off" className="ln-clock">{clockText(seconds)}</span>
       </p>
-      <p className="ln-pop-text">{OFFER_TERMS[0]}</p>
+      <ul className="ln-pop-list" aria-label="First-visit offer terms">
+        {OFFER_TERMS.map((t) => <li key={t}>{t}</li>)}
+      </ul>
       <details className="ln-pop-terms">
-        <summary>All terms</summary>
+        <summary>More terms</summary>
         <ul>
-          {OFFER_TERMS.slice(1).map((t) => <li key={t}>{t}</li>)}
           <li>{OFFER_CREDITS}</li>
           <li>{OFFER_FINE}</li>
         </ul>
@@ -47,7 +48,7 @@ export function OfferPopupBody({ seconds, onClose }: { seconds: number; onClose:
 export function OfferPopupEnded({ onClose }: { onClose: () => void }) {
   return (
     <>
-      <p className="ln-pop-text">{POPUP_ENDED_TEXT}</p>
+      <p className="ln-pop-text" role="status">{POPUP_ENDED_TEXT}</p>
       <div className="s-dialog-actions">
         <Button variant="secondary" onClick={onClose}>Close</Button>
       </div>
@@ -61,20 +62,26 @@ export default function OfferPopup({ afterIntro = false }: { afterIntro?: boolea
   const seconds = useSecondsLeft();
   const intro = useIntroState();
   const [view, setView] = useState<PopupView>("closed");
-  // What it last said, kept while it fades out.
+  // What it last said, kept while it fades out: the ended text, and the last time the clock showed.
   const [ended, setEnded] = useState(false);
-  const lastSeconds = useRef(Number.POSITIVE_INFINITY);
+  const [drawn, setDrawn] = useState(0);
+  // When the clock was last read, on both of the browser's clocks (as visitOfferClock.ts measures time).
+  const read = useRef<{ seconds: number; wall: number; steady: number } | null>(null);
 
   const open = offer?.status === "open";
   const endsAt = offer?.status === "open" ? offer.endsAt : null;
   const pageClear = !afterIntro || intro === "done";
+  if (open && seconds !== drawn) setDrawn(seconds);
 
   useEffect(() => {
-    if (open) lastSeconds.current = seconds;
+    if (open) read.current = { seconds, wall: Date.now(), steady: performance.now() };
   }, [open, seconds]);
 
   useEffect(() => {
-    const next = nextView(view, { offerOpen: open, shown: endsAt !== null && popupShown(endsAt), pageClear, lastSeconds: lastSeconds.current });
+    const r = read.current;
+    // The steady clock can stop while a device sleeps and the wall clock can be set back, so the longer one counts.
+    const ranOut = r !== null && timeUp(r.seconds, Math.max(Date.now() - r.wall, performance.now() - r.steady));
+    const next = nextView(view, { offerOpen: open, shown: endsAt !== null && popupShown(endsAt), pageClear, ranOut });
     if (next === view) return;
     if (next === "open" && endsAt !== null) rememberPopup(endsAt);
     if (next !== "closed") setEnded(next === "ended");
@@ -90,7 +97,7 @@ export default function OfferPopup({ afterIntro = false }: { afterIntro?: boolea
       width={480}
       className="ln-pop"
     >
-      {ended ? <OfferPopupEnded onClose={close} /> : <OfferPopupBody seconds={seconds} onClose={close} />}
+      {ended ? <OfferPopupEnded onClose={close} /> : <OfferPopupBody seconds={drawn} onClose={close} />}
     </Dialog>
   );
 }

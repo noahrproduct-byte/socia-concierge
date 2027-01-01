@@ -8,9 +8,6 @@
 /** closed: not on screen. open: the offer with its clock. ended: it was open when the time ran out. */
 export type PopupView = "closed" | "open" | "ended";
 
-/** The clock reads this many seconds or fewer on its last tick before the offer goes. */
-export const ENDED_WITHIN_SECONDS = 3;
-
 export type PopupFacts = {
   /** The server says this visitor's offer is open (visitOfferClock.ts useVisitOffer). */
   offerOpen: boolean;
@@ -18,8 +15,8 @@ export type PopupFacts = {
   shown: boolean;
   /** Nothing covers the page: no intro film is due here, or it is over. */
   pageClear: boolean;
-  /** Whole seconds the clock read the last time the offer was open. */
-  lastSeconds: number;
+  /** The offer's own time is up (timeUp), as against an offer that went with time still on its clock. */
+  ranOut: boolean;
 };
 
 /** What the pop-up is next. Pure. Closing it by hand is the caller's own step to "closed". */
@@ -27,8 +24,20 @@ export function nextView(view: PopupView, f: PopupFacts): PopupView {
   if (view === "closed") return f.offerOpen && !f.shown && f.pageClear ? "open" : "closed";
   if (view === "ended") return "ended";
   if (f.offerOpen) return "open";
-  // The offer went with time still on the clock: it was claimed or used elsewhere, or the server couldn't be asked.
-  return f.lastSeconds <= ENDED_WITHIN_SECONDS ? "ended" : "closed";
+  // With time still on the clock the offer was claimed or used elsewhere, or the server couldn't be asked.
+  return f.ranOut ? "ended" : "closed";
+}
+
+/** The clock is read a moment after it changes, so a reading can be this much younger than the second it shows. */
+const READ_LAG_MS = 250;
+
+/**
+ * Whether the offer's time is up, from the last time its clock was read: it showed `seconds` whole seconds,
+ * `ageMs` ago. How long ago counts, not what was last drawn: a page that slept through the end (a phone
+ * switched to another app) never drew its last seconds.
+ */
+export function timeUp(seconds: number, ageMs: number): boolean {
+  return ageMs + READ_LAG_MS >= seconds * 1000;
 }
 
 const KEY = "socia:offer-popup";

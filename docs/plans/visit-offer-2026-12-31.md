@@ -582,8 +582,19 @@ unchanged; this adds one more place they are shown.
   page behind it. Remembered per offer in the browser's storage, and on the page itself when storage is blocked.
 - [x] The time left is the server's clock, as plain text. If it runs out while the pop-up is open, the pop-up says
   so ("The first-visit offer has ended") instead of vanishing under a press meant for its button.
-- [x] The first term is shown; the others open under "All terms" in the pop-up.
-- [ ] Sentinel and qa.
+- [x] The offer's three terms are shown beside the clock, as everywhere else; the credits and the fine print open
+  under "More terms".
+- [x] First check (d351cbd3). qa: PASS on all ten items (tsc 0, eslint 0, 154 targeted tests, build 0; opens once on
+  both pages at 1280 and 375, never for launch, off, over, taken, claimed, expired or a failed request; waits for
+  the intro film, also when skipped or with reduced motion; keyboard stays inside; fits at 320x640 and 844x390;
+  with the clock not moved the pages match main). Sentinel: FAIL on one point, with two should-fix findings.
+- [x] Fix (must): when the page slept through the end of the time (a phone switched to another app), the pop-up
+  faded away instead of saying the offer ended. Whether the time is up is now worked out from when the clock was
+  last read, not from the last second drawn (`timeUp`).
+- [x] Fix (should): only the first term was visible beside "Sign up free". All three are now.
+- [x] Fix (should): the clock read 0:00 while the pop-up closed for another reason. It now keeps the last time it
+  showed. The ended text is a status for screen readers.
+- [ ] Recheck by sentinel and qa.
 
 Anti-slop, written reasons: a pop-up on arrival interrupts the page (section 4, "modal when inline would be
 simpler", P2). It stays because Noah asked for it by name, it opens once, closes in one action and hides nothing
@@ -591,6 +602,6 @@ the page doesn't also show. The countdown is not fake urgency (section 17.2): it
 the offer really ends with it, and it does not come back.
 
 Checked by hand in the built-in browser on a local server with its clock moved to January 21, 2027 and
-`/api/offer` answered in the page (no local Stripe coupon): opens once, all terms open, Escape and "Not now" close
+`/api/offer` answered in the page (no local Stripe coupon): opens once, the folded terms open, Escape and "Not now" close
 it, the same offer after a reload does not reopen it, the ended state shows at 0:00, 375px and desktop. Not checked:
 a real server answer, the intro film before it, dark mode, Safari or a real phone.

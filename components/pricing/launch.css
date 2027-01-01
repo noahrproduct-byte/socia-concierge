@@ -152,6 +152,7 @@
    homepage's. The time left is plain text here too. */
 .ln-pop-time { margin: var(--sp-3) 0 var(--sp-2); font-size: var(--fs-section); line-height: var(--lh-section); color: var(--ink); }
 .ln-pop-text { margin: 0 0 var(--sp-3); font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
+.ln-pop-list { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: 0; list-style: none; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
 .ln-pop-terms { margin: 0 0 var(--sp-5); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--ink-2); }
 .ln-pop-terms summary { width: fit-content; cursor: pointer; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink); }
 .ln-pop-terms summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
