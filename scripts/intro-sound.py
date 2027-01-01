@@ -1,6 +1,6 @@
 # The first-run intro film's sound (components/intro/SociaIntro.tsx), timed to
-# T there. Drawn like the welcome film (scripts/welcome-sound.py), so it is
-# scored the same way and from the same recordings (scripts/intro-sound/):
+# T there. Scored from the recordings in scripts/intro-sound/ (the welcome uses
+# them too, scripts/welcome-setup-sound.py):
 # recorded instruments only, no synthesised tones, no wind, noise or whooshes
 # (Noah, 2026-11-12). Rerun this when T in SociaIntro.tsx changes.
 #   uv run --with numpy python scripts/intro-sound.py   (needs ffmpeg on the PATH)

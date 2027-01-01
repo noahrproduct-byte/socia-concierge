@@ -1,0 +1,133 @@
+// The welcome's sound (WelcomeSetup.tsx): an opening, a quiet bed that loops while SOCIA works, and a ready chord,
+// made by scripts/welcome-setup-sound.py. It never holds the welcome up: if a file doesn't load or the browser won't
+// play it, the welcome runs without it (or without that piece).
+
+/** Where the bed's loop lies in setup-bed.mp3: mirrors BED_PAD and BED_LOOP in the script. */
+const BED_PAD = 0.5;
+const BED_LOOP = 12;
+const BED_GAIN = 0.9;
+
+export type SetupSound = {
+  /** Starts the opening from `at` seconds in, and the bed under it. False when the browser is waiting for a tap. */
+  play: (at: number) => Promise<boolean>;
+  /** The ready chord; the bed lets go under it. Once. */
+  ready: () => void;
+  /** A hidden tab: silence now, `play` again later. */
+  pause: () => void;
+  /** Fades everything out and lets go. */
+  end: (fadeSec?: number) => void;
+};
+
+const FILES = { open: "/welcome/setup-open.mp3", bed: "/welcome/setup-bed.mp3", ready: "/welcome/setup-ready.mp3" };
+
+export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | null> {
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return null;
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new Ctx();
+    const a = ctx;
+    const get = async (src: string) => {
+      try {
+        const res = await fetch(src, { signal });
+        return res.ok ? await a.decodeAudioData(await res.arrayBuffer()) : null;
+      } catch {
+        return null;
+      }
+    };
+    const [open, bed, chord] = await Promise.all([get(FILES.open), get(FILES.bed), get(FILES.ready)]);
+    if (!open && !bed && !chord) {
+      void a.close().catch(() => {});
+      return null;
+    }
+    const master = a.createGain();
+    master.connect(a.destination);
+    const bedGain = a.createGain();
+    bedGain.gain.value = BED_GAIN;
+    bedGain.connect(master);
+
+    let opening: AudioBufferSourceNode | null = null;
+    let looping: AudioBufferSourceNode | null = null;
+    let readied = false;
+    let ended = false;
+    const stop = (n: AudioBufferSourceNode | null) => {
+      if (!n) return;
+      n.onended = null;
+      try {
+        n.stop();
+      } catch {
+        /* never started */
+      }
+    };
+    const close = () => void a.close().catch(() => {});
+
+    return {
+      play: async (at) => {
+        if (ended) return true;
+        const asked = performance.now();
+        // A blocked browser leaves resume() waiting for a tap, so it is not waited for past a moment.
+        await Promise.race([a.resume().catch(() => {}), new Promise((r) => setTimeout(r, 120))]);
+        if (a.state !== "running") return false;
+        if (ended) return true;
+        // Already playing (a press and its click both asked): it carries on, not started twice.
+        if (opening || looping) return true;
+        const from = Math.max(0, at + (performance.now() - asked) / 1000);
+        if (open && from < open.duration) {
+          opening = a.createBufferSource();
+          opening.buffer = open;
+          opening.connect(master);
+          opening.start(0, from);
+          opening.onended = () => {
+            opening = null;
+          };
+        }
+        if (bed && !readied) {
+          looping = a.createBufferSource();
+          looping.buffer = bed;
+          looping.loop = true;
+          looping.loopStart = BED_PAD;
+          looping.loopEnd = BED_PAD + BED_LOOP;
+          looping.connect(bedGain);
+          // It comes up under the opening, from the opening's second second.
+          const inAt = Math.max(0, 2 - from);
+          bedGain.gain.setValueAtTime(0, a.currentTime);
+          bedGain.gain.setTargetAtTime(BED_GAIN, a.currentTime + inAt, 1.2);
+          looping.start(0, BED_PAD + (from % BED_LOOP));
+        }
+        return true;
+      },
+      ready: () => {
+        if (ended || readied) return;
+        readied = true;
+        bedGain.gain.setTargetAtTime(0, a.currentTime, 0.8);
+        const l = looping;
+        looping = null;
+        if (l) l.stop(a.currentTime + 4);
+        if (chord && a.state === "running") {
+          const n = a.createBufferSource();
+          n.buffer = chord;
+          n.connect(master);
+          n.start();
+        }
+      },
+      pause: () => {
+        stop(opening);
+        stop(looping);
+        opening = looping = null;
+      },
+      end: (fadeSec = 0.4) => {
+        if (ended) return;
+        ended = true;
+        master.gain.setTargetAtTime(0, a.currentTime, fadeSec / 4);
+        setTimeout(() => {
+          stop(opening);
+          stop(looping);
+          close();
+        }, fadeSec * 1000 + 100);
+      },
+    };
+  } catch {
+    if (ctx) void ctx.close().catch(() => {});
+    return null;
+  }
+}
