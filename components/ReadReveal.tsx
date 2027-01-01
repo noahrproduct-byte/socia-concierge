@@ -3,7 +3,7 @@
 // The moment SOCIA finishes reading a newly connected account (onboarding).
 // One orchestrated reveal of what it actually measured, never a progress show:
 // a scale sweeps across and each tick that lights is one post SOCIA read,
-// grouped by format; the follower count rises into place (the final number
+// grouped by format; the biggest true number (their best post against their usual, else followers) rises into place (the final number
 // from the first frame, masked, never counted up); the measured facts land on
 // the scale; the niche SOCIA inferred wipes in. Everything is in the DOM at
 // once for screen readers, and with reduced motion it is simply there.
@@ -11,22 +11,18 @@
 import { ArrowRight } from "lucide-react";
 import type { Understanding } from "@/lib/intel/understanding";
 import { GOAL_PLATFORM_NAME } from "@/lib/growth";
-import { ticksFor } from "@/lib/readReveal";
+import { leadAccount, revealHero, ticksFor } from "@/lib/readReveal";
 
-
-/** The account with the most followers leads; the others are listed under it. */
-function lead(u: Understanding) {
-  return [...u.facts].sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1))[0] ?? null;
-}
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export default function ReadReveal({ understanding: u, onContinue }: { understanding: Understanding; onContinue: () => void }) {
-  const f = lead(u);
+  const f = leadAccount(u.facts);
   if (!f) return null;
-  const hero = f.followers != null ? { value: f.followers.toLocaleString("en-US"), label: `followers on ${GOAL_PLATFORM_NAME[f.platform]}` } : { value: f.postsSampled.toLocaleString("en-US"), label: `posts read on ${GOAL_PLATFORM_NAME[f.platform]}` };
+  const hero = revealHero(f, GOAL_PLATFORM_NAME[f.platform]);
   const groups = ticksFor(f.formats, f.postsSampled);
   const facts = [
+    hero.value.endsWith("x") && f.followers != null ? plural(f.followers, "follower", "followers") : null,
     plural(f.postsSampled, "recent post read", "recent posts read"),
     f.postsPerWeek != null ? `${f.postsPerWeek} a week lately` : null,
     f.formats[0] ? `mostly ${f.formats[0].format.toLowerCase()}s` : null,
@@ -39,7 +35,8 @@ export default function ReadReveal({ understanding: u, onContinue }: { understan
   return (
     <div className="ob-stage rv" role="status" aria-live="polite">
       <h1 className="rv-who" tabIndex={-1}><span className="sr-only">SOCIA read </span>{f.handle ?? GOAL_PLATFORM_NAME[f.platform]}</h1>
-      <p className="rv-hero" aria-label={`${hero.value} ${hero.label}`}>
+      <p className="rv-hero">
+        <span className="sr-only">{hero.value} {hero.label}</span>
         <span className="rv-num" aria-hidden>
           {hero.value.split("").map((ch, i) => (
             <span className="rv-digit" key={i} style={{ ["--i" as string]: i }}><span>{ch}</span></span>
@@ -47,6 +44,7 @@ export default function ReadReveal({ understanding: u, onContinue }: { understan
         </span>
         <span className="rv-unit" aria-hidden>{hero.label}</span>
       </p>
+      {hero.detail && <p className="rv-best">{hero.detail}</p>}
 
       <div className="rv-scale" aria-label={`${f.postsSampled} recent posts read${groups.length > 1 ? `: ${groups.map((g) => g.format.toLowerCase()).join(", ")}` : ""}`}>
         <i className="rv-sweep" aria-hidden />

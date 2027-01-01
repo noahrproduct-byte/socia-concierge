@@ -31,7 +31,7 @@ export type PlatformFacts = {
   postsPerWeek: number | null;
   formats: { format: string; count: number }[];
   /** Up to three posts at least 1.5x this account's own median, by that platform's metric. */
-  standouts: { text: string; format: string; multiple: number; metric: string; value: number }[];
+  standouts: { text: string; format: string; multiple: number; metric: string; value: number; /** The median it is measured against, in the same metric. Missing on reads saved before 2027-01-01, which could mix metrics. */ usual?: number }[];
 };
 
 export type AccountSample = { facts: PlatformFacts[]; posts: SamplePost[] };
@@ -53,6 +53,9 @@ const median = (xs: number[]): number | null => {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 };
 
+/** One decimal, never rounded up. */
+const floor1 = (x: number) => Math.floor(x * 10 + 1e-9) / 10;
+
 const igFormat = (m: IgMediaItem) =>
   m.media_product_type === "REELS" || m.media_type === "VIDEO" ? "Reel" : m.media_type === "CAROUSEL_ALBUM" ? "Carousel" : "Photo";
 
@@ -61,17 +64,19 @@ function factsFor(platform: GoalPlatform, handle: string | null, followers: numb
   const last30 = dated.filter((p) => now.getTime() - Date.parse(p.date!) <= 30 * DAY).length;
   const formats = new Map<string, number>();
   for (const p of posts) formats.set(p.format, (formats.get(p.format) ?? 0) + 1);
-  const measured = posts.filter((p) => p.metric && p.metric.value >= 0);
-  const med = median(measured.map((p) => p.metric!.value));
-  const standouts =
-    measured.length >= 5 && med && med > 0
-      ? measured
-          .map((p) => ({ p, multiple: p.metric!.value / med }))
-          .filter((x) => x.multiple >= 1.5)
-          .sort((a, b) => b.multiple - a.multiple)
-          .slice(0, 3)
-          .map(({ p, multiple }) => ({ text: clip(p.text, 80) || "(no caption)", format: p.format, multiple: Math.round(multiple * 10) / 10, metric: p.metric!.name, value: p.metric!.value }))
-      : [];
+  // One metric for the whole account: once any post has views, only posts with views are compared. The rest
+  // (a read that failed) are left out, since their interactions alone are not the account's usual.
+  const metric = posts.some((p) => p.metric?.name === "views") ? "views" : posts.find((p) => p.metric)?.metric?.name;
+  const measured = posts.filter((p) => p.metric && p.metric.name === metric && p.metric.value >= 0);
+  const med = measured.length >= 5 ? median(measured.map((p) => p.metric!.value)) : null;
+  const standouts = med
+    ? measured
+        .map((p) => ({ p, multiple: p.metric!.value / med }))
+        .filter((x) => x.multiple >= 1.5)
+        .sort((a, b) => b.multiple - a.multiple)
+        .slice(0, 3)
+        .map(({ p, multiple }) => ({ text: clip(p.text, 80) || "(no caption)", format: p.format, multiple: floor1(multiple), metric: p.metric!.name, value: p.metric!.value, usual: med }))
+    : [];
   return {
     platform,
     handle,
