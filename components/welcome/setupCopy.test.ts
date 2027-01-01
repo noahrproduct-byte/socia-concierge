@@ -42,6 +42,12 @@ describe("the welcome's words and light", () => {
     expect(endCopy(unread).line).toBe("Not finished yet: syncing your accounts.");
   });
 
+  it("says why for an account SOCIA can't read posts from", () => {
+    const tiktok = make({ content: { state: "none", reason: "unsupported_platform", detail: "SOCIA reads Instagram and YouTube posts for this" }, preferences: { state: "none" } });
+    expect(endCopy(tiktok).line).toContain("Instagram and YouTube");
+    expect(endCopy(tiktok).title).toBe("Your SOCIA is ready to use.");
+  });
+
   it("is honest when the setup couldn't be read", () => {
     expect(endCopy(null)).toEqual({ title: "Welcome to SOCIA.", line: "SOCIA couldn't check your setup just now. Your account is ready to use." });
     expect(lift(null)).toBe(0);

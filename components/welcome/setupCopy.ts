@@ -69,6 +69,9 @@ export function endCopy(d: SetupData | null): { title: string; line: string } {
   if (d.steps.some((s) => s.id === "presence" && s.reason === "no_account")) {
     return { title: "Your SOCIA is ready to use.", line: "Connect an Instagram, Facebook, YouTube or TikTok account so SOCIA can read your posts." };
   }
+  if (d.steps.some((s) => s.reason === "unsupported_platform")) {
+    return { title: "Your SOCIA is ready to use.", line: "SOCIA reads Instagram and YouTube posts for now. Connect one of those so it can learn from your content." };
+  }
   const missing = d.steps.filter((s) => s.state === "none").map((s) => SHORT[s.id]);
   return { title: "Your SOCIA is ready to use.", line: `Not finished yet: ${list(missing)}.` };
 }
