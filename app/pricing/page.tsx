@@ -11,6 +11,7 @@ import { YEARLY_ON_SALE, isPaidPlanId } from "@/lib/yearly";
 import { loadPlanCounts } from "@/lib/planCounts";
 import ComparisonTable from "@/components/pricing/ComparisonTable";
 import { LaunchOffer, PromoCodeLine } from "@/components/pricing/Launch";
+import OfferPopup from "@/components/pricing/OfferPopup";
 import { OfferPeriod } from "@/components/pricing/visitOfferClock";
 import { launchLeft } from "@/lib/launch";
 import { readBillingInfo } from "@/lib/billing";
@@ -124,6 +125,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
       </main>
 
       <HomeFooter onHome={false} />
+      <OfferPopup />
     </div>
     </OfferPeriod>
   );

@@ -12,6 +12,7 @@ import HomeMotion from "./HomeMotion";
 import { Clipper, Connected, Editor, HeroShow, Included, Insight, Manager, Planner } from "./Flagship";
 import IntroGate from "@/components/intro/IntroGate";
 import { LaunchBadge, LaunchKeep, LaunchOffer, LaunchWas, PlanCredits } from "@/components/pricing/Launch";
+import OfferPopup from "@/components/pricing/OfferPopup";
 import { OfferPeriod } from "@/components/pricing/visitOfferClock";
 import { launchLeft } from "@/lib/launch";
 import "./home.css";
@@ -208,6 +209,7 @@ export default function Home({ signedIn, intro = false, yearly = false }: { sign
       <HomeFooter />
       {/* the intro film, once, for a first-time visitor (lib/intro.ts) */}
       {intro && <IntroGate />}
+      <OfferPopup afterIntro={intro} />
     </div>
     </OfferPeriod>
   );
