@@ -27,10 +27,10 @@ describe("the welcome's words and light", () => {
     const d = make({ trends: { state: "running" }, workspace: { state: "waiting" } });
     expect(endCopy(d)).toEqual({
       title: "Your SOCIA is nearly ready.",
-      line: "Still working on your niche research. Then: your first weekly plan. It carries on while you look around.",
+      line: "Still working on your niche research. Then: your weekly plan. It carries on while you look around.",
     });
     const waitingOnly = make({ workspace: { state: "waiting" } });
-    expect(endCopy(waitingOnly).line).toBe("Next: your first weekly plan.");
+    expect(endCopy(waitingOnly).line).toBe("Next: your weekly plan.");
     expect(endCopy(waitingOnly).line).not.toContain("working");
   });
 
@@ -40,6 +40,13 @@ describe("the welcome's words and light", () => {
     const unread = make({ presence: { state: "none", reason: "not_read", detail: "Not read yet" } });
     expect(endCopy(unread).line).not.toContain("Connect");
     expect(endCopy(unread).line).toBe("Not finished yet: syncing your accounts.");
+  });
+
+  it("says a plan waiting on the person is theirs to look at, not unfinished work", () => {
+    const d = make({ workspace: { state: "none", reason: "your_turn", detail: "Your plan is waiting for you" } });
+    expect(endCopy(d)).toEqual({ title: "Your SOCIA is ready to use.", line: "Your weekly plan is waiting for you." });
+    const both = make({ workspace: { state: "none", reason: "your_turn" }, manager: { state: "none" } });
+    expect(endCopy(both).line).toBe("Your weekly plan is waiting for you. Not finished yet: your Manager's first note.");
   });
 
   it("says why for an account SOCIA can't read posts from", () => {

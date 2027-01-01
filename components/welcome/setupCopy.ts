@@ -31,7 +31,7 @@ export const SHORT: Record<SetupStepId, string> = {
   trends: "your niche research",
   preferences: "your content preferences",
   manager: "your Manager's first note",
-  workspace: "your first weekly plan",
+  workspace: "your weekly plan",
 };
 
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? ""));
@@ -72,6 +72,8 @@ export function endCopy(d: SetupData | null): { title: string; line: string } {
   if (d.steps.some((s) => s.reason === "unsupported_platform")) {
     return { title: "Your SOCIA is ready to use.", line: "SOCIA reads Instagram and YouTube posts for now. Connect one of those so it can learn from your content." };
   }
-  const missing = d.steps.filter((s) => s.state === "none").map((s) => SHORT[s.id]);
-  return { title: "Your SOCIA is ready to use.", line: `Not finished yet: ${list(missing)}.` };
+  const yours = d.steps.some((s) => s.id === "workspace" && s.reason === "your_turn");
+  const missing = d.steps.filter((s) => s.state === "none" && !(s.id === "workspace" && yours)).map((s) => SHORT[s.id]);
+  const parts = [yours ? "Your weekly plan is waiting for you." : "", missing.length ? `Not finished yet: ${list(missing)}.` : ""].filter(Boolean);
+  return { title: "Your SOCIA is ready to use.", line: parts.join(" ") };
 }
