@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import BrandMark from "@/components/BrandMark";
+import ClientProof from "@/components/ClientProof";
 import AuthShell, { GoogleIcon } from "@/components/AuthShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { RESEND_WAIT, alreadyRegistered, sendProblem } from "@/lib/authEmail";
@@ -105,6 +106,7 @@ export default function SignupPage() {
         <BrandMark size={32} />SOCIA
       </div>
 
+      <ClientProof show="views" />
       <h1>Create your account</h1>
       <p className="auth-sub">Start planning smarter content in minutes.</p>
 

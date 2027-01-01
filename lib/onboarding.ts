@@ -25,6 +25,10 @@ export const isStep = (v: unknown): v is Step => typeof v === "string" && (STEPS
 export const nextStep = (s: Step): Step => STEPS[Math.min(STEPS.indexOf(s) + 1, STEPS.length - 1)];
 export const prevStep = (s: Step): Step => STEPS[Math.max(STEPS.indexOf(s) - 1, 0)];
 
+/** Making the account was the first step, so setup opens with one already behind them. */
+export const SETUP_STEPS = STEPS.length + 1;
+export const setupStep = (s: Step): number => STEPS.indexOf(s) + 2;
+
 export type OnboardingRow = { step: string; answers: Record<string, unknown> | null; completed_at: string | null };
 
 /**

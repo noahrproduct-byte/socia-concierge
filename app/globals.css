@@ -3452,6 +3452,12 @@ a.hub-card:hover {
 .rv-digit { display: inline-block; overflow: hidden; padding-bottom: 0.04em; }
 .rv-digit > span { display: inline-block; animation: rv-rise 900ms var(--ease-out) both; animation-delay: calc(250ms + var(--i) * 45ms); }
 .rv-unit { font-size: var(--fs-body); color: var(--ink-3); animation: rv-fade 500ms var(--ease-out) 750ms both; }
+.rv-best { margin: var(--sp-2) 0 0; font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); overflow-wrap: anywhere; animation: rv-fade 500ms var(--ease-out) 750ms both; }
+/* One client's result beside an ask (components/ClientProof.tsx). */
+.cproof { margin: 0 0 var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-1); }
+.ob-stage .cproof { margin-top: var(--sp-6); }
+.cproof b { font-size: clamp(40px, 11vw, 56px); line-height: 1; font-weight: var(--fw-semibold); letter-spacing: -0.04em; color: var(--ink); }
+.cproof span { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--ink-2); }
 .rv-scale { position: relative; margin: var(--sp-8) 0 0; padding-top: var(--sp-3); }
 .rv-scale::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--ink); transform-origin: left; animation: rv-draw 1100ms var(--ease-move) 150ms both; }
 .rv-sweep { position: absolute; top: -8px; bottom: 22px; left: 0; width: 2px; margin-left: -1px; background: var(--accent); animation: rv-sweep 1100ms var(--ease-move) 150ms both; }
@@ -3483,6 +3489,7 @@ a.hub-card:hover {
 @media (prefers-reduced-motion: reduce) {
   .rv, .rv *, .rv *::before, .rv *::after { animation: none !important; }
   .rv-sweep { display: none; }
+  .rv-best { animation: none; }
 }
 
 /* what SOCIA read, and how sure it is */
