@@ -161,7 +161,7 @@ async function jobWriter(ctx: Ctx) {
 }
 
 /** A job record: created as running, finished with its result or error. Written by the server only (jobWriter). */
-export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "manual" | "cron"): Promise<string | null> {
+export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "manual" | "cron" | "welcome"): Promise<string | null> {
   const db = await jobWriter(ctx);
   if (!db) return null;
   const { data, error } = await db

@@ -18,19 +18,24 @@ const done = (): SetupFacts => ({
   brandName: "Salvo's Pizza",
   accounts: [{ platform: "instagram", handle: "salvoshermitage", synced: true, connectedAt: ago(60) }],
   brandRead: true, strategy: true,
-  insights: { ...job("done", 30), found: 4 },
+  insights: { ...job("done", 30), found: 4, platforms: ["instagram"] },
+  welcomeInsights: false,
   scan: { ...job("done", 50), size: "full", phase: "done", counts: counts({ reelsRead: 120, accountsRead: 18 }) },
   playbookFresh: true, niche: "Food & Restaurant", fullScanAllowed: null,
   preferences: prefs(), prefsKey: KEY,
   note: job("done", 5),
   aiAvailable: true, aiOver: false,
-  plan: { building: false }, firstPlanGiven: true, firstPlanStarted: false,
+  plan: { building: false },
   canStart: true, spent: { insights: false, scan: false, note: false },
 });
-const view = (f: Partial<SetupFacts>, started: Started = {}) => setupView({ ...done(), ...f }, NOW, started);
-const stepOf = (f: Partial<SetupFacts>, id: SetupStepId, started: Started = {}) => view(f, started).steps.find((s) => s.id === id)!;
+/** The owner's POST by default (it starts what is missing); `posting: false` is a GET. */
+const view = (f: Partial<SetupFacts>, started: Started = {}, posting = true) => setupView({ ...done(), ...f }, NOW, started, posting);
+const stepOf = (f: Partial<SetupFacts>, id: SetupStepId, started: Started = {}, posting = true) => view(f, started, posting).steps.find((s) => s.id === id)!;
 const everyFacts = (): Partial<SetupFacts>[] => [
-  {}, { accounts: [] }, { note: null }, { insights: null }, { preferences: null }, { plan: null, firstPlanGiven: false, strategy: false },
+  {}, { accounts: [] }, { note: null }, { insights: null }, { preferences: null }, { plan: null, strategy: false },
+  { accounts: [{ platform: "tiktok", handle: "t", synced: true, connectedAt: null }], insights: null, note: null },
+  { accounts: [{ platform: "instagram", handle: "a", synced: false, connectedAt: ago(60) }], note: null, preferences: null, insights: null },
+  { insights: null, welcomeInsights: true }, { insights: { ...job("done"), found: 0, platforms: [] } },
   { canStart: false, note: null, preferences: null, insights: null }, { spent: { insights: true, scan: true, note: true }, note: null, insights: null },
   { accounts: [{ platform: "instagram", handle: "a", synced: false, connectedAt: ago(2) }], note: null, preferences: null, insights: null },
 ];
@@ -58,13 +63,40 @@ describe("the welcome's setup steps", () => {
     for (const f of everyFacts()) {
       const facts = { ...done(), ...f };
       const todo = whatToStart(facts, NOW);
-      for (const s of setupView(facts, NOW).steps.filter((x) => x.state === "waiting")) {
+      for (const s of setupView(facts, NOW, {}, true).steps.filter((x) => x.state === "waiting")) {
         if (s.reason === "upstream") continue;
         expect(s.reason, s.id).toBe("starting");
         const starts = { content: todo.content, preferences: todo.preferences, manager: todo.manager } as Record<string, boolean>;
         expect(starts[s.id], `${s.id} says starting`).toBe(true);
       }
     }
+  });
+
+  it("a GET never says starting: what a POST would start is none, not started yet", () => {
+    for (const f of everyFacts()) {
+      const steps = setupView({ ...done(), ...f }, NOW).steps;
+      expect(steps.some((s) => s.reason === "starting"), JSON.stringify(f)).toBe(false);
+    }
+    expect(stepOf({ note: null }, "manager", {}, false)).toEqual({ id: "manager", state: "none", detail: "Not started yet", reason: "not_started", progress: null });
+    expect(stepOf({ preferences: null }, "preferences", {}, false)).toMatchObject({ state: "none", reason: "not_started", detail: "Not started yet" });
+    // The note doesn't wait for preferences nothing is working out.
+    expect(stepOf({ note: null, preferences: null }, "manager", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
+    // Waiting behind work really running stays.
+    const reading = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) }];
+    expect(stepOf({ accounts: reading, insights: null }, "content", {}, false)).toMatchObject({ state: "waiting", reason: "upstream" });
+  });
+
+  it("after an account that was being read stops being read, promises nothing a POST can't start", () => {
+    const stuck = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(60) }];
+    const f: SetupFacts = { ...done(), accounts: stuck, insights: null, note: null, preferences: null, brandRead: false, strategy: false };
+    expect(stepOf(f, "presence")).toMatchObject({ state: "none", reason: "not_read" });
+    expect(stepOf(f, "content")).toMatchObject({ state: "none", reason: "not_read" });
+    expect(whatToStart(f, NOW).content).toBe(false);
+    // The preferences are still worked out (from the answers), and POST does start them.
+    expect(stepOf(f, "preferences")).toMatchObject({ state: "waiting", reason: "starting" });
+    expect(whatToStart(f, NOW).preferences).toBe(true);
+    // Nothing saved to write a note from: not promised.
+    expect(stepOf(f, "manager", { preferences: "refused" })).toMatchObject({ state: "none", reason: "no_basis" });
   });
 });
 
@@ -83,7 +115,7 @@ describe("the name", () => {
 
 describe("with no account connected", () => {
   it("says so with reason no_account, and starts nothing that needs one", () => {
-    const f: Partial<SetupFacts> = { accounts: [], brandRead: false, strategy: false, insights: null, note: null, preferences: null, plan: null, firstPlanGiven: false };
+    const f: Partial<SetupFacts> = { accounts: [], brandRead: false, strategy: false, insights: null, note: null, preferences: null, plan: null };
     expect(stepOf(f, "presence")).toEqual({ id: "presence", state: "none", detail: "No account connected yet", reason: "no_account", progress: null });
     expect(stepOf(f, "brand")).toMatchObject({ state: "none", reason: "no_account" });
     expect(stepOf(f, "content")).toMatchObject({ state: "none", reason: "no_account" });
@@ -101,16 +133,18 @@ describe("each step", () => {
     expect(stepOf({ accounts: [{ ...fresh[0], connectedAt: ago(60) }] }, "presence")).toMatchObject({ state: "none", reason: "not_read", detail: "Instagram is connected but hasn't been read yet" });
   });
 
-  it("brand: done with the brand read or a strategy, running while the first plan writes the strategy", () => {
+  it("brand: done with the brand read or a strategy saved, otherwise none: never running on a guess", () => {
     expect(stepOf({ strategy: false }, "brand")).toMatchObject({ state: "done", detail: "Brand read from your accounts" });
     expect(stepOf({ brandRead: false }, "brand")).toMatchObject({ state: "done", detail: "Strategy saved" });
-    expect(stepOf({ brandRead: false, strategy: false, plan: null, firstPlanGiven: false, firstPlanStarted: true }, "brand")).toMatchObject({ state: "running" });
-    expect(stepOf({ brandRead: false, strategy: false }, "brand")).toMatchObject({ state: "none", reason: "not_read" });
+    expect(stepOf({ brandRead: false, strategy: false, plan: null }, "brand")).toMatchObject({ state: "none", reason: "not_read" });
+    for (const f of everyFacts()) expect(view(f).steps[1].state).not.toBe("running");
   });
 
   it("content: done with the findings, running while read, starting only when the owner's POST starts it", () => {
     expect(stepOf({}, "content")).toMatchObject({ state: "done", detail: "4 findings from your posts" });
     expect(stepOf({ insights: { ...done().insights!, found: 0 } }, "content").detail).toBe("Nothing stood out yet");
+    // A run from before runs named their platforms still counts.
+    expect(stepOf({ insights: { ...done().insights!, platforms: null } }, "content").state).toBe("done");
     expect(stepOf({ insights: job("running") }, "content")).toMatchObject({ state: "running" });
     expect(stepOf({ insights: null }, "content")).toMatchObject({ state: "waiting", reason: "starting" });
     expect(stepOf({ insights: job("failed") }, "content")).toMatchObject({ state: "waiting", detail: "Reading your posts again" });
@@ -121,6 +155,24 @@ describe("each step", () => {
     expect(stepOf({ insights: job("failed"), canStart: false }, "content")).toMatchObject({ state: "none", reason: "failed" });
     expect(stepOf({ insights: null, spent: { insights: true, scan: false, note: false } }, "content")).toMatchObject({ state: "none", reason: "not_started" });
     expect(stepOf({ insights: null, accounts: [{ platform: "instagram", handle: "a", synced: false, connectedAt: ago(2) }] }, "content")).toMatchObject({ state: "waiting", reason: "upstream" });
+  });
+
+  it("content: never done having read nothing, nothing to read on TikTok or Facebook alone, and one welcome run", () => {
+    const readNothing = { ...job("done"), found: 0, platforms: [] as string[] };
+    expect(stepOf({ insights: readNothing }, "content")).toMatchObject({ state: "waiting", reason: "starting", detail: "Reading your posts again" });
+    expect(stepOf({ insights: readNothing, welcomeInsights: true }, "content")).toMatchObject({ state: "none", reason: "failed" });
+    expect(whatToStart({ ...done(), insights: readNothing, welcomeInsights: true }, NOW).content).toBe(false);
+    for (const platform of ["tiktok", "facebook"] as const) {
+      const f: SetupFacts = { ...done(), accounts: [{ platform, handle: "t", synced: true, connectedAt: null }], insights: readNothing };
+      expect(stepOf(f, "content")).toEqual({ id: "content", state: "none", detail: "SOCIA reads Instagram and YouTube posts for this", reason: "unsupported_platform", progress: null });
+      expect(whatToStart(f, NOW).content).toBe(false);
+    }
+    // TikTok read, Instagram not: there is nothing for the run to read yet.
+    const mixed: SetupFacts = { ...done(), insights: null, accounts: [{ platform: "tiktok", handle: "t", synced: true, connectedAt: null }, { platform: "instagram", handle: "a", synced: false, connectedAt: ago(60) }] };
+    expect(stepOf(mixed, "content")).toMatchObject({ state: "none", reason: "not_read" });
+    expect(whatToStart(mixed, NOW).content).toBe(false);
+    // The welcome's own run, past its 10-minute counter, is never started again.
+    expect(whatToStart({ ...done(), insights: job("failed"), welcomeInsights: true }, NOW).content).toBe(false);
   });
 
   it("trends: the scan's own phase and count while it runs, done when it finished, none when it stopped; never waiting", () => {
@@ -145,9 +197,14 @@ describe("each step", () => {
     expect(stepOf({ preferences: prefs(flat(12)) }, "preferences")).toMatchObject({ state: "done", detail: "From your answers; no clear pattern in your posts yet" });
     expect(stepOf({ preferences: null }, "preferences")).toMatchObject({ state: "waiting", reason: "starting" });
     expect(stepOf({ preferences: null, canStart: false }, "preferences")).toMatchObject({ state: "none", reason: "not_owner", detail: "Your brand's owner starts this" });
-    expect(stepOf({ preferences: null }, "preferences", { preferences: "refused" })).toMatchObject({ state: "none", reason: "not_started" });
-    // What they rest on changed: worked out again by the owner; for anyone else, shown as saved.
-    expect(stepOf({ prefsKey: "41:x" }, "preferences")).toMatchObject({ state: "waiting", reason: "starting" });
+    expect(stepOf({ preferences: null }, "preferences", { preferences: "refused" })).toMatchObject({ state: "none", reason: "not_started", detail: "Couldn't be saved just now" });
+    // A refused save is tried again by the next POST.
+    expect(whatToStart({ ...done(), preferences: null }, NOW).preferences).toBe(true);
+    // What they rest on changed: the owner's POST works them out again, and the saved reading stays done meanwhile,
+    // and stays done when that refresh is refused.
+    expect(stepOf({ prefsKey: "41:x" }, "preferences")).toMatchObject({ state: "done" });
+    expect(whatToStart({ ...done(), prefsKey: "41:x" }, NOW).preferences).toBe(true);
+    expect(stepOf({ prefsKey: "41:x" }, "preferences", { preferences: "refused" })).toMatchObject({ state: "done" });
     expect(stepOf({ prefsKey: "41:x", canStart: false }, "preferences")).toMatchObject({ state: "done" });
   });
 
@@ -164,16 +221,17 @@ describe("each step", () => {
     expect(stepOf({ note: null, aiOver: true }, "manager")).toMatchObject({ state: "none", reason: "ai_used_up" });
     expect(stepOf({ note: null, brandRead: false, strategy: false, preferences: prefs([], null) }, "manager")).toMatchObject({ state: "none", reason: "no_basis" });
     expect(stepOf({ note: null, preferences: null }, "manager")).toMatchObject({ state: "waiting", reason: "upstream", detail: "Waiting for your preferences" });
+    // Not once their save was refused: nothing will bring them this POST.
+    expect(stepOf({ note: null, preferences: null }, "manager", { preferences: "refused" })).toMatchObject({ state: "waiting", reason: "starting" });
     expect(stepOf({ note: null }, "manager", { manager: "started" })).toMatchObject({ state: "running" });
     for (const status of ["queued", "running", "failed"] as const) expect(stepOf({ note: job(status) }, "manager").state).not.toBe("done");
   });
 
-  it("workspace: done with a plan, running while made, otherwise none: never waiting on work nobody is doing", () => {
+  it("workspace: done with a plan, running only while its plans row is being filled in, otherwise none", () => {
     expect(stepOf({}, "workspace")).toMatchObject({ state: "done" });
     expect(stepOf({ plan: { building: true } }, "workspace")).toMatchObject({ state: "running" });
-    expect(stepOf({ plan: null, firstPlanGiven: false, firstPlanStarted: true }, "workspace")).toMatchObject({ state: "running" });
-    expect(stepOf({ plan: null, firstPlanGiven: false, strategy: false }, "workspace")).toMatchObject({ state: "none", reason: "no_plan", detail: "No weekly plan yet" });
-    expect(stepOf({ plan: null, firstPlanGiven: true }, "workspace")).toMatchObject({ state: "none", reason: "no_plan" });
+    expect(stepOf({ plan: null, strategy: false }, "workspace")).toEqual({ id: "workspace", state: "none", detail: "No weekly plan yet", reason: "no_plan", progress: null });
+    expect(stepOf({ plan: null }, "workspace", {}, false)).toMatchObject({ state: "none", reason: "no_plan" });
   });
 });
 

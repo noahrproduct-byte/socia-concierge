@@ -21,16 +21,21 @@ import { EXPERIMENTS_PRODUCER, experimentInsights } from "../experiments";
 import { loadLessons } from "../growthEngine/store";
 import { recordSince } from "../growthEngine/since";
 import { LESSONS_PRODUCER, lessonInsights, withoutLessons } from "../growthEngine/lessons";
+import { INSIGHT_PLATFORMS } from "./platforms";
 
 export const PRODUCERS = ["overview", "diagnostics"];
 
 export type IntelRun = { tableReady: boolean; found: number; added: number; updated: number; superseded: number; platforms: string[] };
 
-export async function runInsights(ctx: Ctx, trigger: "onboarding" | "manual" | "cron"): Promise<IntelRun> {
-  const job = await startJob(ctx, "refresh_insights", trigger).catch(() => null);
+/** What started a run, kept on its job row: "welcome" is the welcome after the first payment (lib/welcomeSetupLoad.ts). */
+export type IntelTrigger = "onboarding" | "manual" | "cron" | "welcome";
+
+/** `jobId`: a job row the caller already made for this run (so its start is seen at once); otherwise one is made here. */
+export async function runInsights(ctx: Ctx, trigger: IntelTrigger, opts: { jobId?: string } = {}): Promise<IntelRun> {
+  const job = opts.jobId ?? (await startJob(ctx, "refresh_insights", trigger).catch(() => null));
   try {
     const ent = await getEntitlements(ctx.client, ctx.ownerId);
-    const src = await loadSources(ctx, ent, { days: 30, platforms: ["instagram", "youtube"] });
+    const src = await loadSources(ctx, ent, { days: 30, platforms: [...INSIGHT_PLATFORMS] });
     const drafts: InsightDraft[] = [];
     const platforms: string[] = [];
 

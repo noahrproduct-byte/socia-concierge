@@ -16,8 +16,7 @@ import { rateHit } from "./oauth/runtime";
 import { scheduleBackground } from "./background";
 import { getEntitlements } from "./entitlements";
 import { spendState } from "./aiSpend";
-import { initialPlanGiven } from "./initialPlan";
-import { runInsights } from "./intel/runIntel";
+import { runInsights, type IntelTrigger } from "./intel/runIntel";
 import { startJob } from "./intel/insightStore";
 import { NICHE_SCAN_KIND, PHASE_ORDER, type ScanCounts, type ScanPhase } from "./nicheScan/plan";
 import { isFresh } from "./nicheScan/playbook";
@@ -36,12 +35,13 @@ import {
 type Supa = any;
 type Row = Record<string, unknown>;
 
-/** How many times one person's requests may ask for starts in an hour; past it, POST only reads. */
-export const POSTS_PER_HOUR = 120;
+/**
+ * How many times one person's requests may ask for starts in an hour; past it, POST only reads. A real welcome POSTs
+ * on every poll, about every 3 seconds for up to 3 minutes (about 60 calls); this leaves room for four of those.
+ */
+export const POSTS_PER_HOUR = 240;
 /** The counters that make each start happen once, per brand. */
 export const START_CAPS: Record<StartId, { windowSec: number; limit: number }> = { insights: { windowSec: 600, limit: 1 }, scan: { windowSec: 86_400, limit: 1 }, note: { windowSec: 86_400, limit: 1 } };
-/** How far back a first plan's start is looked for (its limiter counts in whole hours). */
-const FIRST_PLAN_LOOKBACK_MS = 2 * 3_600_000;
 /** Tries at a compare-and-set save before giving up. */
 const SAVE_TRIES = 3;
 
@@ -96,13 +96,14 @@ async function readMedia(ctx: Ctx, ig: IgFact | null): Promise<IgMediaItem[]> {
   return Array.isArray(media) ? (media as IgMediaItem[]) : [];
 }
 
-/** A job row with only the json paths a step reads: the scan's size, phase and counts, the findings run's count. */
-type JobRow = { id: string; status: JobFact["status"]; created_at: string; started_at: string | null; finished_at: string | null; size?: unknown; phase?: unknown; counts?: unknown; found?: unknown };
-const JOB_COLS = "id, status, created_at, started_at, finished_at, size:result->>size, phase:result->>phase, counts:result->counts, found:result->found";
+/** A job row with only the json paths a step reads: the scan's size, phase and counts, the findings run's count and platforms. */
+type JobRow = { id: string; status: JobFact["status"]; created_at: string; started_at: string | null; finished_at: string | null; size?: unknown; phase?: unknown; counts?: unknown; found?: unknown; platforms?: unknown };
+const JOB_COLS = "id, status, created_at, started_at, finished_at, size:result->>size, phase:result->>phase, counts:result->counts, found:result->found, platforms:result->platforms";
 
-/** The brand's latest job of `kind`. A read that fails throws: an unread job is never shown as none. */
-async function latestJob(db: Supa, ctx: Ctx, kind: string): Promise<JobRow | null> {
-  const base = db.from("intelligence_jobs").select(JOB_COLS).eq("user_id", ctx.ownerId).eq("kind", kind);
+/** The brand's latest job of `kind` (started by `trigger`, when given). A read that fails throws: an unread job is never shown as none. */
+async function latestJob(db: Supa, ctx: Ctx, kind: string, trigger?: IntelTrigger): Promise<JobRow | null> {
+  let base = db.from("intelligence_jobs").select(JOB_COLS).eq("user_id", ctx.ownerId).eq("kind", kind);
+  if (trigger) base = base.eq("trigger", trigger);
   const ws = wsOf(ctx);
   const { data, error } = await (ws ? base.eq("workspace_id", ws) : base.is("workspace_id", null)).order("created_at", { ascending: false }).limit(1);
   if (error) {
@@ -124,18 +125,6 @@ function countsOf(v: unknown): ScanCounts | null {
 
 const jobFact = (j: JobRow | null): JobFact | null =>
   j ? { status: j.status, createdAt: j.created_at, startedAt: j.started_at, finishedAt: j.finished_at } : null;
-
-/** Whether a first plan was started lately: its hourly limiter (perUserLimit "initial_plan") counted one. */
-async function firstPlanStarted(svc: Supa, ownerId: string, now: Date): Promise<boolean> {
-  if (!svc) return false;
-  try {
-    const { data, error } = await svc.from("api_rate_counters").select("window_start").eq("key", `user:${ownerId}:initial_plan`)
-      .gte("window_start", new Date(now.getTime() - FIRST_PLAN_LOOKBACK_MS).toISOString()).limit(1);
-    return !error && (data ?? []).length > 0;
-  } catch {
-    return false;
-  }
-}
 
 /** The brand's time zone for the posting time: the owner's own, from their browser (brand_detail.timezone). */
 async function timezone(ctx: Ctx, detail: BrandDetail): Promise<string | null> {
@@ -173,15 +162,14 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
   const svc = createServiceClient();
   const db = svc ?? ctx.client;
   const canStart = ctx.viewerId === ctx.ownerId;
-  const [state, { accounts, ig }, insights, scanRow, note, planRes, given, started, spent] = await Promise.all([
+  const [state, { accounts, ig }, insights, welcomeRun, scanRow, note, planRes, spent] = await Promise.all([
     readState(ctx),
     readAccounts(ctx),
     latestJob(db, ctx, "refresh_insights"),
+    latestJob(db, ctx, "refresh_insights", "welcome"),
     latestJob(db, ctx, NICHE_SCAN_KIND),
     latestJob(db, ctx, NOTE_KIND),
     scopeToWorkspace(ctx.client.from("plans").select("id, build_status:data->build->>status").eq("user_id", ctx.ownerId), wsOf(ctx)).order("created_at", { ascending: false }).limit(1),
-    initialPlanGiven(ctx.ownerId, wsOf(ctx)),
-    firstPlanStarted(svc, ctx.ownerId, now),
     canStart ? spentCounters(svc, ctx, now) : Promise.resolve({ insights: true, scan: true, note: true }),
   ]);
   if (planRes.error) throw new Error(`plans unreadable: ${planRes.error.message}`);
@@ -208,7 +196,10 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
     accounts,
     brandRead: Boolean(detail.growth?.understanding),
     strategy: detail.strategy?.v === 1,
-    insights: insights ? { ...jobFact(insights)!, found: typeof insights.found === "number" ? insights.found : null } : null,
+    insights: insights
+      ? { ...jobFact(insights)!, found: typeof insights.found === "number" ? insights.found : null, platforms: Array.isArray(insights.platforms) ? insights.platforms.filter((x): x is string => typeof x === "string") : null }
+      : null,
+    welcomeInsights: Boolean(welcomeRun),
     scan,
     playbookFresh,
     niche: state.niche,
@@ -219,8 +210,6 @@ export async function readSetup(ctx: Ctx, now = new Date()): Promise<SetupRead> 
     aiAvailable: Boolean(process.env.ANTHROPIC_API_KEY),
     aiOver,
     plan: planRow ? { building: planRow.build_status === "building" } : null,
-    firstPlanGiven: given,
-    firstPlanStarted: started,
     canStart,
     spent,
   };
@@ -281,10 +270,10 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
   const read = await readSetup(ctx, now);
   let facts = read.facts;
   const started: Started = {};
-  if (!facts.canStart) return setupView(facts, now);
+  if (!facts.canStart) return setupView(facts, now, {}, true);
   if ((await rateHit(`welcome:post:${ctx.viewerId}`, 3600, POSTS_PER_HOUR).catch(() => "unavailable" as const)) !== "ok") {
     // Nothing starts this time: a step that would have started says it couldn't (a step done or running stays so).
-    return setupView(facts, now, { preferences: "refused", content: "refused", manager: "refused" });
+    return setupView(facts, now, { preferences: "refused", content: "refused", manager: "refused" }, true);
   }
   const first = whatToStart(facts, now);
 
@@ -300,10 +289,12 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
   }
   const todo = whatToStart(facts, now, started);
 
-  // 2. The findings on the brand's own posts. No AI.
+  // 2. The findings on the brand's own posts. No AI. Its job row (trigger "welcome") is made first, so the next poll
+  //    sees it running, and no later poll starts another: the welcome gets one run, whatever the counter's window.
   if (todo.content) {
-    if (await take(ctx, "insights")) {
-      await later("welcome insights", () => runInsights(ctx, "onboarding"));
+    const jobId = (await take(ctx, "insights")) ? await startJob(ctx, "refresh_insights", "welcome").catch(() => null) : null;
+    if (jobId) {
+      await later("welcome insights", () => runInsights(ctx, "welcome", { jobId }));
       started.content = "started";
     } else started.content = "refused";
   }
@@ -322,5 +313,5 @@ export async function startSetup(ctx: Ctx, now = new Date()): Promise<SetupView>
       started.manager = "started";
     } else started.manager = "refused";
   }
-  return setupView(facts, now, started);
+  return setupView(facts, now, started, true);
 }

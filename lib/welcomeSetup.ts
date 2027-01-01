@@ -3,13 +3,15 @@
 // that is still working says so; a step that can't happen now says why. Nothing here is a timer or an estimate:
 // the one count (the niche scan's) is the scan's own. The reads are in lib/welcomeSetupLoad.ts; this file is pure.
 //
-// "waiting" is said only when real work is about to start: a step before it is running, or the brand owner's POST
-// starts it now. Anything else that isn't done or running is "none", with a true detail and a machine `reason`.
+// "waiting" is said only when real work is about to start: a step before it is running, or this very POST (the
+// brand owner's) starts it. A GET starts nothing, so it never says a step is starting: that step is "none",
+// "Not started yet". Anything else that isn't done or running is "none", with a true detail and a machine `reason`.
 //
-// The screen reads GET /api/welcome/setup (and POST, which starts what is missing first):
-//   { data: { name, steps: [{ id, state, detail, reason, progress }], ready } }
+// The screen reads GET /api/welcome/setup (a replay) or POST (a real welcome, on every poll, starting what is
+// missing first): { data: { name, steps: [{ id, state, detail, reason, progress }], ready } }
 import { PHASE_LABEL, type ScanCounts, type ScanPhase, type ScanSize } from "./nicheScan/plan";
 import { PREFS_MIN_POSTS, preferencesOld, type ContentPreferences } from "./preferences";
+import { INSIGHT_PLATFORMS } from "./intel/platforms";
 
 export const SETUP_STEPS = ["presence", "brand", "content", "trends", "preferences", "manager", "workspace"] as const;
 export type SetupStepId = (typeof SETUP_STEPS)[number];
@@ -22,10 +24,11 @@ export type SetupState = "done" | "running" | "waiting" | "none";
  *   not_read       an account is connected but SOCIA hasn't read it (or the brand) yet
  *   reading        running: SOCIA is reading or writing it now
  *   upstream       waiting for a step before it that is running
- *   starting       waiting: the owner's POST starts it now
+ *   starting       waiting: this POST (the owner's) starts it; never in a GET
  *   not_owner      only the brand's owner's welcome starts it
- *   not_started    it couldn't be started just now (its start was refused or already used)
- *   failed         it was tried and didn't finish
+ *   not_started    not started: a GET, or its start was refused or already used
+ *   failed         it was tried and didn't finish (or finished having read nothing)
+ *   unsupported_platform  the connected accounts are on platforms this step doesn't read
  *   too_few_posts  too few posts to measure anything
  *   no_pattern     enough posts, and nothing in them leads
  *   no_niche       no niche is saved to research
@@ -35,7 +38,7 @@ export type SetupState = "done" | "running" | "waiting" | "none";
  *   no_plan        no weekly plan, and nothing is writing one
  */
 export type SetupReason =
-  | "no_account" | "not_read" | "reading" | "upstream" | "starting" | "not_owner" | "not_started" | "failed"
+  | "no_account" | "not_read" | "reading" | "upstream" | "starting" | "not_owner" | "not_started" | "failed" | "unsupported_platform"
   | "too_few_posts" | "no_pattern" | "no_niche" | "no_ai" | "ai_used_up" | "no_basis" | "no_plan";
 
 export type SetupStep = { id: SetupStepId; state: SetupState; detail: string | null; reason: SetupReason | null; progress: { done: number; total: number } | null };
@@ -50,6 +53,8 @@ export const PLATFORM_NAME: Record<Platform, string> = { instagram: "Instagram",
 export type AccountFact = { platform: Platform; handle: string | null; synced: boolean; connectedAt: string | null };
 /** An intelligence_jobs row as far as a step needs it. */
 export type JobFact = { status: "queued" | "running" | "done" | "failed"; createdAt: string; startedAt: string | null; finishedAt: string | null; found?: number | null };
+/** A findings run: also the platforms it read (lib/intel/runIntel.ts IntelRun.platforms); null on runs that didn't say. */
+export type InsightsFact = JobFact & { platforms?: string[] | null };
 export type ScanFact = JobFact & { size: ScanSize | null; phase: ScanPhase | null; counts: ScanCounts | null };
 
 /** The starts POST makes, each with its own once-only counter. */
@@ -63,7 +68,9 @@ export type SetupFacts = {
   /** A Growth Strategy is saved (brand_detail.strategy). */
   strategy: boolean;
   /** The latest findings run on the brand's own posts (kind refresh_insights). */
-  insights: JobFact | null;
+  insights: InsightsFact | null;
+  /** A findings run the welcome itself started exists (trigger "welcome"): it gets one, ever. */
+  welcomeInsights: boolean;
   /** The latest niche scan. */
   scan: ScanFact | null;
   /** A stored playbook young enough to stand (lib/nicheScan/playbook.ts isFresh). */
@@ -82,10 +89,6 @@ export type SetupFacts = {
   aiOver: boolean | null;
   /** The latest weekly plan: whether one exists and whether the Planner is still making it day by day. */
   plan: { building: boolean } | null;
-  /** SOCIA's first plan for this brand was written (product_events initial_plan). */
-  firstPlanGiven: boolean;
-  /** A first plan was started within the last two hours (its hourly limiter counted one). */
-  firstPlanStarted: boolean;
   /** The viewer is the brand's owner: only their welcome starts work. */
   canStart: boolean;
   /** A start's counter is used up for now, so POST would not start it. */
@@ -134,13 +137,10 @@ function presence(f: Pick<SetupFacts, "accounts">, now: Date): SetupStep {
     : step("presence", "none", `${list(names(false))} is connected but hasn't been read yet`, "not_read");
 }
 
-/** The first weekly plan is being written right now (so its strategy is too). */
-const firstPlanRunning = (f: SetupFacts) => !f.plan && !f.firstPlanGiven && f.firstPlanStarted;
-
 function brand(f: SetupFacts): SetupStep {
+  // Only what is saved: nothing here marks a strategy or brand read as being written right now, so it is never running.
   if (f.brandRead) return step("brand", "done", f.strategy ? "Brand read and strategy saved" : "Brand read from your accounts");
   if (f.strategy) return step("brand", "done", "Strategy saved");
-  if (firstPlanRunning(f)) return step("brand", "running", "Writing your strategy", "reading");
   return f.accounts.length ? step("brand", "none", "Not read yet", "not_read") : step("brand", "none", "No account connected yet", "no_account");
 }
 
@@ -154,20 +154,35 @@ function cantStart(f: SetupFacts, id: StartId | null): { detail: string; reason:
   return null;
 }
 
+/** The accounts the findings run reads (lib/intel/runIntel.ts: Instagram and YouTube). */
+const readable = (f: Pick<SetupFacts, "accounts">) => f.accounts.filter((a) => (INSIGHT_PLATFORMS as readonly string[]).includes(a.platform));
+/** A readable account SOCIA has read, so the findings run has posts to read. */
+const postsReadable = (f: Pick<SetupFacts, "accounts">) => readable(f).some((a) => a.synced);
+/** A readable account connected moments ago and being read now. */
+const postsBeingRead = (f: Pick<SetupFacts, "accounts">, now: Date) =>
+  !postsReadable(f) && readable(f).some((a) => !a.synced && a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
+/** The findings run finished and read at least one platform (a run from before runs said so counts). */
+const insightsRead = (j: InsightsFact | null) => Boolean(j && j.status === "done" && (j.platforms == null || j.platforms.length > 0));
+
 function content(f: SetupFacts, now: Date, started: Started["content"]): SetupStep {
   if (!f.accounts.length) return step("content", "none", "No account connected yet", "no_account");
+  if (!readable(f).length) return step("content", "none", "SOCIA reads Instagram and YouTube posts for this", "unsupported_platform");
   if (started === "started" || open(f.insights, INSIGHTS_STALE_MS, now)) return step("content", "running", "Reading your posts", "reading");
-  if (f.insights?.status === "done") {
-    const n = f.insights.found ?? 0;
+  if (insightsRead(f.insights)) {
+    const n = f.insights!.found ?? 0;
     return step("content", "done", n ? `${plural(n, "finding")} from your posts` : "Nothing stood out yet");
   }
   if (started === "refused") return step("content", "none", NOT_STARTED, "not_started");
-  const p = presence(f, now).state;
-  if (p === "running") return step("content", "waiting", UPSTREAM_ACCOUNTS, "upstream");
-  if (p !== "done") return step("content", "none", "Your accounts haven't been read yet", "not_read");
+  if (postsBeingRead(f, now)) return step("content", "waiting", UPSTREAM_ACCOUNTS, "upstream");
+  if (!postsReadable(f)) return step("content", "none", "Your posts haven't been read yet", "not_read");
+  // A run that failed, stopped, or finished having read no platform.
+  const failed = Boolean(f.insights) && !insightsRead(f.insights);
+  const couldnt = step("content", "none", "Your posts couldn't be read just now", "failed");
+  // The welcome runs the findings once, ever: a run of its own that ended without reading isn't run again.
+  if (f.welcomeInsights) return couldnt;
+  if (failed && !f.canStart) return couldnt;
   const no = cantStart(f, "insights");
-  const failed = stopped(f.insights, INSIGHTS_STALE_MS, now);
-  if (no) return failed ? step("content", "none", "Your posts couldn't be read just now", "failed") : step("content", "none", no.detail, no.reason);
+  if (no) return step("content", "none", no.detail, no.reason);
   return step("content", "waiting", failed ? "Reading your posts again" : "Starting", "starting");
 }
 
@@ -191,7 +206,7 @@ function trends(f: SetupFacts, now: Date, started: Started["trends"]): SetupStep
   return f.niche ? step("trends", "none", "Not started yet", "not_started") : step("trends", "none", "No niche saved yet", "no_niche");
 }
 
-/** The saved preferences no longer match what they'd be worked out from (or are old): worked out again. */
+/** The saved preferences no longer match what they'd be worked out from (or are old): POST works them out again. */
 export function restatePreferences(f: Pick<SetupFacts, "preferences" | "prefsKey" | "accounts">, now: Date): boolean {
   if (!f.preferences) return false;
   if (presence(f, now).state === "running") return false;
@@ -206,11 +221,15 @@ function savedPreferences(p: ContentPreferences): SetupStep {
   return step("preferences", "done", fewPosts ? "From your answers; too few posts to measure yet" : "From your answers; no clear pattern in your posts yet");
 }
 
+/** No preferences saved, and the owner's POST works them out now (no AI, inline): they will be there in its answer. */
+const preferencesDue = (f: SetupFacts, now: Date, started: Started["preferences"]) =>
+  !f.preferences && f.canStart && started !== "refused" && presence(f, now).state !== "running";
+
 function preferences(f: SetupFacts, now: Date, started: Started["preferences"]): SetupStep {
-  const p = f.preferences;
-  // Saved and current, or saved and nobody here may work them out again: as saved.
-  if (p && (!restatePreferences(f, now) || !f.canStart)) return savedPreferences(p);
-  if (started === "refused") return p ? savedPreferences(p) : step("preferences", "none", "Couldn't be saved just now", "not_started");
+  // A saved reading is real and stays as saved: a refresh POST makes of it (new posts, or older than 30 days)
+  // replaces it when it lands, and one that is refused leaves it as it was.
+  if (f.preferences) return savedPreferences(f.preferences);
+  if (started === "refused") return step("preferences", "none", "Couldn't be saved just now", "not_started");
   if (presence(f, now).state === "running") return step("preferences", "waiting", "Waiting for your posts to be read", "upstream");
   const no = cantStart(f, null);
   if (no) return step("preferences", "none", no.detail, no.reason);
@@ -227,16 +246,17 @@ function noteBlocked(f: SetupFacts): { detail: string; reason: SetupReason } | n
   return null;
 }
 
-/** A step before the note that is really running (or starting in this same POST): the note waits for it. */
-function noteWaitsFor(f: SetupFacts, now: Date, started: Started): string | null {
+/**
+ * A step before the note that will really be there soon: an account being read now, or preferences this same POST
+ * works out. In a GET nothing is worked out, so the note never waits for the preferences there.
+ */
+function noteWaitsFor(f: SetupFacts, now: Date, started: Started, posting: boolean): string | null {
   if (presence(f, now).state === "running") return UPSTREAM_ACCOUNTS;
-  if (brand(f).state === "running") return "Waiting for your strategy";
-  const p = preferences(f, now, started.preferences).state;
-  if (p === "waiting") return "Waiting for your preferences";
+  if (posting && preferencesDue(f, now, started.preferences)) return "Waiting for your preferences";
   return null;
 }
 
-function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
+function manager(f: SetupFacts, now: Date, all: Started, posting: boolean): SetupStep {
   const started = all.manager;
   if (f.note?.status === "done") return step("manager", "done", "Its first note is ready");
   if (started === "started" || open(f.note, NOTE_STALE_MS, now)) return step("manager", "running", "Writing its first note", "reading");
@@ -246,7 +266,7 @@ function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
   if (owner) return step("manager", "none", owner.detail, owner.reason);
   const blocked = noteBlocked(f);
   if (blocked) return step("manager", "none", blocked.detail, blocked.reason);
-  const wait = noteWaitsFor(f, now, all);
+  const wait = noteWaitsFor(f, now, all, posting);
   if (wait) return step("manager", "waiting", wait, "upstream");
   if (!noteHasBasis(f)) return step("manager", "none", "Not enough is saved about your brand yet", "no_basis");
   if (f.spent.note) return step("manager", "none", NOT_STARTED, "not_started");
@@ -254,17 +274,23 @@ function manager(f: SetupFacts, now: Date, all: Started): SetupStep {
 }
 
 function workspace(f: SetupFacts): SetupStep {
+  // A plans row is the one marker of a plan: while the Planner is still filling it in day by day, it is running.
   if (f.plan) return f.plan.building ? step("workspace", "running", "Your first plan is being made", "reading") : step("workspace", "done", "Your first weekly plan is ready");
-  if (firstPlanRunning(f)) return step("workspace", "running", "Writing your first weekly plan", "reading");
-  // lib/initialPlan.ts writes it once per brand, after the strategy step of onboarding. Nothing is writing one now.
   return step("workspace", "none", "No weekly plan yet", "no_plan");
 }
 
-export function setupView(f: SetupFacts, now: Date, started: Started = {}): SetupView {
+/** A GET starts nothing: a step a POST would start is not started. */
+const asRead = (s: SetupStep): SetupStep => (s.reason === "starting" ? step(s.id, "none", "Not started yet", "not_started") : s);
+
+/**
+ * The steps. `posting`: this is the owner's POST, which starts what is missing (`started` says what it did). Without
+ * it (a GET) no step says it is starting.
+ */
+export function setupView(f: SetupFacts, now: Date, started: Started = {}, posting = false): SetupView {
   const steps = [
     presence(f, now), brand(f), content(f, now, started.content), trends(f, now, started.trends),
-    preferences(f, now, started.preferences), manager(f, now, started), workspace(f),
-  ];
+    preferences(f, now, started.preferences), manager(f, now, started, posting), workspace(f),
+  ].map((s) => (posting ? s : asRead(s)));
   return { name: setupName(f), steps, ready: steps.every((s) => s.state !== "running" && s.state !== "waiting") };
 }
 
@@ -280,15 +306,14 @@ const upgradeDue = (f: SetupFacts, now: Date) =>
 export type ToStart = { preferences: boolean; content: boolean; fullScan: boolean; manager: boolean };
 export function whatToStart(f: SetupFacts, now: Date, started: Started = {}): ToStart {
   if (!f.canStart) return { preferences: false, content: false, fullScan: false, manager: false };
-  const presenceStep = presence(f, now);
   return {
     // No AI: worked out when missing, or again when what they rest on has changed or they are old.
-    preferences: presenceStep.state !== "running" && (!f.preferences || restatePreferences(f, now)),
-    // No AI: the findings on their own posts, when none have been found and none are being found.
-    content: presenceStep.state === "done" && f.insights?.status !== "done" && !open(f.insights, INSIGHTS_STALE_MS, now) && !f.spent.insights,
+    preferences: presence(f, now).state !== "running" && (!f.preferences || restatePreferences(f, now)),
+    // No AI: the findings on their own Instagram or YouTube posts, once per welcome, when none have been read.
+    content: postsReadable(f) && !insightsRead(f.insights) && !open(f.insights, INSIGHTS_STALE_MS, now) && !f.welcomeInsights && !f.spent.insights,
     // Paid: a full scan on an upgrade (the latest scan is the small one, finished or still running), once.
     fullScan: upgradeDue(f, now) && !f.spent.scan,
     // Paid, once per brand: no job yet, nothing it waits for, something to write from.
-    manager: !f.note && !noteBlocked(f) && !noteWaitsFor(f, now, started) && noteHasBasis(f) && !f.spent.note,
+    manager: !f.note && !noteBlocked(f) && !noteWaitsFor(f, now, started, true) && noteHasBasis(f) && !f.spent.note,
   };
 }

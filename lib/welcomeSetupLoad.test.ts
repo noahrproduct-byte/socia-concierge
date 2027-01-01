@@ -15,6 +15,9 @@ const db = vi.hoisted(() => ({
   plan: "full" as "full" | "lite",
   scanReturns: "new" as "new" | "same",
   startJobNull: false,
+  readPlatforms: ["instagram"] as string[],
+  /** Saves of the brand's row refused (another writer always in between). */
+  saveRefused: false,
   /** Runs once before the next update of a table: another writer saving the same row in between. */
   beforeUpdate: null as null | ((table: string) => void),
 }));
@@ -24,7 +27,7 @@ vi.hoisted(() => { process.env.ANTHROPIC_API_KEY = "test"; });
 /** What PostgREST answers for the json paths the job read selects (lib/welcomeSetupLoad.ts JOB_COLS). */
 const jobView = (r: Row) => {
   const res = (r.result ?? {}) as Row;
-  return { ...r, size: res.size ?? null, phase: res.phase ?? null, counts: res.counts ?? null, found: res.found ?? null };
+  return { ...r, size: res.size ?? null, phase: res.phase ?? null, counts: res.counts ?? null, found: res.found ?? null, platforms: res.platforms ?? null };
 };
 
 /** A tiny query builder over db.tables: enough of PostgREST's chain for the reads and writes under test. */
@@ -50,6 +53,7 @@ function fake() {
         return { data: null, error: null };
       }
       if (op.kind === "update" && db.beforeUpdate) { const f = db.beforeUpdate; db.beforeUpdate = null; f(table); }
+      if (op.kind === "update" && table === "profiles" && db.saveRefused) return { data: [], error: null };
       let out = rows().filter((r) => filters.every((f) => f(r)));
       if (op.kind === "update") { for (const r of out) Object.assign(r, op.patch); return { data: out, error: null }; }
       if (table === "instagram_connections" && cols === "media") db.calls.mediaReads++;
@@ -88,15 +92,19 @@ vi.mock("@/lib/oauth/runtime", () => ({
   },
 }));
 vi.mock("@/lib/background", () => ({ scheduleBackground: () => false }));
-vi.mock("@/lib/initialPlan", () => ({ initialPlanGiven: async () => true }));
 vi.mock("@/lib/entitlements", () => ({ getEntitlements: async () => ({ plan: "growth" }) }));
 vi.mock("@/lib/aiSpend", () => ({ spendState: async () => ({ over: false, spentUsd: 0, capUsd: 28 }) }));
-const job = (kind: string, status: string, extra: Row = {}) => ({ id: crypto.randomUUID(), user_id: "u1", workspace_id: null, kind, status, created_at: new Date().toISOString(), started_at: new Date().toISOString(), finished_at: null, result: null, ...extra });
+const job = (kind: string, status: string, extra: Row = {}) => ({ id: crypto.randomUUID(), user_id: "u1", workspace_id: null, kind, trigger: "manual", status, created_at: new Date().toISOString(), started_at: new Date().toISOString(), finished_at: null, result: null, ...extra });
 vi.mock("@/lib/intel/runIntel", () => ({
-  runInsights: async () => { db.calls.insights++; db.tables.intelligence_jobs.push(job("refresh_insights", "done", { result: { found: 3 } })); return { found: 3 }; },
+  // The run finishes the job row it was handed, having read Instagram.
+  runInsights: async (_ctx: unknown, _trigger: string, opts: { jobId?: string }) => {
+    db.calls.insights++;
+    Object.assign(db.tables.intelligence_jobs.find((j) => j.id === opts.jobId)!, { status: "done", result: { found: 3, platforms: db.readPlatforms } });
+    return { found: 3 };
+  },
 }));
 vi.mock("@/lib/intel/insightStore", () => ({
-  startJob: async (_ctx: unknown, kind: string) => { if (db.startJobNull) return null; const j = job(kind, "running"); db.tables.intelligence_jobs.push(j); return j.id; },
+  startJob: async (_ctx: unknown, kind: string, trigger: string) => { if (db.startJobNull) return null; const j = job(kind, "running", { trigger }); db.tables.intelligence_jobs.push(j); return j.id; },
 }));
 vi.mock("@/lib/nicheScan/run", () => ({
   planSize: async () => db.plan,
@@ -130,6 +138,8 @@ beforeEach(() => {
   db.plan = "full";
   db.scanReturns = "new";
   db.startJobNull = false;
+  db.readPlatforms = ["instagram"];
+  db.saveRefused = false;
   db.beforeUpdate = null;
   db.tables = {
     profiles: [{ user_id: "u1", updated_at: "2027-01-01T10:00:00Z", niche: "Food & Restaurant", brand_name: "Salvo's Pizza", goals: null, brand_detail: { timezone: "UTC", growth: { main_goal: "followers", understanding: { analyzed_at: "2026-12-31T00:00:00Z", facts: [], themes: [], limitations: [] } } } }],
@@ -148,15 +158,19 @@ const stepOf = (v: SetupView, id: string) => v.steps.find((s) => s.id === id)!;
 
 describe("POST /api/welcome/setup's work", () => {
   it("starts each missing piece once, and answers the steps as they now stand", async () => {
+    // A GET (a replay) starts nothing, so nothing says it is starting.
     const before = await setupFor(ctx());
-    expect(state(before)).toMatchObject({ presence: "done", brand: "done", content: "waiting", trends: "done", preferences: "waiting", manager: "waiting", workspace: "done" });
+    expect(state(before)).toMatchObject({ presence: "done", brand: "done", content: "none", trends: "done", preferences: "none", manager: "none", workspace: "done" });
+    for (const id of ["content", "preferences", "manager"]) expect(stepOf(before, id)).toMatchObject({ reason: "not_started", detail: "Not started yet" });
     expect(before.name).toBe("Salvo's Pizza");
     expect(db.calls.mediaReads, "a read reads no posts").toBe(0);
+    expect(db.calls).toMatchObject({ insights: 0, scan: 0, note: 0 });
 
     const v = await startSetup(ctx());
     expect(db.calls).toMatchObject({ insights: 1, scan: 1, note: 1, mediaReads: 1 });
     expect(db.scanArgs[0]).toEqual({ force: true, upgrade: true });
     expect(state(v)).toMatchObject({ content: "running", trends: "running", preferences: "done", manager: "running" });
+    expect(db.tables.intelligence_jobs.filter((j) => j.kind === "refresh_insights").map((j) => j.trigger)).toEqual(["welcome"]);
     expect(v.ready).toBe(false);
     const saved = (db.tables.profiles[0].brand_detail as { preferences?: { posts: number; key?: string; items: { id: string }[] } }).preferences;
     expect(saved?.posts).toBe(10);
@@ -276,5 +290,58 @@ describe("saving the preferences", () => {
     const detail = db.tables.profiles[0].brand_detail as { voice?: string; preferences?: unknown };
     expect(detail.voice).toBe("Bold");
     expect(detail.preferences).toEqual(p);
+  });
+});
+
+describe("a real welcome, POSTing on every poll", () => {
+  it("fits its polls in the hourly limit, starts each piece once over them, and reads the posts once", async () => {
+    const { POSTS_PER_HOUR } = await import("./welcomeSetupLoad");
+    expect(POSTS_PER_HOUR).toBeGreaterThanOrEqual(2 * 60);
+    let last;
+    for (let i = 0; i < 60; i++) last = await startSetup(ctx());
+    expect(db.calls).toMatchObject({ insights: 1, scan: 1, note: 1, mediaReads: 1 });
+    expect(last!.steps.some((s) => s.reason === "starting")).toBe(false);
+  });
+
+  it("runs the findings once per welcome, even after their 10-minute counter rolls over", async () => {
+    db.readPlatforms = [];
+    const v = await startSetup(ctx());
+    expect(stepOf(v, "content").state).toBe("running");
+    db.counters.clear();
+    const after = await startSetup(ctx());
+    expect(db.calls.insights).toBe(1);
+    // It read nothing: not done, and not promised again.
+    expect(stepOf(after, "content")).toMatchObject({ state: "none", reason: "failed" });
+  });
+
+  it("starts no findings run for a TikTok-only brand", async () => {
+    db.tables.instagram_connections = [];
+    db.tables.tiktok_connections = [{ user_id: "u1", username: "salvo", last_synced_at: "2027-01-01T11:00:00Z", connected_at: "2026-12-31T10:00:00Z" }];
+    const v = await startSetup(ctx());
+    expect(db.calls.insights).toBe(0);
+    expect(stepOf(v, "content")).toMatchObject({ state: "none", reason: "unsupported_platform", detail: "SOCIA reads Instagram and YouTube posts for this" });
+  });
+
+  it("says the preferences couldn't be saved, then tries again on the next POST; a stale saved reading stays done", async () => {
+    db.saveRefused = true;
+    const v = await startSetup(ctx());
+    expect(stepOf(v, "preferences")).toMatchObject({ state: "none", reason: "not_started", detail: "Couldn't be saved just now" });
+    db.saveRefused = false;
+    const next = await startSetup(ctx());
+    expect(stepOf(next, "preferences").state).toBe("done");
+    // New posts, and a refresh that is refused: the saved reading is still real.
+    (db.tables.instagram_connections[0] as Row).media_count = 11;
+    db.saveRefused = true;
+    expect(stepOf(await startSetup(ctx()), "preferences").state).toBe("done");
+  });
+
+  it("never shows the workspace or brand running without a plans row being filled in", async () => {
+    db.tables.plans = [];
+    db.counters.set("user:u1:initial_plan", { n: 1, window: Math.floor(Date.now() / 3_600_000) * 3_600_000 });
+    const v = await startSetup(ctx());
+    expect(stepOf(v, "workspace")).toMatchObject({ state: "none", reason: "no_plan", detail: "No weekly plan yet" });
+    expect(stepOf(v, "brand").state).toBe("done");
+    db.tables.plans = [{ id: "plan1", user_id: "u1", created_at: "2027-01-01T00:00:00Z", build_status: "building" }];
+    expect(stepOf(await setupFor(ctx()), "workspace").state).toBe("running");
   });
 });
