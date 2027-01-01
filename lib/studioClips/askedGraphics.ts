@@ -3,7 +3,7 @@ import { coverNote } from "./oneClip";
 import { FPS, timeline } from "./timeline";
 import { picturesFor, type SaidWord } from "./visualsModel";
 import { isDrawn, PERSON_FX } from "./drawn";
-import { namedMoment } from "./namedMoment";
+import { namedMoment, namedSecond } from "./namedMoment";
 import type { Edl, TranscriptWord } from "./types";
 
 // Graphics the person asked for in their own words (the prompt, or Tell SOCIA): the motion designer
@@ -29,10 +29,10 @@ export function saidIn(edl: Edl, words: Words): SaidWord[] {
  * The cut's scenes with the graphics asked for added: new ones win a clash with an older card,
  * an older picture or effect stays unless a new one lands on it. `on` is the new graphics
  * the finished video really shows, in order (none when nothing asked for could be shown); `designed` how many there
- * were to show; `replaced` how many older graphics gave way to them.
+ * were to show; `replaced` how many older graphics gave way to them; `missed` the second the person named, when none of them is there.
  */
 /** `ask` is what to make (it may be SOCIA's summary of the request); `typed` is the person's own words, the only typed source of a figure or line. */
-export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; on: { sec: number; text: string }[]; designed: number; replaced: number }> {
+export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; on: { sec: number; text: string }[]; designed: number; replaced: number; missed?: number }> {
   const tl = timeline(edl), cutSec = tl.durationSec, said = saidIn(edl, words);
   const design = (note: string) => picturesFor(said, ask + coverNote(edl) + note, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   // What the video can really show: a graphic the player would leave out is never put on the cut and counted as made.
@@ -49,13 +49,14 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   // Everything it chose was something this video can't show: asked once more, told which those are.
   if (first.length && !fresh.length) fresh = showable(await design(` (These can't be drawn on this video, so make it another way: ${PERSON_FX.join(", ")}.)`));
   if (!fresh.length) return none;
-  // One graphic for a moment named by its words ("when I say fresh dough") goes on those words.
-  const named = fresh.length === 1 && fresh[0].kind !== "steps" ? namedMoment(typed, said) : null;
-  if (named) {
+  // One graphic for a moment the person named, by its words ("when I say fresh dough") or its time ("at 5 seconds"), goes there.
+  const word = namedMoment(typed, said), second = word ? null : namedSecond(typed);
+  const named = word ? { sec: word.sec, at: { key: word.key } } : second != null ? { sec: second, at: { key: "", atSec: second } } : null;
+  if (named && fresh.length === 1 && fresh[0].kind !== "steps" && fresh[0].kind !== "sequence") {
     const [sp] = sceneSpans({ ...edl, scenes: fresh }, words);
     if (sp && Math.abs(sp.from / FPS - named.sec) > 1) {
       const { atSec: _a, ...rest } = fresh[0]; void _a;
-      const moved = showable([{ ...rest, key: named.key }]);
+      const moved = showable([{ ...rest, ...named.at }]);
       if (moved.length) fresh = moved;
     }
   }
@@ -82,7 +83,8 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   const mineNow = new Set(shown.map(like)), now = sceneSpans({ ...edl, scenes }, words);
   const on = now.filter((sp) => mineNow.has(like(sp.scene))).map((sp) => ({ sec: Math.round((sp.from / FPS) * 10) / 10, text: (sp.scene.text || sp.scene.label || "").replace(/\s+/g, " ").trim() }));
   if (!on.length) return none;
-  return { scenes, on, designed: Math.max(first.length, fresh.length), replaced: Math.max(0, sceneSpans(edl, words).length - (now.length - on.length)) };
+  const there = !named || now.some((sp) => mineNow.has(like(sp.scene)) && named.sec >= sp.from / FPS - 1.5 && named.sec <= (sp.from + sp.durationInFrames) / FPS + 0.5);
+  return { scenes, on, ...(there ? {} : { missed: named.sec }), designed: Math.max(first.length, fresh.length), replaced: Math.max(0, sceneSpans(edl, words).length - (now.length - on.length)) };
 }
 
 /** A graphic that would start too near the end to be seen starts early enough to be; anything else is as it was. */

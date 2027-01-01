@@ -50,7 +50,7 @@ import { studioLearnedLine } from "./learnLoad";
 import { createServiceClient } from "@/lib/supabase/service";
 import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
-import { addAsk, asksOf, asksSlim, canGoBack, cutBefore, settleAsk, type AskEntry } from "./askHistory";
+import { addAsk, asksOf, asksSlim, canGoBack, carriedOut, cutBefore, isMade, remakingNow, settleAsk, type AskEntry } from "./askHistory";
 import { findTakes, takesNote, type Takes } from "./takes";
 import { settleCut, voiceNotes } from "./cutCheck";
 import { settleVoices } from "./heardWords";
@@ -124,11 +124,11 @@ export type ClipRow = {
 };
 
 type BuildRow = {
-  id: string; project_id: string; opportunity_idx: number; edl: Edl; edl_history?: Edl[] | null; guide: GuideStep[]; caption: string | null; created_at: string;
+  id: string; project_id: string; opportunity_idx: number; edl: Edl; edl_history?: Edl[] | null; guide: GuideStep[]; caption: string | null; created_at: string; updated_at?: string | null;
   // Phase B columns (supabase/studio-phase-b.sql); absent before that migration.
   regenerations?: number | null; render_path?: string | null; rendered_at?: string | null; post_id?: string | null; render_status?: string | null;
 };
-const BUILD_COLS = "id, project_id, opportunity_idx, edl, edl_history, guide, caption, created_at, render_path, post_id, render_status";
+const BUILD_COLS = "id, project_id, opportunity_idx, edl, edl_history, guide, caption, created_at, updated_at, render_path, post_id, render_status";
 const BUILD_COLS_B = `${BUILD_COLS}, regenerations, rendered_at`;
 const HISTORY_MAX = 20;
 
@@ -395,7 +395,10 @@ export function toClipForEdl(r: ClipRow): ClipForEdl {
   };
 }
 
-function rowToBuild(b: BuildRow, rows: ClipRow[]): StudioBuild {
+function rowToBuild(row: BuildRow, rows: ClipRow[]): StudioBuild {
+  // That a new cut is being made is said beside the cut, never on it: a browser would send it back.
+  const { remaking: _mark, ...shownEdl } = row.edl; void _mark;
+  const b = { ...row, edl: shownEdl as Edl }, remaking = remakingNow(row.edl);
   const used = new Set(b.edl.segments.map((s) => s.clipId));
   return {
     id: b.id, projectId: b.project_id, opportunityIdx: b.opportunity_idx, edl: b.edl, guide: b.guide, caption: b.caption,
@@ -403,6 +406,7 @@ function rowToBuild(b: BuildRow, rows: ClipRow[]): StudioBuild {
     footageExpired: rows.some((r) => used.has(r.id) && (r.purged_at || r.status === "expired")),
     regenerations: b.regenerations ?? 0,
     historyLength: Array.isArray(b.edl_history) ? b.edl_history.length : 0,
+    ...(remaking ? { remaking: { said: remaking.said } } : {}),
     ...(b.edl.asks?.length ? { askBack: canGoBack(b.edl, b.edl_history) } : {}),
     renderPath: b.render_path ?? null,
     renderedAt: b.rendered_at ?? null,
@@ -705,9 +709,13 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (craft && edl.read) edl.notes = voiceNotes(edl.notes ?? [], edl.segments, forEdl);
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
   // What was asked of SOCIA is the server's list; this save's own request is written as it is true of the cut stored here.
-  const asks = asksOf(row.edl);
+  // Sent a second time (its reply was lost), it is measured against the cut as it was before it, not the one it made.
+  const asks = asksOf(row.edl), ask = made.ask && isMade(made.ask) ? made.ask : undefined;
   delete edl.asks;
-  if (made.ask) edl.asks = addAsk(asks, settleAsk({ ...made.ask, at: now() }, row.edl, edited, edl)); else if (asks.length) edl.asks = asks;
+  delete edl.remaking;
+  if (remakingNow(row.edl)) edl.remaking = row.edl.remaking;
+  const was = ask && asks.some((a) => a.id === ask.id) ? cutBefore(row.edl_history, ask.id) ?? row.edl : row.edl;
+  if (ask) edl.asks = carriedOut(asks, settleAsk({ ...ask, at: now() }, was, edited, edl)); else if (asks.length) edl.asks = asks;
   const history = [...(row.edl_history ?? []), row.edl && asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
   const savedAt = now();
@@ -738,46 +746,95 @@ function keepRemadeDesigns(edl: Edl, row: BuildRow, forEdl: ClipForEdl[]): void 
   if (lost) edl.notes = [...edl.notes, `${lost} animation${lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${lost === 1 ? "was" : "were"} left out.`];
 }
 
-/** A request that left the video as it was, kept in the history. The cut itself is not touched, so nothing is added to go back to. */
-export async function noteAsk(client: Supa, ownerId: string, wsId: string | null, buildId: string, entry: AskEntry): Promise<StudioBuild> {
-  for (let attempt = 0; ; attempt++) {
-    // The time first, then the cut: a save between the two changes the time, and the write below finds nothing.
-    const { data: at } = await scopeToWorkspace(client.from("studio_builds").select("updated_at").eq("id", buildId).eq("user_id", ownerId), wsId).maybeSingle();
-    const savedAt = (at as { updated_at?: string } | null)?.updated_at;
-    const fresh = await loadBuildRow(client, ownerId, wsId, buildId);
-    if (!fresh) throw new Error("That build does not exist.");
-    const rows = await clipRows(client, fresh.project_id, ownerId);
-    const edl: Edl = { ...fresh.edl, asks: addAsk(asksOf(fresh.edl), { ...entry, at: now() }) };
-    // Written only over the cut as it was read: a save that landed meanwhile is never put back.
-    let q = scopeToWorkspace(client.from("studio_builds").update({ edl }).eq("id", buildId).eq("user_id", ownerId), wsId);
-    if (savedAt) q = q.eq("updated_at", savedAt);
-    const { data, error } = await q.select("id");
+/**
+ * A write only over the row as it was read. Every save changes the time; the automatic steps (the motion design, the
+ * check) leave it alone and stamp their own records instead, so those are held to as well.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function unmoved(q: any, row: BuildRow): any {
+  const same = (col: string, v: string | null | undefined) => { q = v ? q.eq(col, v) : q.is(col, null); };
+  if (row.updated_at) q = q.eq("updated_at", row.updated_at);
+  same("edl->motionRun->>at", runOf(row.edl)?.at);
+  same("edl->motionRun->>state", runOf(row.edl)?.state);
+  same("edl->qc->>at", row.edl.qc?.at);
+  return q;
+}
+const WRITE_TRIES = 5;
+
+/** The stored cut changed from how it was read, tried again over a write that landed in between. `change` gives the columns to write, or null to leave it. */
+async function changeBuild(client: Supa, ownerId: string, wsId: string | null, buildId: string, change: (row: BuildRow) => Record<string, unknown> | null | Promise<Record<string, unknown> | null>): Promise<{ row: BuildRow; written: boolean }> {
+  for (let attempt = 1; ; attempt++) {
+    const row = await loadBuildRow(client, ownerId, wsId, buildId);
+    if (!row) throw new Error("That build does not exist.");
+    const patch = await change(row);
+    if (!patch) return { row, written: false };
+    const write = (p: Record<string, unknown>) => unmoved(scopeToWorkspace(client.from("studio_builds").update(p).eq("id", buildId).eq("user_id", ownerId), wsId), row).select("id") as Promise<{ data: unknown[] | null; error: { message?: string } | null }>;
+    let { data, error } = await write(patch);
+    if (error && "regenerations" in patch && /column|does not exist/i.test(error.message ?? "")) { const { regenerations: _n, ...rest } = patch; void _n; ({ data, error } = await write(rest)); }
     if (error) throw error;
-    if (data?.length) return rowToBuild({ ...fresh, edl }, rows);
-    if (attempt >= 2) throw new Error("That build was saved somewhere else at the same time.");
+    if (data?.length) return { row: { ...row, ...patch } as BuildRow, written: true };
+    if (attempt >= WRITE_TRIES) throw new Error("That build was saved somewhere else at the same time.");
   }
+}
+
+/** The stored cut without its clips' links: the editor looking whether a new cut has arrived. */
+export async function storedBuild(client: Supa, ownerId: string, wsId: string | null, buildId: string): Promise<StudioBuild | null> {
+  const row = await loadBuildRow(client, ownerId, wsId, buildId);
+  return row ? rowToBuild(row, await clipRows(client, row.project_id, ownerId)) : null;
+}
+
+/** A request that left the video as it was, kept in the history. The cut itself is not touched, so nothing is added to go back to; one already on the list stays as it is. */
+export async function noteAsk(client: Supa, ownerId: string, wsId: string | null, buildId: string, entry: AskEntry): Promise<StudioBuild> {
+  const { row } = await changeBuild(client, ownerId, wsId, buildId, (r) => {
+    const asks = asksOf(r.edl);
+    return asks.some((a) => a.id === entry.id) ? null : { edl: { ...r.edl, asks: addAsk(asks, { ...entry, at: now() }) } };
+  });
+  return rowToBuild(row, await clipRows(client, row.project_id, ownerId));
 }
 
 /** The video as it was before a request to SOCIA. The cut comes from the build's own history, so it was checked when it was stored; the one it replaces goes to history in turn. Null when that version is no longer kept. */
 export async function goBackBefore(client: Supa, ownerId: string, wsId: string | null, buildId: string, askId: string, entryId: string): Promise<StudioBuild | null> {
-  const row = await loadBuildRow(client, ownerId, wsId, buildId);
-  if (!row) throw new Error("That build does not exist.");
-  const asks = asksOf(row.edl), asked = asks.find((a) => a.id === askId), from = asked ? cutBefore(row.edl_history, askId) : null;
-  if (!asked || !from) return null;
-  const rows = await clipRows(client, row.project_id, ownerId);
-  const run = runOf(row.edl);
-  // The automatic steps' records stay as they are now: going back never starts a paid check or design again.
-  const edl: Edl = { ...withoutRun(from), ...(row.edl.qc ? { qc: row.edl.qc } : {}), asks: addAsk(asks, { id: entryId, at: now(), said: asked.said, state: "back", done: [], left: [] }) };
-  const next = run ? withRun(edl, run) : edl;
-  const guide = guideFromEdl(next, rows.map(toClipForEdl));
-  const history = [...(row.edl_history ?? []), asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
-  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next, edl_history: history, guide, caption: next.caption || null, updated_at: now() }).eq("id", buildId).eq("user_id", ownerId), wsId);
-  if (error) throw error;
-  return rowToBuild({ ...row, edl: next, edl_history: history, guide, caption: next.caption || null }, rows);
+  let gone = false, rows: ClipRow[] | null = null;
+  const { row } = await changeBuild(client, ownerId, wsId, buildId, async (r) => {
+    const asks = asksOf(r.edl), asked = asks.find((a) => a.id === askId), from = asked ? cutBefore(r.edl_history, askId) : null;
+    // Asked twice (the first reply was lost): it has already gone back.
+    if (asks.some((a) => a.id === entryId)) return null;
+    gone = !asked || !from;
+    if (!asked || !from) return null;
+    rows = await clipRows(client, r.project_id, ownerId);
+    const run = runOf(r.edl);
+    // The automatic steps' records stay as they are now: going back never starts a paid check or design again.
+    const { qc: _q, remaking: _r, ...before } = withoutRun(from); void [_q, _r];
+    const edl: Edl = { ...before, ...(r.edl.qc ? { qc: r.edl.qc } : {}), ...(remakingNow(r.edl) ? { remaking: r.edl.remaking } : {}), asks: addAsk(asks, { id: entryId, at: now(), said: asked.said, state: "back", done: [], left: [] }) };
+    const next = run ? withRun(edl, run) : edl;
+    return { edl: next, edl_history: [...(r.edl_history ?? []), asksSlim(withoutShelf(r.edl))].slice(-HISTORY_MAX), guide: guideFromEdl(next, rows.map(toClipForEdl)), caption: next.caption || null, updated_at: now() };
+  });
+  return gone ? null : rowToBuild(row, rows ?? (await clipRows(client, row.project_id, ownerId)));
 }
 
+type RemakeArgs = { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId; ask?: string; /** the request this remake carries out, for the history (askHistory.ts) */ entry?: AskEntry };
+/** Said on the stored cut while a new one is being made, so an editor opened meanwhile shows it and a second one isn't started. */
+export async function regenerateBuild(client: Supa, args: RemakeArgs): Promise<StudioBuild> {
+  const { ownerId, wsId, buildId } = args, at = now();
+  await changeBuild(client, ownerId, wsId, buildId, (r) => {
+    if (remakingNow(r.edl)) throw new Error(ALREADY_REMAKING);
+    return { edl: { ...r.edl, remaking: { at, said: args.entry?.said ?? "" } } };
+  });
+  try {
+    return await remadeBuild(client, args);
+  } catch (e) {
+    await changeBuild(client, ownerId, wsId, buildId, (r) => {
+      if (r.edl.remaking?.at !== at) return null;
+      const { remaking: _r, ...edl } = r.edl; void _r;
+      return { edl };
+    }).catch(() => undefined);
+    throw e;
+  }
+}
+export const ALREADY_REMAKING = "SOCIA is already making a new version of this video. Wait for it, then ask again.";
+
 /** Pass 3 again with a directive ("faster", "different hook", …); the previous cut goes to history. */
-export async function regenerateBuild(client: Supa, args: { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId; ask?: string; /** the request this remake carries out, for the history (askHistory.ts) */ entry?: AskEntry }): Promise<StudioBuild> {
+async function remadeBuild(client: Supa, args: RemakeArgs): Promise<StudioBuild> {
   const { ownerId, wsId, buildId, directive, acct } = args;
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
@@ -860,16 +917,18 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // Last, before the record of how the cut was decided and the save (lastOneAtATime below).
   lastOneAtATime(edl, forEdl);
   withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
-  const asks = asksOf(row.edl);
-  if (args.entry) edl.asks = addAsk(asks, { ...args.entry, at: now() }); else if (asks.length) edl.asks = asks;
   cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
-  const history = [...(row.edl_history ?? []), row.edl && asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
-  const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
-  let { error } = await client.from("studio_builds").update({ ...patch, regenerations: (row.regenerations ?? 0) + 1 }).eq("id", buildId).eq("user_id", ownerId);
-  if (error && /column|does not exist/i.test(error.message ?? "")) ({ error } = await client.from("studio_builds").update(patch).eq("id", buildId).eq("user_id", ownerId));
-  if (error) throw error;
-  return rowToBuild({ ...row, edl, edl_history: history, guide, caption: edl.caption || null, regenerations: (row.regenerations ?? 0) + 1 }, rows);
+  // Minutes have passed since the cut was read: what was saved, asked or designed meanwhile goes to history with the
+  // version it was on, never lost, and a design paid for meanwhile comes along.
+  const { row: stored } = await changeBuild(client, ownerId, wsId, buildId, (fresh) => {
+    const next: Edl = { ...edl };
+    if (craftOn(ownerId) && runOf(fresh.edl)?.at !== runOf(row.edl)?.at) keepRemadeDesigns(next, fresh, forEdl);
+    const asks = asksOf(fresh.edl);
+    if (args.entry && isMade(args.entry)) next.asks = carriedOut(asks, { ...args.entry, at: now() }); else if (asks.length) next.asks = asks;
+    return { edl: next, edl_history: [...(fresh.edl_history ?? []), asksSlim(withoutShelf(fresh.edl))].slice(-HISTORY_MAX), guide, caption: next.caption || null, model, updated_at: now(), regenerations: (fresh.regenerations ?? 0) + 1 };
+  });
+  return rowToBuild(stored, rows);
 }
 
 // ------------------------------------------------- from a brief or a reference ----

@@ -108,6 +108,16 @@ export function pgClient(db: Db, who: As) {
           return `$${params.length}::${t.udt}`;
         };
         const cond = (f: Filter) => {
+          // A value inside a json column, as PostgREST writes it: edl->motionRun->>at.
+          const inside = f.col.match(/^([a-z_][a-z0-9_]*)((?:->[A-Za-z_]\w*)*)->>([A-Za-z_]\w*)$/);
+          if (inside) {
+            if (!ct.get(inside[1])?.json) throw new Error(`pgClient: ${table}.${inside[1]} is not json`);
+            const path = `${ident(inside[1])}${inside[2].replace(/->(\w+)/g, "->'$1'")}->>'${inside[3]}'`;
+            if (f.op === "is" && f.value === null) return `${path} is null`;
+            if (f.op !== "=") throw new Error(`pgClient: ${f.op} on a json value is not supported`);
+            params.push(String(f.value));
+            return `${path} = $${params.length}`;
+          }
           const c = ident(f.col);
           if (!ct.has(c)) throw new Error(`pgClient: ${table}.${c} does not exist`);
           if (f.op === "is" || f.op === "is not") {

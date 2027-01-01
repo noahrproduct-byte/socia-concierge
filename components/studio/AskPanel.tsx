@@ -27,7 +27,7 @@ export const QUICK_CHANGES = [
   "Show more of the product demo",
 ] as const;
 
-const STATE: Record<AskEntry["state"], string> = { done: "Done", partly: "Partly done", nothing: "Not done", back: "Went back to before this" };
+export const ASK_STATE: Record<AskEntry["state"], string> = { done: "Done", partly: "Partly done", nothing: "Not done", back: "Went back to before this" };
 const ICON = { done: Check, partly: AlertTriangle, nothing: CircleSlash, back: Undo2 } as const;
 /** Shown before "Show all". */
 const FIRST = 3;
@@ -99,7 +99,7 @@ export default function AskPanel({ canEdit, busy, asking, error, asks, canGoBack
               return (
                 <li key={a.id} className={`is-${a.state}`}>
                   <p className="sd-ask-said">{a.said}</p>
-                  <p className="sd-ask-state"><Icon size={12} aria-hidden /> <b>{STATE[a.state]}</b> <time dateTime={a.at}>{when(a.at)}</time></p>
+                  <p className="sd-ask-state"><Icon size={12} aria-hidden /> <b>{ASK_STATE[a.state]}</b> <time dateTime={a.at}>{when(a.at)}</time></p>
                   {a.left.length > 0 && <ul className="sd-ask-left">{a.left.map((d, i) => <li key={i}>{sentence(d)}</li>)}</ul>}
                   {a.done.length > 0 && <Details label="What changed"><ul className="sd-ask-left">{a.done.map((d, i) => <li key={i}>{sentence(d)}</li>)}</ul></Details>}
                   <div className="sd-ask-acts">

@@ -7,7 +7,7 @@ import { requireFeature } from "@/lib/planGuard";
 import { perUserLimit } from "@/lib/rateLimit";
 import { brandWorkspace } from "@/lib/context";
 import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/lib/studioClips/auth";
-import { regenerateBuild, accountContext, isManualBuild } from "@/lib/studioClips/server";
+import { ALREADY_REMAKING, regenerateBuild, accountContext, isManualBuild } from "@/lib/studioClips/server";
 import { REGENERATE_OPTIONS, type RegenerateDirective } from "@/lib/studioClips/types";
 import { publicMessage } from "@/lib/dbError";
 import { cleanAsk } from "@/lib/studioClips/askHistory";
@@ -54,7 +54,7 @@ export const POST = withSteps("remake", async (req: Request, { params }: { param
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });
     const msg = publicMessage("studio/builds/regenerate", e, "");
-    if (/regenerated .* times/.test(msg) || /not in this project/.test(msg)) return NextResponse.json({ error: msg }, { status: 409 });
+    if (/regenerated .* times/.test(msg) || /not in this project/.test(msg) || msg === ALREADY_REMAKING) return NextResponse.json({ error: msg }, { status: 409 });
     const kind = aiFailure("studio/builds/regenerate", e);
     return NextResponse.json({ error: kind === "failed" ? (msg || "Regenerating failed. Try again.") : AI_UNAVAILABLE_COPY[kind] }, { status: 500 });
   }

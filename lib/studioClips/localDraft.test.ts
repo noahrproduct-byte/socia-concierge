@@ -1,6 +1,6 @@
 // BUG-10: an unsaved edit survives a reload.
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearLocalDraft, localDraftSeen, readLocalDraft, writeLocalDraft } from "./localDraft";
+import { clearLocalDraft, localDraftAsk, localDraftSeen, readLocalDraft, writeLocalDraft } from "./localDraft";
 import type { Edl } from "./types";
 
 const base: Edl = { version: 1, fps: 30, width: 1080, height: 1920, targetSec: { min: 5, max: 10 }, segments: [{ id: "s1", clipId: "c1", in: 0, out: 3, role: "opener", note: "" }], text: [], captions: null, enhance: [], audio: [], cta: null, music: null, caption: "", notes: [] };
@@ -23,6 +23,12 @@ describe("local draft", () => {
     expect(readLocalDraft("b3", base, Date.now() + 8 * 24 * 3600 * 1000)).toBeNull();
     writeLocalDraft("b4", { ...base, segments: [] });
     expect(readLocalDraft("b4", base)).toBeNull();
+  });
+  it("keeps the request its change was made for, until it is stored", () => {
+    writeLocalDraft("b7", { ...base, caption: "x" }, [], { id: "ask-0001", at: "2027-01-01T00:00:00.000Z", said: "add it", state: "done", done: ["added"], left: [] });
+    expect(localDraftAsk("b7")?.said).toBe("add it");
+    writeLocalDraft("b7", { ...base, caption: "x" });
+    expect(localDraftAsk("b7")).toBeNull();
   });
   it("a copy that differs only in the history of requests is no edit", () => {
     writeLocalDraft("b5", base);

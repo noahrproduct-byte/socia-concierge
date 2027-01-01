@@ -117,8 +117,8 @@ describe("the cut SOCIA stores has one line at a time in each place", () => {
   });
   it("in each of the three functions that make a cut from a model's answer, the pass is after the last step that moves lines and before the save", () => {
     const src = readFileSync(join(process.cwd(), "lib/studioClips/server.ts"), "utf8");
-    for (const name of ["regenerateBuild", "buildFromBrief", "buildOpportunity"]) {
-      const from = src.indexOf(`export async function ${name}(`);
+    for (const name of ["remadeBuild", "buildFromBrief", "buildOpportunity"]) {
+      const from = src.indexOf(`async function ${name}(`);
       // Comment lines are dropped first: a call that has been commented out is not a call (qa round 3).
       const body = src.slice(from, src.indexOf("\nexport ", from + 10)).split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
       const pass = body.lastIndexOf("lastOneAtATime(edl, forEdl);"), save = body.indexOf('cutAfter("Saved the cut"');

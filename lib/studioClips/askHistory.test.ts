@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addAsk, ASKS_MAX, askedBefore, asksOf, asksSlim, canGoBack, cleanAsk, cutBefore, sameVideo, settleAsk, type AskEntry } from "./askHistory";
+import { addAsk, ASKS_MAX, askedBefore, asksOf, asksSlim, canGoBack, carriedOut, cleanAsk, cutBefore, remakingNow, sameVideo, settleAsk, type AskEntry } from "./askHistory";
 import { validateEdl } from "./edl";
 import type { Edl } from "./types";
 import type { EdlScene } from "./scenes";
@@ -26,6 +26,19 @@ describe("the history of requests", () => {
     for (let i = 0; i < ASKS_MAX + 5; i++) list = addAsk(list, ask(`ask-${1000 + i}`));
     expect(list).toHaveLength(ASKS_MAX);
     expect(addAsk(list, ask("ask-1034"))).toHaveLength(ASKS_MAX);
+  });
+  it("one on the list is never rewritten, except the newest by its own later part", () => {
+    const list = [ask("ask-0001"), ask("ask-0002", { state: "partly", left: ["the rest"] })];
+    expect(carriedOut(list, ask("ask-0001", { said: "other words" }))).toBe(list);
+    expect(carriedOut(list, ask("ask-0002", { state: "nothing" }))).toBe(list);
+    const later = carriedOut(list, ask("ask-0002", { said: "other words", done: ["cut", "graphic"] }));
+    expect(later[1]).toMatchObject({ said: "add an animation", state: "done", done: ["cut", "graphic"] });
+  });
+  it("a new cut is being made until it lands, or until it can't be any more", () => {
+    const at = "2027-01-01T20:50:00.000Z", e = { ...base, remaking: { at, said: "shorter" } };
+    expect(remakingNow(e, Date.parse(at) + 60_000)?.said).toBe("shorter");
+    expect(remakingNow(e, Date.parse(at) + 6 * 60_000)).toBeNull();
+    expect(asksSlim(e).remaking).toBeUndefined();
   });
   it("the video is the same whatever its records say, and different when a graphic is added", () => {
     expect(sameVideo(base, { ...withAsks(base, "ask-0001"), notes: ["x"] } as Edl)).toBe(true);

@@ -4,12 +4,12 @@ import { sanitizeScenes, sceneSpans, type EdlScene } from "./scenes";
 
 // What Tell SOCIA answers is true of the video. Noah, 2027-01-01: "i told it to add animation for a certain place and it
 // said it is but it didnt". The model and the motion designer are stood in for; no call is made.
-const s = vi.hoisted(() => ({ ops: [] as unknown[], reply: "", pictures: [] as unknown[][], asked: [] as string[], earlier: undefined as string | undefined }));
-vi.mock("./instructModel", () => ({ opsFor: vi.fn(async (_i: string, _d: string, _o: string, _u: unknown, earlier?: string) => { s.earlier = earlier; return { ops: s.ops, reply: s.reply, rejected: 0 }; }) }));
+const s = vi.hoisted(() => ({ ops: [] as unknown[], reply: "", pictures: [] as unknown[][], asked: [] as string[], told: "", earlier: undefined as string | undefined }));
+vi.mock("./instructModel", () => ({ opsFor: vi.fn(async (i: string, _d: string, _o: string, _u: unknown, earlier?: string) => { s.told = i; s.earlier = earlier; return { ops: s.ops, reply: s.reply, rejected: 0 }; }) }));
 vi.mock("./visualsModel", async (orig) => ({ ...(await orig<object>()), picturesFor: vi.fn(async (_w: unknown, ask: string) => { s.asked.push(ask); return s.pictures.shift() ?? []; }) }));
 vi.mock("@/lib/rateLimit", () => ({ perUserLimit: vi.fn(async () => null) }));
 const { asksForGraphic, runInstruct, whyNot } = await import("./instructRun");
-const { namedMoment } = await import("./namedMoment");
+const { namedMoment, namedSecond } = await import("./namedMoment");
 
 const said = "we start with flour and water then the fresh dough goes in the oven for ten minutes".split(" ").map((text, i) => ({ text, startMs: i * 600, endMs: i * 600 + 500, confidence: 1 }));
 const clips = [{ id: "c0", durationSec: 14, position: 0, words: said }];
@@ -91,6 +91,43 @@ describe("the answer is true of the video", () => {
       expect(r.skipped[0]).toMatch(/^already that way: /);
     }
   });
+  it("a new cut and an animation in one request: the cut first, then the animation on the new one", async () => {
+    s.ops = [{ op: "graphics", ask: "a dough icon" }, { op: "regenerate", directive: "shorter" }, { op: "speed", rate: 2, index: "all" }];
+    const said1 = "make it shorter and add a dough icon at 5 seconds";
+    const first = await run(said1);
+    expect(first).toMatchObject({ regenerate: "shorter", rest: true, edl, skipped: [] });
+    expect(first.done).toEqual([expect.stringMatching(/^SOCIA makes/)]);
+    expect(s.asked).toEqual([]);
+    // On the new cut: asked again with the same words, it never makes the cut again and does make the icon.
+    s.pictures = [[line(keyOf("ten"))]];
+    const then = await run(said1, { noRemake: "remade" });
+    expect(s.told).toMatch(/never use regenerate/);
+    expect(then).toMatchObject({ regenerate: null, changed: true });
+    expect([...then.done, ...then.skipped].join()).not.toMatch(/SOCIA makes|making the cut again/);
+    expect(then.sec).toBeCloseTo(5, 0);
+  });
+  it("a new cut the model answered without the animation beside it still gets the animation after", async () => {
+    s.ops = [{ op: "regenerate", directive: "shorter" }];
+    expect((await run("make it shorter and add an animation when I say oven")).rest).toBe(true);
+    expect((await run("make it shorter")).rest).toBeUndefined();
+  });
+  it("goes at the time named, and says so when it can't", async () => {
+    s.ops = [{ op: "graphics", ask: "dough" }];
+    s.pictures = [[line(keyOf("ten"))]];
+    const at2 = await run("add a dough animation at 2 seconds");
+    expect([at2.sec, at2.skipped]).toEqual([2, []]);
+    s.pictures = [[line(keyOf("ten"))]];
+    const late = await run("add a dough animation at 0:45");
+    expect(late.done).toHaveLength(1);
+    expect(late.skipped[0]).toMatch(/you asked for it at 0:45, and it couldn't be shown there/);
+  });
+  it("what is there already being changed is not a new graphic", async () => {
+    s.reply = "The speed of a graphic can't be changed here.";
+    for (const ask of ["make the animations slower", "make the graphics bigger", "I want the visuals sharper", "add more speed to the animations"]) {
+      const r = await run(ask);
+      expect([ask, r.changed, s.asked.length]).toEqual([ask, false, 0]);
+    }
+  });
   it("hands the earlier requests to the model", async () => {
     await run("move it later", { earlier: "Asked before" });
     expect(s.earlier).toBe("Asked before");
@@ -106,12 +143,15 @@ describe("reading the request", () => {
     for (const q of ["‘fresh dough’", "'fresh dough'", "“fresh dough”", "«fresh dough»"]) expect(namedMoment(`when I say ${q} show it`, list)?.key).toBe(keyOf("fresh"));
     const other = [{ text: "पिज़्ज़ा", key: "h", sec: 1 }, { text: "cre\u0300me", key: "n", sec: 2 }, { text: "ten-minute", key: "m", sec: 3 }] as never;
     expect(["पिज़्ज़ा", "crème", "ten minute"].map((w) => namedMoment(`when I say ${w}`, other)?.key)).toEqual(["h", "n", "m"]);
+    for (const t of ["put it on the word oven", "at the part about the oven add an icon", "when the oven is mentioned, show an icon"]) expect([t, [keyOf("oven"), `c0@${said.findIndex((x, i) => x.text === "the" && said[i + 1]?.text === "oven") * 600}`]]).toEqual([t, expect.arrayContaining([namedMoment(t, list)?.key])]);
+    expect(["at 5 seconds", "at 0:05", "3 seconds in", "around the 7 second mark", "at second 4", "make it 20 seconds long", "a 10 minute timer"].map(namedSecond)).toEqual([5, 5, 3, 7, 4, null, null]);
     expect(namedMoment("when I say pepperoni add a picture", list)).toBeNull();
     expect(namedMoment("when I say the pepperoni add a picture", list)).toBeNull();
     expect(namedMoment("add an animation at the end", list)).toBeNull();
   });
   it("knows a graphic being asked for from one being taken off", () => {
     expect(asksForGraphic("add an animation here")).toBe(true);
+    for (const yes of ["add animation for the oven part", "put a cool motion graphic at the end", "can you make an animation when I say flour", "I want some icons", "show me a big icon here", "add the animation at 3 seconds"]) expect([yes, asksForGraphic(yes)]).toEqual([yes, true]);
     expect(asksForGraphic("remove the animation")).toBe(false);
     expect(asksForGraphic("give the captions an animation")).toBe(false);
   });

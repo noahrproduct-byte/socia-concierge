@@ -44,6 +44,19 @@ export const asksOf = (e: Edl | null | undefined): AskEntry[] => (Array.isArray(
 /** One more request on the list; the same one sent twice is there once. */
 export const addAsk = (asks: AskEntry[], entry: AskEntry): AskEntry[] => [...asks.filter((a) => a.id !== entry.id), entry].slice(-ASKS_MAX);
 
+/** A request that changed the video. */
+export const isMade = (a: Pick<AskEntry, "state">): boolean => a.state === "done" || a.state === "partly";
+
+/**
+ * A request carried out, on the list. One already there is never rewritten, except the newest by its own later part (a
+ * save sent again because its reply was lost, or what was left after a new cut), and then its words stay as they were.
+ */
+export function carriedOut(asks: AskEntry[], entry: AskEntry): AskEntry[] {
+  const i = asks.findIndex((a) => a.id === entry.id);
+  if (i < 0) return addAsk(asks, entry);
+  return i === asks.length - 1 && isMade(asks[i]) && isMade(entry) ? [...asks.slice(0, -1), { ...entry, said: asks[i].said }] : asks;
+}
+
 const bare = ({ id: _id, ...s }: EdlScene) => JSON.stringify(s, Object.keys(s).sort());
 /** A graphic as itself, whatever its place in the list: ids are renumbered by every save. */
 const mark = (s: EdlScene) => [s.kind, s.fx ?? "", s.text ?? "", s.label ?? "", s.atSec ?? "", s.atSec == null ? s.key : ""].join("|");
@@ -73,7 +86,7 @@ export function sameVideo(a: Edl, b: Edl): boolean {
  * it in the browser may not have stayed: that is said, never left as done.
  */
 export function settleAsk(entry: AskEntry, before: Edl | null | undefined, sent: Edl, saved: Edl): AskEntry {
-  if (entry.state !== "done" && entry.state !== "partly") return entry;
+  if (!isMade(entry)) return entry;
   const had = new Set((before?.scenes ?? []).map(mark)), has = new Set((saved.scenes ?? []).map(mark));
   const lost = (sent.scenes ?? []).filter((s) => !had.has(mark(s)) && !has.has(mark(s))).length;
   const nothing = Boolean(before && sameVideo(before, saved));
@@ -99,7 +112,18 @@ export function cutBefore(history: (Edl | null | undefined)[] | null | undefined
 }
 
 /** A cut as it goes into the build's history: which requests were on it, without their words (the cut as it is now has them). */
-export const asksSlim = (e: Edl): Edl => (e.asks?.length ? { ...e, asks: e.asks.map((a) => ({ id: a.id }) as AskEntry) } : e);
+export const asksSlim = (stored: Edl): Edl => {
+  const { remaking: _r, ...e } = stored; void _r;
+  return e.asks?.length ? { ...e, asks: e.asks.map((a) => ({ id: a.id }) as AskEntry) } : e;
+};
+
+/** A new cut is being made for longer than this only when whatever was making it was cut off (the route's limit is 5 minutes). */
+export const REMAKING_MS = 5.5 * 60 * 1000;
+/** The new cut being made of this video right now, wherever it was asked for; null when none is. */
+export function remakingNow(e: Edl | null | undefined, now = Date.now()): { at: string; said: string } | null {
+  const r = e?.remaking, at = Date.parse(r?.at ?? "");
+  return r && !Number.isNaN(at) && now - at < REMAKING_MS ? { at: r.at, said: typeof r.said === "string" ? r.said : "" } : null;
+}
 
 /** The requests the video can be put back to before. */
 export const canGoBack = (edl: Edl, history: (Edl | null | undefined)[] | null | undefined): string[] =>

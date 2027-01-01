@@ -373,6 +373,8 @@ export type Edl = {
   soundtrack?: Soundtrack; /** Audio layers (lib/studioClips/audioMix.ts); absent = the cut's sound as before layers. Then the Creative Review tips the person dismissed (finishedReview.ts), by id. */ audioMix?: import("./audioMix").AudioMix; reviewDismissed?: string[]; /** what the person asked SOCIA to change and what came of it (askHistory.ts); the server's own list */ asks?: import("./askHistory").AskEntry[];
   /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
   safeZone?: import("../safeZones").SafeZoneId;
+  /** A new cut of this video is being made (askHistory.ts remakingNow). The server's own, on the stored cut only: it is never sent to a browser nor taken from one. */
+  remaking?: { at: string; said: string };
   /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
   brandLook?: { id: string; at: string };
   /** When SOCIA coloured the cut on its own (lib/studioClips/autoLook.ts), once per cut whatever happened. */
@@ -615,6 +617,8 @@ export type StudioBuild = {
   durationSec: number;
   /** the requests to SOCIA this video can be put back to before (askHistory.ts) */
   askBack?: string[];
+  /** a new cut is being made right now, and the words it was asked for with ("" when it was a button) */
+  remaking?: { said: string };
   /** footage this build refers to has expired */
   footageExpired: boolean;
   /** Phase B: how many times this build was regenerated with a directive */

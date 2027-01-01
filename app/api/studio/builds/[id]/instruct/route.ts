@@ -32,8 +32,9 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
   // typed: the person's own words when the instruction carries more (the editor's settings); "" when SOCIA wrote the request.
-  // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now).
-  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
+  // noRemake: this cut can't be made again from here ("manual": the person's own edit; "first": the cut is being made now;
+  // "remade": it has just been made again for this same request, and only what is left of it is to be done).
+  const body = (await req.json().catch(() => null)) as { instruction?: string; edl?: Edl; typed?: string; noRemake?: "manual" | "first" | "remade"; chip?: boolean; /** the make screen: all the person typed for this video, read for footage they don't want seen (STUDIO_CRAFT) */ own?: string } | null;
   const instruction = typeof body?.instruction === "string" ? body.instruction.trim().slice(0, 600) : "";
   // The person's words read only for what must not be seen: no change of the cut was asked for here.
   const only = !instruction && body?.noRemake === "first" && typeof body.own === "string" && Boolean(body.own.trim()) && craftOn(ctx.ownerId);
@@ -67,7 +68,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
     const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "", ...(body.noRemake !== "first" ? { earlier: askedBefore(asksOf(data.build.edl)) } : {}) });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
-    if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);
+    if (run.changed && body.noRemake !== "first" && body.noRemake !== "remade" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);
     return NextResponse.json(run);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

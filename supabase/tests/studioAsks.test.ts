@@ -9,9 +9,12 @@ import { seed, U, W } from "./seed";
 
 vi.mock("@/lib/studioClips/storage", async (orig) => ({ ...(await orig<Record<string, unknown>>()), signUrls: vi.fn(async () => ({})) }));
 
-import { FIXTURE_CLIPS } from "@/lib/studioClips/opportunityEdl.fixtures";
+const model = vi.hoisted(() => ({ during: null as null | (() => Promise<unknown>), fail: false, out: {} as object }));
+vi.mock("@/lib/studioClips/analysis", async (orig) => ({ ...(await orig<object>()), opportunityEdl: vi.fn(async () => { await model.during?.(); if (model.fail) throw new Error("TEST the model failed"); return { raw: structuredClone(model.out), model: "TEST" }; }) }));
+
+import { FIXTURE_CLIPS, FIXTURE_OPP } from "@/lib/studioClips/opportunityEdl.fixtures";
 import { validateEdl } from "@/lib/studioClips/edl";
-import { goBackBefore, noteAsk, saveBuildEdl } from "@/lib/studioClips/server";
+import { goBackBefore, markMotionRun, markQc, noteAsk, regenerateBuild, saveBuildEdl, storedBuild } from "@/lib/studioClips/server";
 import type { AskEntry } from "@/lib/studioClips/askHistory";
 import type { Edl } from "@/lib/studioClips/types";
 
@@ -28,7 +31,7 @@ beforeAll(async () => {
   svc = pgClient(db, { role: "service_role" });
   const c = FIXTURE_CLIPS[0];
   const { edl } = validateEdl({ segments: [{ clipId: CLIP, in: 0.4, out: 6 }], caption: "first" } as never, [{ id: CLIP, position: 0, durationSec: c.durationSec, words: c.transcript?.words ?? null }] as never);
-  await db.query(`insert into public.studio_projects (id, user_id, workspace_id, created_by, title, status, yield) values ($1, $2, $3, $2, 'TEST project', 'ready', '{}'::jsonb)`, [PROJ, U.O, W.W1]);
+  await db.query(`insert into public.studio_projects (id, user_id, workspace_id, created_by, title, status, yield) values ($1, $2, $3, $2, 'TEST project', 'ready', $4::jsonb)`, [PROJ, U.O, W.W1, JSON.stringify({ opportunities: [{ ...FIXTURE_OPP, idx: 0, clipIds: [CLIP] }] })]);
   await db.query(`insert into public.studio_clips (id, project_id, user_id, workspace_id, position, fingerprint, name, mime, bytes, duration_s, width, height, frames, transcript, card, status)
     values ($1, $2, $3, $4, 0, 'f-ask', $5, 'video/mp4', 1, $6, 1080, 1920, '[]'::jsonb, $7::jsonb, $8::jsonb, 'ready')`, [CLIP, PROJ, U.O, W.W1, c.name, c.durationSec, c.transcript ? JSON.stringify(c.transcript) : null, JSON.stringify(c.card)]);
   await db.query(`insert into public.studio_builds (id, project_id, user_id, workspace_id, opportunity_idx, edl, guide) values ($1, $2, $3, $4, 0, $5::jsonb, '[]'::jsonb)`, [BUILD, PROJ, U.O, W.W1, JSON.stringify(edl)]);
@@ -69,5 +72,83 @@ describe("the history of requests on a stored cut", () => {
     const held = (await read()).edl;
     expect(await goBackBefore(svc, U.O, W.W1, BUILD, "ask-never", "ask-back-3")).toBeNull();
     expect((await read()).edl).toEqual(held);
+  });
+});
+
+describe("a save whose reply was lost", () => {
+  it("sent again, the request stays done and can still be gone back from", async () => {
+    const e = { ...(await read()).edl, caption: "third" };
+    await saveBuildEdl(svc, U.O, W.W1, BUILD, e, undefined, undefined, undefined, { ask: entry("ask-twice") });
+    const again = await saveBuildEdl(svc, U.O, W.W1, BUILD, e, undefined, undefined, undefined, { ask: entry("ask-twice") });
+    expect(again.edl.asks?.filter((a) => a.id === "ask-twice").map((a) => a.state)).toEqual(["done"]);
+    expect(again.askBack).toContain("ask-twice");
+  });
+  it("nothing sent later rewrites a request on the list", async () => {
+    await noteAsk(svc, U.O, W.W1, BUILD, entry("ask-twice", { said: "TEST other words", state: "nothing", done: [] }));
+    await saveBuildEdl(svc, U.O, W.W1, BUILD, (await read()).edl, undefined, undefined, undefined, { ask: entry("ask-test-1", { said: "TEST other words" }) });
+    await saveBuildEdl(svc, U.O, W.W1, BUILD, (await read()).edl, undefined, undefined, undefined, { ask: entry("ask-forged", { state: "back" }) });
+    const asks = (await read()).edl.asks!;
+    expect(asks.some((a) => a.said === "TEST other words" || a.id === "ask-forged")).toBe(false);
+    expect(asks.find((a) => a.id === "ask-twice")?.state).toBe("done");
+  });
+  it("going back asked twice goes back once", async () => {
+    const one = await goBackBefore(svc, U.O, W.W1, BUILD, "ask-twice", "ask-back-7"), held = (await read()).edl_history.length;
+    const two = await goBackBefore(svc, U.O, W.W1, BUILD, "ask-twice", "ask-back-7");
+    expect(two?.edl).toEqual(one?.edl);
+    expect((await read()).edl_history).toHaveLength(held);
+  });
+});
+
+describe("an automatic step that lands between the read and the write", () => {
+  /** The client, with something else written just before its first change of the cut. */
+  const interrupted = (meanwhile: () => Promise<unknown>) => {
+    let todo: (() => Promise<unknown>) | null = meanwhile;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const late = (q: any): any => new Proxy(q, { get: (t, k) => k === "then" ? (ok: never, no: never) => { const f = todo; todo = null; return (f ? f() : Promise.resolve()).then(() => t).then(ok, no); } : typeof t[k] === "function" ? (...a: unknown[]) => { const r = t[k](...a); return r === t ? late(t) : r; } : t[k] });
+    return { rpc: svc.rpc, from: (table: string) => { const q = svc.from(table); return new Proxy(q, { get: (t, k) => k === "update" ? (v: unknown) => late(t.update(v)) : typeof t[k] === "function" ? t[k].bind(t) : t[k] }); } };
+  };
+  const qc = (at: string) => ({ v: 1, at, looked: { frames: 1, sound: false }, fixes: [], left: [] }) as never;
+  it("is kept by a request that changed nothing, and by going back", async () => {
+    await noteAsk(interrupted(() => markMotionRun(svc, U.O, W.W1, BUILD, { state: "designed", at: "2027-01-01T01:00:00.000Z" })) as never, U.O, W.W1, BUILD, entry("ask-race-1", { state: "nothing", done: [] }));
+    let e = (await read()).edl as Edl & { motionRun?: { at: string } };
+    expect([e.motionRun?.at, e.asks?.at(-1)?.id]).toEqual(["2027-01-01T01:00:00.000Z", "ask-race-1"]);
+    await goBackBefore(interrupted(() => markQc(svc, U.O, W.W1, BUILD, qc("2027-01-01T02:00:00.000Z"))) as never, U.O, W.W1, BUILD, "ask-back-7", "ask-back-8");
+    e = (await read()).edl;
+    expect([e.qc?.at, e.asks?.at(-1)?.id]).toEqual(["2027-01-01T02:00:00.000Z", "ask-back-8"]);
+  });
+});
+
+describe("the video cut again", () => {
+  const acct = { ownerId: U.O, niche: null, brandName: null } as never;
+  const remake = (id: string) => regenerateBuild(svc, { ownerId: U.O, wsId: W.W1, buildId: BUILD, directive: "asked", ask: "TEST shorter", acct, entry: entry(id) });
+  it("says it is being made, keeps what was saved meanwhile, and has the request on it", async () => {
+    model.out = { targetSec: { min: 1, max: 20 }, segments: [{ clipId: CLIP, in: 0.4, out: 3, role: "opener", note: "" }], text: [], enhance: [], cta: null, music: null, caption: "remade", notes: [] };
+    let seen: Awaited<ReturnType<typeof storedBuild>> = null;
+    model.during = async () => {
+      seen = await storedBuild(svc, U.O, W.W1, BUILD);
+      await expect(remake("ask-second")).rejects.toThrow("already making a new version");
+      await saveBuildEdl(svc, U.O, W.W1, BUILD, { ...seen!.edl, caption: "saved meanwhile" });
+    };
+    const built = await remake("ask-cut-1");
+    model.during = null;
+    expect(seen!.remaking).toEqual({ said: "TEST ask-cut-1" });
+    expect("remaking" in seen!.edl).toBe(false);
+    expect([built.edl.asks?.at(-1)?.id, built.remaking]).toEqual(["ask-cut-1", undefined]);
+    const row = await read();
+    expect([row.edl.remaking, row.edl_history.at(-1)?.caption, row.edl_history.some((e) => e.remaking)]).toEqual([undefined, "saved meanwhile", false]);
+    expect((await goBackBefore(svc, U.O, W.W1, BUILD, "ask-cut-1", "ask-back-5"))?.edl.caption).toBe("saved meanwhile");
+  });
+  it("one that fails leaves the video as it was and no longer being made", async () => {
+    const was = await read();
+    model.fail = true;
+    await expect(remake("ask-cut-2")).rejects.toThrow("TEST the model failed");
+    model.fail = false;
+    expect(await read()).toEqual(was);
+  });
+  it("what was left of the request is added to the same entry", async () => {
+    await regenerateBuild(svc, { ownerId: U.O, wsId: W.W1, buildId: BUILD, directive: "asked", ask: "TEST", acct, entry: entry("ask-cut-3", { state: "partly", done: ["cut"], left: ["the rest"] }) });
+    const e = { ...(await read()).edl, caption: "and the rest" };
+    const built = await saveBuildEdl(svc, U.O, W.W1, BUILD, e, undefined, undefined, undefined, { ask: entry("ask-cut-3", { done: ["cut", "graphic"] }) });
+    expect(built.edl.asks?.filter((a) => a.id === "ask-cut-3")).toEqual([expect.objectContaining({ state: "done", done: ["cut", "graphic"], left: [] })]);
   });
 });

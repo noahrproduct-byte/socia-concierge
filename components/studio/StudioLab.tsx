@@ -15,7 +15,7 @@
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
-import { addAsk, asksOf, asksSlim, canGoBack, cutBefore, settleAsk, type AskEntry } from "@/lib/studioClips/askHistory";
+import { addAsk, asksOf, asksSlim, canGoBack, carriedOut, cutBefore, settleAsk, type AskEntry } from "@/lib/studioClips/askHistory";
 import type { Edl } from "@/lib/studioClips/types";
 import { captionStyle } from "@/lib/studioClips/style";
 import { captionPages } from "@/lib/studioClips/timeline";
@@ -75,6 +75,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   // The cut as the lab last saved it, so a choice for a value the cut no longer has is refused as the route refuses it.
   let labSaved: Edl | null = null;
   const labHistory: Edl[] = [];
+  let labRemakes = 0, labRemaking = false;
   let freshEdl: unknown = null;
   const made = new URLSearchParams(window.location.search).get("made");
   const designs = new URLSearchParams(window.location.search).get("designs");
@@ -150,19 +151,20 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       return json({ scenes, pictures: scenes.filter((s) => s.kind === "picture").length, effects: scenes.filter((s) => s.kind === "effect").length });
     }
     // Tell SOCIA in the editor: the lab's stand-in for the model puts one icon on the cut at 3 seconds; "nothing" in the
-    // words is a request it can't do, "again" one that needs a new cut. The history is the real one (askHistory.ts).
+    // words is a request it can't do, "again" one that needs a new cut ("again and" one with more to do on it, "lost" loses the connection meanwhile). The history is the real one (askHistory.ts).
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/instruct")) {
       const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { instruction?: string; edl?: Edl; noRemake?: string };
       if (b.noRemake === "first" || !b.edl) return json({ edl: null, reply: "", done: [], skipped: [], changed: false });
       await new Promise((r) => setTimeout(r, 2500));
       if (/nothing/i.test(b.instruction ?? "")) return json({ edl: b.edl, reply: "Nothing changed.", done: [], skipped: ["Lab stand-in: there is no second song in your playlist"], regenerate: null, changed: false });
-      if (/again/i.test(b.instruction ?? "")) return json({ edl: b.edl, reply: "", done: [], skipped: [], regenerate: "asked", regenerateAsk: b.instruction, changed: true });
+      if (/again/i.test(b.instruction ?? "") && b.noRemake !== "remade") return json({ edl: b.edl, reply: "", done: [], skipped: [], regenerate: "asked", regenerateAsk: b.instruction, changed: true, ...(/again and/i.test(b.instruction ?? "") ? { rest: true } : {}) });
       const scenes = [...(b.edl.scenes ?? []).filter((s) => s.atSec !== 3), { id: "lab-ask", kind: "line" as const, key: "lab@0", atSec: 3, dur: 2.5, text: (b.instruction ?? "").slice(0, 40) }];
       return json({ edl: { ...b.edl, scenes }, reply: "Added.", done: ["1 graphic added at 0:03"], skipped: [], regenerate: null, changed: true, sec: 3 });
     }
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/asks")) {
       const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { entry?: AskEntry; before?: string; id?: string };
       const cur = labSaved ?? fx.build(thumbs, durationSec, 0).edl;
+      if (method === "GET") return json({ ...fx.build(thumbs, durationSec, 0), edl: cur, regenerations: labRemakes, askBack: canGoBack(cur, labHistory), ...(labRemaking ? { remaking: { said: "" } } : {}) });
       if (b.entry) labSaved = { ...cur, asks: addAsk(asksOf(cur), b.entry) };
       else {
         const from = cutBefore(labHistory, b.before!), asked = asksOf(cur).find((a) => a.id === b.before);
@@ -174,11 +176,18 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
     }
     if (p.startsWith("/api/studio/builds/") && p.endsWith("/regenerate")) {
       const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { entry?: AskEntry };
-      await new Promise((r) => setTimeout(r, 2500));
-      const cur = labSaved ?? fx.build(thumbs, durationSec, 0).edl;
-      labHistory.push(asksSlim(cur));
-      labSaved = { ...cur, segments: [...cur.segments].reverse(), ...(b.entry ? { asks: addAsk(asksOf(cur), b.entry) } : {}) };
-      return json({ ...fx.build(thumbs, durationSec, 0), edl: labSaved, askBack: canGoBack(labSaved, labHistory) });
+      const land = async () => {
+        labRemaking = true;
+        await new Promise((r) => setTimeout(r, 2500));
+        const cur = labSaved ?? fx.build(thumbs, durationSec, 0).edl;
+        labHistory.push(asksSlim(cur));
+        labSaved = { ...cur, segments: [...cur.segments].reverse(), ...(b.entry ? { asks: carriedOut(asksOf(cur), b.entry) } : {}) };
+        labRemakes += 1; labRemaking = false;
+        return labSaved;
+      };
+      if (/lost/i.test(b.entry?.said ?? "")) { void land(); throw new TypeError("Lab stand-in: the connection was lost"); }
+      const edl = await land();
+      return json({ ...fx.build(thumbs, durationSec, 0), edl, regenerations: labRemakes, askBack: canGoBack(edl, labHistory) });
     }
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(freshBuild());
     // The designed moments (?designs=): one stand-in design, then its review. The steps asked for are kept on window.__labDesigns.
@@ -250,13 +259,19 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
         // Served after "Try again": a link (the sample video's sound stands in), so the music plays and can be exported.
         else data.music = { "lab-t1": fx.SAMPLE_URL };
       }
+      // ?remaking=1: opened while a new cut is being made, which lands after a few seconds.
+      if (!labRemakes && !labRemaking && new URLSearchParams(window.location.search).has("remaking")) {
+        labRemaking = true;
+        setTimeout(() => { const cur = labSaved ?? data.build.edl; labHistory.push(asksSlim(cur)); labSaved = { ...cur, segments: [...cur.segments].reverse() }; labRemakes += 1; labRemaking = false; }, 7000);
+      }
+      if (labRemaking) data.build = { ...data.build, remaking: { said: "make it shorter" } };
       return json(remember ? { ...data, remember: { on: true, confirmed: remember === "confirmed" } } : data);
     }
     if (p.startsWith("/api/studio/builds/") && method === "PATCH") {
       const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown; ask?: AskEntry } | null;
       const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
       const was = labSaved ?? base.edl, asks = asksOf(was);
-      const edl = { ...(b?.edl ?? base.edl), asks: b?.ask ? addAsk(asks, settleAsk(b.ask, was, b.edl ?? was, b.edl ?? was)) : asks };
+      const edl = { ...(b?.edl ?? base.edl), asks: b?.ask ? carriedOut(asks, settleAsk(b.ask, was, b.edl ?? was, b.edl ?? was)) : asks };
       labHistory.push(asksSlim(was));
       labSaved = edl;
       // The server's offers for the cut as saved (lib/editingLearning/rememberOffer.ts), from the fixture it is held to
