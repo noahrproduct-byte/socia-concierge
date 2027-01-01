@@ -99,12 +99,15 @@ function write(ownerId: string | null | undefined, props: Record<string, unknown
   }
   if (!ownerId) return;
   // The cost also goes into the owner's month (lib/aiSpend.ts), which every
-  // later AI action checks against the plan's ceiling.
+  // later AI action checks against the plan's ceiling. The month is one running
+  // total, so the dated row keeps the same figure: a trial leaves out what came
+  // before it (lib/aiSpend.ts spentBeforeTrial).
+  const event = { ...props, micros: Math.round(micros) };
   try {
-    after(() => Promise.all([trackEvent(null, ownerId, "ai_usage", props), addSpend(ownerId, micros)]));
+    after(() => Promise.all([trackEvent(null, ownerId, "ai_usage", event), addSpend(ownerId, micros)]));
   } catch {
     // Outside a request scope (jobs, tests): fire and forget.
-    void trackEvent(null, ownerId, "ai_usage", props);
+    void trackEvent(null, ownerId, "ai_usage", event);
     void addSpend(ownerId, micros);
   }
 }

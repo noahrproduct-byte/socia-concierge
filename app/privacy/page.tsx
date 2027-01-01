@@ -10,7 +10,7 @@ export default function PrivacyPage() {
   return (
     <LegalShell>
       <h1>Privacy Policy</h1>
-      <p className="legal-date">Last updated: December 28, 2026</p>
+      <p className="legal-date">Last updated: December 31, 2026</p>
 
       <p>
         SOCIA (sociaos.com) is an AI social media strategist operated by SOCIA
@@ -598,7 +598,10 @@ export default function PrivacyPage() {
         <li>
           SOCIA uses cookies only to keep you signed in, to complete a
           connection with a platform, to remember for a year that you have
-          seen the short intro film so it does not play again, and to remember
+          seen the short intro film so it does not play again, from January 21,
+          2027 to remember for 400 days after your latest visit when a
+          first-visit offer started for you, so it is made only once, and to
+          remember
           for up to 30 days the code of an invite link you opened. Your
           browser&apos;s storage holds display preferences. There are no advertising or analytics cookies:
           the page-view counts from Vercel Web Analytics don&apos;t use cookies.

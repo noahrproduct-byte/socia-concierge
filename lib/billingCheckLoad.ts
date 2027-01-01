@@ -3,8 +3,10 @@
 // Read-only; returns no secret. Server only.
 import type Stripe from "stripe";
 import { getStripe, priceIdFor, isProductId, resolvePriceId, type PaidPlan } from "./stripe";
-import { STANDARD_PRICE, launchOn, priceNowCents } from "./launch";
+import { STANDARD_PRICE, isLaunchPrice, launchOn, priceNowCents } from "./launch";
 import { SALE_ORDER, checkoutAvailable, type PlanId } from "./plans";
+import { couponProblems } from "./visitOffer";
+import { previewOfferPrices, readVisitCoupon, visitCouponId } from "./visitOfferServer";
 import type { BillingFacts, PriceFacts, PromoFacts } from "./billingCheck";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -38,6 +40,28 @@ async function priceFacts(stripe: Stripe, plan: PaidPlan, interval: "month" | "y
   }
 }
 
+/** The launch prices among the monthly prices of the plans' products, archived ones too; null when Stripe can't say. */
+async function launchPriceIds(stripe: Stripe, prices: PriceFacts[]): Promise<string[] | null> {
+  try {
+    const lists = await Promise.all(prices.filter((p) => p.product).map(async (p) =>
+      (await stripe.prices.list({ product: p.product!.id, limit: 100 })).data.filter((x) => x.recurring?.interval === "month" && isLaunchPrice(p.plan, x.unit_amount)).map((x) => x.id)));
+    return lists.flat();
+  } catch {
+    return null;
+  }
+}
+
+/** The first-visit coupon and, when it is right, what each plan costs with it (Stripe's preview; nothing is created). */
+async function visitCouponFacts(stripe: Stripe, id: string): Promise<NonNullable<BillingFacts["visitCoupon"]>> {
+  try {
+    const coupon = await readVisitCoupon(stripe, id);
+    if (couponProblems(coupon).length) return { coupon, error: null };
+    return await previewOfferPrices(stripe, id).then((prices) => ({ coupon, error: null, prices }), (e) => ({ coupon, error: null, prices: null, pricesError: msg(e) }));
+  } catch (e) {
+    return { coupon: null, error: msg(e) };
+  }
+}
+
 export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
   const stripe = getStripe();
   const base: BillingFacts = {
@@ -46,7 +70,8 @@ export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
   };
   if (!stripe) return base;
   const paid = SALE_ORDER.filter((p): p is Exclude<PlanId, "free"> => p !== "free");
-  const [prices, yearly, hooks, portal, promos] = await Promise.all([
+  const couponId = visitCouponId();
+  const [prices, yearly, hooks, portal, promos, visitCoupon] = await Promise.all([
     Promise.all(paid.map((p) => priceFacts(stripe, p))),
     Promise.all(paid.map((p) => priceFacts(stripe, p, "year"))),
     stripe.webhookEndpoints.list({ limit: 50 }).then((r) => r.data.map((w) => ({ url: w.url, status: w.status, events: w.enabled_events })), (e) => { base.errors.push(`Webhook endpoints: ${msg(e)}`); return null; }),
@@ -75,6 +100,9 @@ export async function loadBillingFacts(appUrl: string): Promise<BillingFacts> {
         couponValid: c?.valid ?? false, appliesTo: c?.applies_to?.products ?? [],
       };
     }), () => null),
+    couponId ? visitCouponFacts(stripe, couponId) : null,
   ]);
-  return { ...base, prices, yearly, webhooks: hooks, portal, promos };
+  // Once the launch offer is over, a launch price must not be left in plan switching.
+  const withLaunch = portal && !launchOn() ? { ...portal, launchPriceIds: await launchPriceIds(stripe, prices) } : portal;
+  return { ...base, prices, yearly, webhooks: hooks, portal: withLaunch, promos, visitCoupon };
 }

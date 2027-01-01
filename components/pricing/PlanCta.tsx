@@ -5,7 +5,10 @@ import { SIGNUPS_OPEN, START_HREF, START_LABEL } from "@/lib/signups";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { PLANS, planRank, contactHref, type BillingInterval, type PlanId } from "@/lib/plans";
+import { YEARLY_PER_MONTH } from "@/lib/yearly";
 import { TRIAL_CTA } from "@/lib/trial";
+import { checkoutProblemText, startCheckout as openCheckout } from "./startCheckout";
+import { useShownPrice } from "./visitOfferClock";
 
 // The button on a pricing card. Signed out it goes to sign-up; signed in it
 // starts a Stripe Checkout for the chosen plan, billed monthly or yearly. Someone
@@ -20,6 +23,7 @@ export default function PlanCta({
   highlighted = false,
   interval = "month",
   trial = false,
+  listed,
 }: {
   plan: PlanId;
   currentPlan: PlanId | null;
@@ -32,7 +36,10 @@ export default function PlanCta({
   interval?: BillingInterval;
   /** This visitor can start the free trial on this plan (lib/trial.ts): the server adds it at checkout. */
   trial?: boolean;
+  /** The monthly amount the card was rendered with, in cents. The amount it shows now goes to checkout. */
+  listed?: number;
 }) {
+  const price = useShownPrice();
   const ref = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -71,16 +78,11 @@ export default function PlanCta({
     setErr(null);
     trackUpgrade();
     try {
-      const res = await fetch("/api/billing/checkout", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ plan, interval }),
-      });
-      const j = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
-      if (!res.ok || !j?.url) throw new Error(j?.error || "Checkout couldn't be started. Please try again.");
-      window.location.assign(j.url);
+      if (plan === "free") return;
+      const shownCents = interval === "year" ? Math.round(YEARLY_PER_MONTH[plan] * 100) : price(plan, listed).cents;
+      window.location.assign(await openCheckout({ plan, interval, shownCents }));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Checkout couldn't be started. Please try again.");
+      setErr(checkoutProblemText(e));
       setBusy(false);
     }
   }

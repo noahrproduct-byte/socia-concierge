@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import type Stripe from "stripe";
 import { stateFromSubscription, hasLiveSubscription, type BillingInfo } from "./billing";
+import { monthlyCredits } from "./credits/ledger";
+import { fullPriceCapUsd } from "./aiSpend";
 import { planForPrice, priceIdFor, pricesConfigured } from "./stripe";
 
 // Short names for two plans, the long name for the third: both must work.
@@ -51,6 +53,26 @@ describe("stateFromSubscription", () => {
     expect(stateFromSubscription(sub({}, { price: { id: "price_growth_m", unit_amount: 7999, recurring: { interval: "month" } } })).priceCents).toBe(7999);
     expect(stateFromSubscription(sub({}, { price: { id: "price_growth_m", unit_amount: 60000, recurring: { interval: "year" } } })).priceCents).toBe(5000);
     expect(stateFromSubscription(sub()).priceCents).toBeNull();
+  });
+
+  it("records half the price while the first-visit offer is active, and the full price from the first standard payment", () => {
+    process.env.STRIPE_PRICE_PRO = "price_pro_m";
+    const start = Date.parse("2027-01-25T10:00:00Z") / 1000;
+    const pro = (period: string, metadata: Record<string, string> = { plan: "pro", visit_offer: "50pct-3mo", visit_offer_cents: "5000" }, unit = 9999) =>
+      stateFromSubscription(sub({ start_date: start, metadata }, { current_period_start: Date.parse(`${period}T10:00:00Z`) / 1000, price: { id: "price_pro_m", unit_amount: unit, recurring: { interval: "month" } } })).priceCents;
+    expect(pro("2027-01-25")).toBe(5000);
+    expect(pro("2027-03-25")).toBe(5000);
+    expect(pro("2027-04-25")).toBe(9999);
+    // Switched to Scale while the coupon runs: half of that price.
+    expect(pro("2027-03-25", undefined, 15999)).toBe(7999);
+    // Launch members, November's full-price members and everyone else: the price as it is.
+    for (const unit of [4999, 7999, 9999]) expect(pro("2027-01-25", { plan: "pro", launch_offer: "2026-12" }, unit)).toBe(unit);
+    // The credits and the AI limit follow it.
+    const credits = (cents: number | null) => monthlyCredits({ plan: "pro", priceCents: cents });
+    expect([credits(pro("2027-01-25")), credits(pro("2027-04-25")), credits(7999), credits(4999)]).toEqual([4800, 7200, 7200, 4800]);
+    expect(fullPriceCapUsd({ plan: "pro", priceCents: pro("2027-01-25") })).toBe(0);
+    expect(fullPriceCapUsd({ plan: "pro", priceCents: pro("2027-04-25") })).toBeGreaterThan(0);
+    expect(monthlyCredits({ plan: "scale", priceCents: pro("2027-03-25", undefined, 15999) })).toBe(9000);
   });
 
   it("a yearly price on the same product as the monthly one reads as yearly", () => {

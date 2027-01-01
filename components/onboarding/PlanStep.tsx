@@ -12,40 +12,57 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import type { BillingInterval, PlanId } from "@/lib/plans";
 import { YEARLY_PER_MONTH, bestYearlyPercent, isPaidPlanId, money, yearlySaving, yearlyTotal } from "@/lib/yearly";
-import type { Recommendation } from "@/lib/planRecommend";
-import { LaunchKeep, LaunchWas } from "@/components/pricing/Launch";
+import { creditsReason, type Recommendation } from "@/lib/planRecommend";
+import { LaunchKeep, LaunchWas, OfferNote, PlanCredits, TrialTerms, useShownCredits } from "@/components/pricing/Launch";
+import { checkoutProblemText, startCheckout } from "@/components/pricing/startCheckout";
+import { OfferPeriod, useShownPrice } from "@/components/pricing/visitOfferClock";
 import SioSays from "@/components/sio/SioSays";
-import { TRIAL_CTA, trialOffered, trialTerms } from "@/lib/trial";
+import { TRIAL_CTA, trialOffered } from "@/lib/trial";
 
 type PlanCard = { id: PlanId; name: string; price: string; priceMonthly: number; tagline: string; credits: number; yearlyCredits: number | null; yearlyBuys: string | null; buys: string; competitors: number; workspaces: number };
-type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
+type Data = { currentPlan: PlanId; checkout: boolean; yearly?: boolean; launchLeftMs?: number; trial?: PlanId | null; assumed: number | null; recommendation: Recommendation; plans: PlanCard[] };
 
-export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: React.RefObject<HTMLHeadingElement | null>; onFree: () => void; busy: boolean; notice?: string | null }) {
+type Props = { headRef: React.RefObject<HTMLHeadingElement | null>; onFree: () => void; busy: boolean; notice?: string | null };
+
+/** Loads the plans; the prices below follow the period the server sent them in, not the device's date. */
+export default function PlanStep(props: Props) {
   const [d, setD] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
-  const [going, setGoing] = useState<PlanId | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [picked, setPicked] = useState<BillingInterval>("year");
-
   useEffect(() => {
     let alive = true;
     fetch("/api/onboarding/recommend").then((r) => (r.ok ? r.json() : Promise.reject())).then((j: Data) => { if (alive) setD(j); }).catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, []);
+  return <OfferPeriod launchLeftMs={d?.launchLeftMs ?? null}><Plans {...props} d={d} failed={failed} /></OfferPeriod>;
+}
+
+/** Why this plan. The credits in the first reason are the ones its card shows now. */
+export function RecommendedWhy({ rec, listed, yearlyCredits }: { rec: Recommendation; listed: number; /** Shown in place of the monthly ones on a yearly card. */ yearlyCredits: number | null }) {
+  const shown = useShownCredits()(rec.plan, listed);
+  const first = yearlyCredits != null ? creditsReason(rec, yearlyCredits) : creditsReason(rec, shown.now, shown.later);
+  return <ul className="obp-why">{[first, ...rec.reasons.slice(1)].map((r, i) => <li key={i}>{r}</li>)}</ul>;
+}
+
+function Plans({ headRef, onFree, busy, notice, d, failed }: Props & { d: Data | null; failed: boolean }) {
+  const [going, setGoing] = useState<PlanId | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const price = useShownPrice();
+  const [picked, setPicked] = useState<BillingInterval>("year");
 
   // Yearly only when all four yearly prices are set; otherwise every plan is monthly.
   const interval: BillingInterval = d?.yearly ? picked : "month";
+
+  /** The monthly amount the card was loaded with, in cents; the amount it shows now goes to checkout. */
+  const listedFor = (plan: PlanId) => Math.round((d?.plans.find((p) => p.id === plan)?.priceMonthly ?? 0) * 100);
 
   async function choose(plan: PlanId) {
     if (plan === "free") { onFree(); return; }
     setGoing(plan); setErr(null);
     try {
-      const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ plan, interval, from: "onboarding" }) });
-      const j = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
-      if (!res.ok || !j?.url) throw new Error(j?.error || "Checkout couldn't be started. Nothing was charged. Try again.");
-      window.location.assign(j.url);
+      const shownCents = interval === "year" ? Math.round(YEARLY_PER_MONTH[plan] * 100) : price(plan, listedFor(plan)).cents;
+      window.location.assign(await startCheckout({ plan, interval, shownCents, from: "onboarding" }));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Checkout couldn't be started. Nothing was charged. Try again.");
+      setErr(checkoutProblemText(e));
       setGoing(null);
     }
   }
@@ -81,13 +98,16 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
               ))}
             </div>
           )}
+          {d.checkout && interval === "month" && <OfferNote className="obp-notice" />}
           <ul className="obp-plans">
             {d.plans.map((p) => {
               const rec = p.id === d.recommendation.plan;
               const disabled = busy || going !== null || (p.id !== "free" && !d.checkout);
               const yearlyCard = interval === "year" && isPaidPlanId(p.id);
-              const credits = yearlyCard && p.yearlyCredits != null ? p.yearlyCredits : p.credits;
-              const buys = yearlyCard && p.yearlyBuys ? p.yearlyBuys : p.buys;
+              // Monthly, the credits follow the price the card shows now (an offer can start or end while it is open).
+              const listed = listedFor(p.id);
+              const credits = yearlyCard && p.yearlyCredits != null ? p.yearlyCredits.toLocaleString("en-US") : <PlanCredits plan={p.id} listed={listed} part="amount" />;
+              const buys = yearlyCard && p.yearlyBuys ? p.yearlyBuys : <PlanCredits plan={p.id} listed={listed} part="buys" />;
               // The free trial (lib/trial.ts): the server adds it at checkout for a first subscription.
               const trial = d.checkout && d.trial === p.id && trialOffered(p.id, interval);
               return (
@@ -103,16 +123,16 @@ export default function PlanStep({ headRef, onFree, busy, notice }: { headRef: R
                       </span>
                     ) : (
                       <span className="obp-price">
-                        {p.priceMonthly > 0 && <LaunchWas plan={p.id} />}
-                        <span><b>{p.price}</b>{p.priceMonthly > 0 ? <small> a month, before tax</small> : <small> forever</small>}</span>
-                        {p.priceMonthly > 0 && <LaunchKeep plan={p.id} />}
+                        {p.priceMonthly > 0 && <LaunchWas plan={p.id} listed={listed} />}
+                        <span className="ln-price"><b>{p.price}</b>{p.priceMonthly > 0 ? <small> a month, before tax</small> : <small> forever</small>}</span>
+                        {p.priceMonthly > 0 && <LaunchKeep plan={p.id} listed={listed} />}
                       </span>
                     )}
                   </div>
-                  {trial && <p className="obp-line obp-trial">{trialTerms(p.price)}</p>}
-                  <p className="obp-line">{credits.toLocaleString("en-US")} AI credits a month: {buys}.</p>
+                  {trial && <p className="obp-line obp-trial"><TrialTerms listed={listed} /></p>}
+                  <p className="obp-line">{credits} AI credits a month: {buys}.</p>
                   <p className="obp-line">{p.workspaces} {p.workspaces === 1 ? "brand" : "brands"}, {p.competitors} competitors per brand.</p>
-                  {rec && <ul className="obp-why">{d.recommendation.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul>}
+                  {rec && <RecommendedWhy rec={d.recommendation} listed={listed} yearlyCredits={yearlyCard ? p.yearlyCredits : null} />}
                   <button type="button" className={`ob-btn ${rec ? "ob-btn-primary" : "ob-btn-ghost"}`} onClick={() => void choose(p.id)} disabled={disabled} aria-busy={going === p.id || undefined}>
                     {going === p.id ? "Opening checkout…" : p.id === "free" ? (busy ? "Opening…" : "Start on Free") : trial ? TRIAL_CTA : `Choose ${p.name}${yearlyCard ? " yearly" : ""}`}
                   </button>

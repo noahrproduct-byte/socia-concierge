@@ -126,7 +126,9 @@
 /* comparison table */
 /* Contained scroll so the plan header (and the category header under it) can
    stick while the long table scrolls inside the card. */
-.pr-table-wrap { position: relative; border-radius: var(--hm-r-card); box-shadow: var(--hm-key-soft); overflow: auto; max-height: 74vh; background: var(--so-surface); }
+.pr-table-wrap { position: relative; border-radius: var(--hm-r-card); box-shadow: var(--hm-key-soft); overflow: auto; max-height: 74vh; background: var(--so-surface);
+  /* What gets the keyboard's focus is scrolled clear of the stuck header and category row, with room for its note. */
+  scroll-padding-top: calc(var(--pr-head-h, 0px) + 80px); }
 .pr-table { width: 100%; border-collapse: collapse; font-size: 13.5px; color: var(--so-text); }
 .pr-table th, .pr-table td { padding: 11px 14px; border-bottom: 1px solid var(--so-line); text-align: left; vertical-align: top; }
 .pr-table thead th { background: var(--so-surface); padding-top: 14px; padding-bottom: 14px; position: sticky; top: 0; z-index: 6; }
@@ -134,6 +136,8 @@
 .pr-table thead th.pr-th-feature { text-align: left; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--so-dimmer); font-weight: 700; }
 .pr-th-name { display: block; font-size: 14px; font-weight: 600; color: var(--so-text); }
 .pr-th-price { display: block; font-size: 12px; color: var(--so-dimmer); margin-top: 2px; font-variant-numeric: tabular-nums; }
+/* The first-visit offer adds a line to the plan header. */
+.pr-table:has(.pr-th-then) .pr-th-price { white-space: nowrap; }
 .pr-table thead th.popular, .pr-table td.popular { background: var(--hm-recessed); }
 .pr-table tbody th[scope="row"] { font-weight: 500; color: var(--so-text); min-width: 200px; }
 .pr-table th[scope="row"] { text-align: left; }
@@ -142,7 +146,8 @@
   padding: 0;
   text-align: left;
   position: sticky;
-  top: 52px;
+  /* The plan header's own height, measured (components/pricing/headHeight.ts); not sticky until it is known. */
+  top: var(--pr-head-h);
   z-index: 4;
 }
 .pr-cat-btn {
@@ -160,17 +165,20 @@
 .pr-table tbody tr:not(.pr-cat):hover td.popular { background: var(--hm-badge); }
 .pr-table tbody:last-child tr:last-child th, .pr-table tbody:last-child tr:last-child td { border-bottom: none; }
 
-.pr-row-label { display: inline-flex; align-items: center; gap: 6px; }
-.pr-tip { position: relative; display: inline-flex; color: var(--so-dimmer); cursor: help; }
+/* The note opens above its label, from the label's left edge, so the table's side never cuts it; and below its label
+   where the room above is too little (data-below, components/pricing/headHeight.ts), so the table's top never does. */
+.pr-row-label { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.pr-tip { display: inline-flex; color: var(--so-dimmer); cursor: help; }
 .pr-tip:hover, .pr-tip:focus-visible, .pr-tip:focus { color: var(--so-blue-bright); outline: none; }
 .pr-tip-bubble {
-  position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%) translateY(4px);
+  position: absolute; left: 0; bottom: calc(100% + 8px); transform: translateY(4px);
   width: max-content; max-width: 240px; padding: 8px 10px; border-radius: 8px;
   background: var(--so-surface); border: 1px solid var(--so-line); box-shadow: 0 8px 24px rgba(23, 25, 29, 0.12);
   font-size: 11.5px; font-weight: 400; line-height: 1.4; letter-spacing: 0; text-transform: none; color: var(--so-text);
   opacity: 0; pointer-events: none; transition: opacity 140ms ease, transform 140ms ease; z-index: 10;
 }
-.pr-tip:hover .pr-tip-bubble, .pr-tip:focus-visible .pr-tip-bubble, .pr-tip:focus .pr-tip-bubble { opacity: 1; transform: translateX(-50%) translateY(0); }
+.pr-tip[data-below] .pr-tip-bubble { bottom: auto; top: calc(100% + 8px); transform: translateY(-4px); }
+.pr-tip:hover .pr-tip-bubble, .pr-tip:focus-visible .pr-tip-bubble, .pr-tip:focus .pr-tip-bubble { opacity: 1; transform: translateY(0); }
 
 @media (prefers-reduced-motion: reduce) {
   .pr-cat-chev, .pr-tip-bubble { transition: none; }
@@ -194,10 +202,13 @@
   .pr-scroll-hint { display: block; }
   .pr-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .pr-table { min-width: 640px; }
-  .pr-table th:first-child, .pr-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--so-surface); }
-  .pr-table thead th.pr-th-feature { background: var(--so-surface); }
-  .pr-table .pr-cat th { position: sticky; left: 0; background: var(--so-surface); }
-  .pr-table tbody th[scope="row"] { min-width: 170px; max-width: 200px; }
+  /* From the back: the cells, the pinned labels, the stuck category row (4), the plan header (6), its pinned corner. */
+  .pr-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; background: var(--so-surface); min-width: 170px; max-width: 200px; }
+  /* A sticky label is a layer of its own, which would hold its note under the rows above. While the note is open the
+     label stays in place by an offset (components/pricing/headHeight.ts) and is no layer: the note is over everything,
+     the label still under the stuck rows. */
+  .pr-table tbody th[scope="row"]:has(.pr-tip:hover, .pr-tip:focus) { position: relative; left: var(--pr-scroll-x, 0px); z-index: auto; }
+  .pr-table thead th.pr-th-feature { left: 0; z-index: 7; }
 }
 @media (max-width: 640px) {
   .pr-grid { grid-template-columns: 1fr; }
@@ -209,7 +220,7 @@
 .pr-cta button:disabled { opacity: 0.7; cursor: progress; }
 .pr-cta-err { display: block; margin-top: 8px; font-size: 12.5px; color: #b91c1c; }
 
-/* the launch countdown between the header and the plan cards */
+/* the launch offer, then the first-visit offer, between the header and the plan cards */
 .pr-launch { margin-bottom: 40px; }
 
 /* ---- monthly or yearly (components/pricing/BillingSwitch.tsx, lib/yearly.ts) ---- */

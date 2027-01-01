@@ -14,7 +14,8 @@
 // An earlier launch (November 15 to 17, 2026, at the same launch prices) ended
 // before the date its page showed. This one ends on the date it states.
 // No countdown and no scarcity: the end date is the only term shown, and it is
-// kept. Client-safe and pure.
+// kept. The moment it ends, the first-visit offer starts (lib/visitOffer.ts).
+// Client-safe and pure.
 import type { PlanId } from "./plans";
 
 export type PaidPlanId = Exclude<PlanId, "free">;
@@ -49,7 +50,13 @@ export const LAUNCH_PRICE: Record<PaidPlanId, number> = {
 
 export const launchOn = (now: number = Date.now()): boolean => now < LAUNCH_ENDS_AT;
 
+/** Milliseconds until the offer ends, 0 once it has. The server sends it with a page, so the page needn't trust the device's clock. */
+export const launchLeft = (now: number = Date.now()): number => Math.max(0, LAUNCH_ENDS_AT - now);
+
 const cents = (usd: number) => Math.round(usd * 100);
+
+/** A plan's monthly price in cents, during the offer or after it. */
+export const periodCents = (plan: PlanId, launch: boolean): number => (plan === "free" ? 0 : cents((launch ? LAUNCH_PRICE : STANDARD_PRICE)[plan]));
 
 /** The monthly price a new member pays right now, in USD (0 for Free). */
 export function priceNow(plan: PlanId, now: number = Date.now()): number {
@@ -69,7 +76,8 @@ export function launchFullPrice(plan: PlanId, now: number = Date.now()): number 
 /** Dollars a launch member saves each month against the standard price ($20 for Starter). */
 export const launchSaving = (plan: PaidPlanId): number => (cents(STANDARD_PRICE[plan]) - cents(LAUNCH_PRICE[plan])) / 100;
 
-/** Whether a subscription's price is a plan's launch price (this offer's, or November's, which was the same). */
+/** Whether a subscription's price is a plan's launch price (this offer's, or November's, which was the same). The
+ *  first-visit offer's half price can be the same amount: a caller rules that out first (components/settings/PlanBilling.tsx). */
 export const isLaunchPrice = (plan: PlanId, priceCents: number | null | undefined): boolean =>
   plan !== "free" && priceCents != null && priceCents === cents(LAUNCH_PRICE[plan]);
 

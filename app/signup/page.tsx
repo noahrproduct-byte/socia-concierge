@@ -9,10 +9,14 @@ import BrandMark from "@/components/BrandMark";
 import AuthShell, { GoogleIcon } from "@/components/AuthShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { RESEND_WAIT, alreadyRegistered, sendProblem } from "@/lib/authEmail";
+import { claimOfferAtSignUp } from "@/components/pricing/claimAtSignUp";
+import { useLaunch } from "@/components/pricing/visitOfferClock";
 
 export default function SignupPage() {
   const router = useRouter();
   const supabase = createClient();
+  // Which offer runs, from the server (layout.tsx), for claimOfferAtSignUp below: a wrong device date can't stop it.
+  useLaunch();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -50,6 +54,8 @@ export default function SignupPage() {
       setErr(sendProblem(error) ?? error.message);
       return;
     }
+    // The first-visit offer is recorded with the account, before the email is confirmed in whatever browser that happens.
+    if (data.user && !alreadyRegistered(data.user)) claimOfferAtSignUp(data.user.id);
     if (data.session) {
       router.push("/onboarding");
       router.refresh();

@@ -5,7 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { monthKey } from "@/lib/aiSpend";
 import { planCredits } from "./config";
 import { bonusCredits } from "@/lib/referrals/core";
-import { TRIAL_CREDITS } from "@/lib/trial";
+import { trialCredits, trialStart } from "@/lib/trial";
 import type { PlanId } from "@/lib/plans";
 
 /** What a spend paid for: a Clipper or AI Studio job, or one AI action (an Ask SOCIA answer, a rating...). */
@@ -30,17 +30,36 @@ const isMissing = (e: { message?: string; code?: string } | null | undefined) =>
   Boolean(e && (e.code === "42P01" || e.code === "PGRST202" || /does not exist|Could not find/i.test(e.message ?? "")));
 
 /** Who the credits are for: a plan, or an account's entitlements (its plan, invitations, the price it pays and whether it is in a trial). */
-export type CreditPlan = PlanId | { plan: PlanId; invites?: number; priceCents?: number | null; trial?: boolean };
+export type CreditPlan = PlanId | { plan: PlanId; invites?: number; priceCents?: number | null; trial?: boolean; oldTrial?: boolean; trialEnd?: string | null };
 
 /**
  * This month's credits: the plan's for the price paid (lib/credits/config.ts), plus what counting invitations
- * add (lib/referrals/core.ts). A free trial gets TRIAL_CREDITS until its first payment (lib/trial.ts); the
+ * add (lib/referrals/core.ts). A free trial gets its own credits until its first payment (lib/trial.ts); the
  * grant then tops the month up to the plan's, since a bigger allowance adds the difference.
  */
 export function monthlyCredits(who: CreditPlan, invites = 0): number {
-  const w = typeof who === "string" ? { plan: who, invites, priceCents: null, trial: false } : who;
+  const w = typeof who === "string" ? { plan: who, invites, priceCents: null, trial: false, oldTrial: false } : who;
   const plan = planCredits(w.plan, w.priceCents);
-  return (w.trial ? Math.min(TRIAL_CREDITS, plan) : plan) + bonusCredits(w.invites ?? invites);
+  return (w.trial ? Math.min(trialCredits(w.oldTrial), plan) : plan) + bonusCredits(w.invites ?? invites);
+}
+
+/**
+ * This month's credits used before a trial on today's terms started, which the grant puts back: the trial
+ * promises TRIAL_CREDITS to try it, and the month's grant only fills up to an amount. Never more than the month
+ * had granted by then (top-ups aren't the plan's). They count in the month's total, so the first payment's
+ * top-up is that much smaller. Free's month is 300 credits, and 75 for each of up to five invitations, so this is
+ * at most 675 credits ($4.50 of AI) for a trial that is never paid; work spent before the start and refunded after
+ * it comes on top, since that refund goes back to the balance as well. 0 for everyone else. Throws when it can't be read.
+ */
+async function usedBeforeTrial(svc: Svc, ownerId: string, who: CreditPlan, now: Date): Promise<number> {
+  const start = typeof who === "string" ? null : trialStart(who);
+  const month = `${monthKey(now)}T00:00:00.000Z`;
+  if (!start || start.toISOString() <= month) return 0;
+  const { data, error } = await svc.from("credit_ledger").select("kind, amount").eq("user_id", ownerId)
+    .in("kind", ["grant", "spend", "refund"]).gte("created_at", month).lt("created_at", start.toISOString()).limit(1000);
+  if (error) throw new Error(error.message);
+  const sum = (kinds: string[]) => ((data ?? []) as { kind: string; amount: number }[]).reduce((n, r) => (kinds.includes(r.kind) ? n + r.amount : n), 0);
+  return Math.max(0, Math.min(sum(["grant"]), -sum(["spend", "refund"])));
 }
 
 /**
@@ -52,7 +71,9 @@ export function monthlyCredits(who: CreditPlan, invites = 0): number {
  */
 export async function creditBalance(ownerId: string, who: CreditPlan, now = new Date(), invites = 0): Promise<number | null> {
   const svc = svcOrThrow();
-  const allowance = monthlyCredits(who, invites);
+  // Unreadable: the smaller allowance now, the rest with a later call (the grant never takes credits away).
+  const before = await usedBeforeTrial(svc, ownerId, who, now).catch((e) => { console.error("[credits] what came before the trial couldn't be read:", (e as Error)?.message ?? e); return 0; });
+  const allowance = monthlyCredits(who, invites) + before;
   const { data, error } = await svc.rpc("socia_credit_grant", { p_user: ownerId, p_amount: allowance, p_month: monthKey(now) });
   if (error) {
     if (isMissing(error)) return null;

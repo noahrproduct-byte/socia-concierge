@@ -13,7 +13,7 @@ const card = (markup: string, id: string) => markup.split(`id="plan-${id}"`)[1]?
 describe("the Growth trial on the pricing cards", () => {
   it("offers it on Growth only, with its terms and its button, to someone who can have it", () => {
     const m = html({ trial: true });
-    expect(card(m, "growth")).toContain("7 days free, with 800 AI credits to try it.");
+    expect(card(m, "growth")).toContain("3 days free, with 450 AI credits to try it.");
     expect(card(m, "growth")).toContain(TRIAL_CTA);
     for (const id of ["starter", "pro", "scale"]) {
       expect(card(m, id)).not.toContain("days free");

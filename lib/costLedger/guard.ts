@@ -58,7 +58,7 @@ import { after } from "next/server";
 import { currentJob, jobCapUsd } from "@/lib/jobBudget";
 import { raiseAdminAlarm } from "@/lib/providerAlarm";
 import { createServiceClient } from "@/lib/supabase/service";
-import { capUsdFor } from "@/lib/aiSpend";
+import { capUsdFor, spentBeforeTrial } from "@/lib/aiSpend";
 import type { CostProvider, CostSource, CostUnits } from "./core";
 import { attemptKey } from "./retries";
 import { guardReserve, markUncertain, releaseCost, settleCost, type CostLimit, type GuardReserved, type Moved } from "./store";
@@ -245,7 +245,8 @@ function fetchCap(ownerId: string): Promise<number | null> {
       if (svc) {
         const { getEntitlements } = await import("@/lib/entitlements");
         const ent = await getEntitlements(svc, ownerId);
-        micros = Math.round(capUsdFor(ent) * USD);
+        // The ledger counts the whole month: what came before a trial is room on top of the trial's ceiling.
+        micros = Math.round(capUsdFor(ent) * USD) + (await spentBeforeTrial(svc, ownerId, ent));
       }
     } catch {
       micros = null;

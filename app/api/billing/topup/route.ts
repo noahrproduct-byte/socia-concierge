@@ -8,6 +8,9 @@ import { saveCustomerId } from "@/lib/billing";
 import { recordEvent } from "@/lib/planGuard";
 import { TOPUP_PACKS, type TopupKey } from "@/lib/credits/config";
 import { topupPriceId, topupsOpen } from "@/lib/credits/topups";
+import { launchOn } from "@/lib/launch";
+import { PAGES_LEFT_TEXT, offerPageMayBeOpen } from "@/lib/visitOffer";
+import { closeOfferPages } from "@/lib/visitOfferServer";
 
 export const runtime = "nodejs";
 
@@ -39,6 +42,11 @@ export async function POST(req: Request) {
     const created = await stripe.customers.create({ email: user.email ?? undefined, metadata: { user_id: user.id } });
     customer = created.id;
     await saveCustomerId(svc, user.id, customer);
+  }
+  // As the plan checkout does: a half-price page left open closes before another page is made.
+  if (!launchOn() && offerPageMayBeOpen(user.created_at, Date.now())) {
+    const pages = await closeOfferPages(stripe, customer);
+    if (pages !== "closed") return NextResponse.json({ error: PAGES_LEFT_TEXT[pages] }, { status: 503 });
   }
   try {
     const session = await stripe.checkout.sessions.create({

@@ -10,8 +10,9 @@ import { priceIdFor } from "@/lib/stripe";
 import { YEARLY_ON_SALE, isPaidPlanId } from "@/lib/yearly";
 import { loadPlanCounts } from "@/lib/planCounts";
 import ComparisonTable from "@/components/pricing/ComparisonTable";
-import { LaunchOffer } from "@/components/pricing/Launch";
-import { launchOn } from "@/lib/launch";
+import { LaunchOffer, PromoCodeLine } from "@/components/pricing/Launch";
+import { OfferPeriod } from "@/components/pricing/visitOfferClock";
+import { launchLeft } from "@/lib/launch";
 import { readBillingInfo } from "@/lib/billing";
 import { trialEligible, TRIAL_DAYS } from "@/lib/trial";
 import "@/components/home/home.css";
@@ -60,6 +61,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const pro = PLANS.pro.limits;
 
   return (
+    <OfferPeriod launchLeftMs={launchLeft()}>
     <div className={`${marketingFonts} hm pr-page`}>
       <HomeNav signedIn={signedIn} current="/pricing" />
 
@@ -81,7 +83,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
           {checkout && (
             <p className="pr-fine">
               {trial && <>Growth billed monthly starts with a {TRIAL_DAYS}-day free trial on your first subscription. A card is needed and nothing is charged until the trial ends.{" "}</>}
-              {!launchOn() && <>Have a promo code from one of our videos? Enter it on the checkout page.{" "}</>}
+              <PromoCodeLine />
               Prices in USD before tax. Payments are handled by Stripe and sold through Link, which adds sales tax at checkout where it applies; charges show as LINK.COM* on your statement.
             </p>
           )}
@@ -123,5 +125,6 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
 
       <HomeFooter onHome={false} />
     </div>
+    </OfferPeriod>
   );
 }

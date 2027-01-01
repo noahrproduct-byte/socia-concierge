@@ -42,6 +42,7 @@ import { bonusLive, withBonus } from "./referrals/core";
 import { boostLive } from "./retention/core";
 import { perkLive } from "./perks/core";
 import { inTrial } from "./trial";
+import { onOldTrial } from "./trialTerms";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Supa = any;
@@ -165,6 +166,8 @@ export type Entitlements = {
   trial?: boolean;
   /** When the trial ends and the first payment is due, ISO; null when not in a trial. */
   trialEnd?: string | null;
+  /** The trial started under the seven-day terms and keeps its credits and AI limit (lib/trial.ts OLD_TRIAL). */
+  oldTrial?: boolean;
   /** Defaults merged with any database overrides. */
   config: PlanConfig;
   /** The monthly period. Most meters run on it; kept as `period` for older call sites. */
@@ -269,9 +272,10 @@ async function getEntitlementsImpl(supabase: Supa, userId: string, now: Date = n
   // Finishing the first week's steps or a four-week posting streak gives a few credits and, while this
   // is on, the room in the month's AI ceiling to use them (lib/perks/core.ts, lib/aiSpend.ts).
   const perk = perkLive(saved?.perkUntil, now);
+  const oldTrial = trial ? await onOldTrial(createServiceClient(), userId, trialEnd, now.getTime()) : false;
   const config = withBonus(resolveConfig(plan, planOverrides, userOverrides), invites);
   const periods = currentPeriods(now);
-  return { userId, plan, priceCents: priceCents ?? null, ...(trial ? { trial: true, trialEnd: trialEnd ?? null } : {}), config, period: periods.month, periods, source: "profile", invites, invitePending: saved?.pending === true, boost, perk };
+  return { userId, plan, priceCents: priceCents ?? null, ...(trial ? { trial: true, trialEnd: trialEnd ?? null, oldTrial } : {}), config, period: periods.month, periods, source: "profile", invites, invitePending: saved?.pending === true, boost, perk };
 }
 
 // ---------------------------------------------------------------------------

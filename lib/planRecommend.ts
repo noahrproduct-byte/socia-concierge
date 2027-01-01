@@ -53,11 +53,28 @@ export type Recommendation = {
   fit: PlanId;
   /** Why this plan, each a sentence built from the plan's own numbers. */
   reasons: string[];
+  /** Posts a week in the strategy. */
+  posts: number;
   /** Credits a month the strategy uses. */
   credits: number;
   /** Nothing on sale covers the strategy's credits: the top plan is named and the gap is said. */
   short: boolean;
 };
+
+const n = (v: number) => v.toLocaleString("en-US");
+
+/**
+ * The first reason: what the strategy uses and what the plan includes. The screen writes it again with the credits
+ * its card shows (components/onboarding/PlanStep.tsx), since a price can change while it is open. `later`: what
+ * follows the first-visit offer's months, when that is more.
+ */
+export function creditsReason(r: Pick<Recommendation, "plan" | "fit" | "posts" | "credits" | "short">, includes: number, later: number = includes): string {
+  const name = PLANS[r.plan].name;
+  const amount = later > includes ? `${n(includes)} a month at half price, then ${n(later)}` : n(includes);
+  if (r.short) return `At ${r.posts} posts a week you would use about ${n(r.credits)} AI credits a month. That is more than any plan includes (${name} has ${amount}), so you would add credits when you need them.`;
+  const room = planRank(r.plan) > planRank(r.fit) && includes > r.credits;
+  return `At ${r.posts} ${r.posts === 1 ? "post" : "posts"} a week, a weekly plan plus a caption and a rating for each post use about ${n(r.credits)} AI credits a month. ${name} includes ${amount}${room ? ", so there is room left for animated videos, voiceovers and the Clipper" : ""}.`;
+}
 
 const max = (a: PlanId, b: PlanId): PlanId => (planRank(a) >= planRank(b) ? a : b);
 
@@ -81,14 +98,9 @@ export function recommendPlan(need: PlanNeed, order: PlanId[] = SALE_ORDER): Rec
   const plan = order.includes(RECOMMENDED) ? max(fit, RECOMMENDED) : fit;
   const raised = planRank(plan) > planRank(fit);
   const cfg = PLANS[plan];
-  const n = (v: number) => v.toLocaleString("en-US");
 
   const reasons: string[] = [];
-  reasons.push(
-    byCredits
-      ? `At ${posts} ${posts === 1 ? "post" : "posts"} a week, a weekly plan plus a caption and a rating for each post use about ${n(credits)} AI credits a month. ${cfg.name} includes ${n(creditsOnSale(plan))}${raised && creditsOnSale(plan) > credits ? ", so there is room left for animated videos, voiceovers and the Clipper" : ""}.`
-      : `At ${posts} posts a week you would use about ${n(credits)} AI credits a month. That is more than any plan includes (${cfg.name} has ${n(creditsOnSale(plan))}), so you would add credits when you need them.`,
-  );
+  reasons.push(creditsReason({ plan, fit, posts, credits, short: !byCredits }, creditsOnSale(plan)));
   if (planRank(byCompetitors) === planRank(plan) && need.competitors > PLANS[order[0]].limits.competitors) {
     reasons.push(`You track ${need.competitors} competitors. ${cfg.name} allows ${cfg.limits.competitors} per brand.`);
   }
@@ -108,5 +120,5 @@ export function recommendPlan(need: PlanNeed, order: PlanId[] = SALE_ORDER): Rec
     reasons.push(`It tracks ${cfg.limits.competitors} competitors per brand and runs ${cfg.limits.workspaces} brands.`);
   }
   if (plan === order[0]) reasons.push("Free covers this to start. You can move up when you need more.");
-  return { plan, fit, reasons, credits, short: !byCredits };
+  return { plan, fit, reasons, posts, credits, short: !byCredits };
 }

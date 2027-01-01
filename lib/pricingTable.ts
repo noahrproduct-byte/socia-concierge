@@ -24,6 +24,8 @@ export type ComparisonRow = {
   /** Small print under the label, for caveats and definitions (rendered as a tooltip or note). */
   note?: string;
   cells: Record<PlanId, Cell>;
+  /** The monthly credits, which follow the price: a page that can change price draws its own (components/pricing/ComparisonTable.tsx). */
+  monthlyCredits?: true;
 };
 
 export type ComparisonCategory = { category: string; rows: ComparisonRow[] };
@@ -80,6 +82,7 @@ export const COMPARISON: ComparisonCategory[] = [
     rows: [
       {
         label: "AI credits a month",
+        monthlyCredits: true,
         note: "One balance for every AI feature; the rows below show what each one uses. Monthly credits refill on the 1st and don't carry over. Top-ups don't expire.",
         cells: perPlan((p) => text(creditsOnSale(p.id).toLocaleString("en-US"))),
       },

@@ -6,6 +6,7 @@
 import { PLANS, type PlanId } from "./plans";
 import { YEARLY_ON_SALE, yearlyTotalCents } from "./yearly";
 import { LAUNCH_END_TEXT, STANDARD_FROM_TEXT, STANDARD_PRICE, launchOn, priceNowCents } from "./launch";
+import { OFFER_MONTHS, OFFER_PERCENT_OFF, centsText, couponProblems, type CouponFacts, type OfferPrices } from "./visitOffer";
 
 export type CheckState = "ok" | "fix" | "info";
 export type CheckLine = { id: string; state: CheckState; label: string; detail: string };
@@ -32,9 +33,11 @@ export type BillingFacts = {
   /** The yearly prices (STRIPE_PRICE_<PLAN>_ANNUAL); absent or empty before yearly plans are set up. */
   yearly?: PriceFacts[];
   webhooks: { url: string; status: string; events: string[] }[] | null;
-  portal: { active: boolean; isDefault: boolean; updateEnabled: boolean; productIds: string[]; /** the prices plan switching offers, by product (empty = Stripe lists none) */ productPrices?: Record<string, string[]>; updateProration: string | null; cancelEnabled: boolean; cancelMode: string | null; cardUpdate: boolean } | null;
+  portal: { active: boolean; isDefault: boolean; updateEnabled: boolean; productIds: string[]; /** the prices plan switching offers, by product (empty = Stripe lists none) */ productPrices?: Record<string, string[]>; /** which of those are launch prices, read once the launch offer is over; null when they couldn't be read */ launchPriceIds?: string[] | null; updateProration: string | null; cancelEnabled: boolean; cancelMode: string | null; cardUpdate: boolean } | null;
   /** Active promotion codes (what people type at checkout) and their coupon; null when they couldn't be read. */
   promos?: PromoFacts[] | null;
+  /** The first-visit offer's coupon (VISIT_OFFER_COUPON_ID) and what Stripe says each plan costs with it: null when the variable isn't set; absent when it wasn't read. */
+  visitCoupon?: { coupon: CouponFacts | null; error: string | null; prices?: OfferPrices | null; pricesError?: string | null } | null;
   /** errors reading the webhook or portal lists */
   errors: string[];
 };
@@ -162,11 +165,17 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
       if (wrong.length) problems.push(`plan switching doesn't offer ${wrong.map((p) => `${PLANS[p.plan].name} at ${usd(priceNowCents(p.plan, now))}`).join(", ")}; in the portal settings, set each plan's price to that one`);
     }
     // After the offer a plan change takes that day's price (Noah, option A): the launch prices come out of plan switching.
+    // One left there is a wrong price, not a note: a member with the first-visit coupon could switch to it and pay half of half.
     const extra = !launchOn(now) && f.portal.updateEnabled && listed ? f.prices.filter((p) => p.product && (listed[p.product.id] ?? []).length > 1) : [];
-    if (extra.length) line("portal-extra", "info", "Plan switching offers more than one price", `Plan switching lists more than one price for ${extra.map((p) => PLANS[p.plan].name).join(", ")}. If a launch price is still among them, remove it: after ${LAUNCH_END_TEXT} a member who changes plan pays the standard price (the offer's terms).`);
+    const left = !launchOn(now) && f.portal.updateEnabled && listed && f.portal.launchPriceIds ? f.prices.filter((p) => p.product && (listed[p.product.id] ?? []).some((id) => f.portal!.launchPriceIds!.includes(id))) : [];
+    const names = (ps: PriceFacts[]) => ps.map((p) => PLANS[p.plan].name).join(", ");
+    const why = `After ${LAUNCH_END_TEXT} a member who changes plan pays the standard price (the launch offer's terms), and a member with the first-visit coupon could switch to a launch price and pay half of half.`;
+    if (left.length) line("portal-extra", "fix", "Launch prices left in plan switching", `Remove the launch price of ${names(left)} from the portal's plan switching. ${why} Keep the prices themselves active: launch members stay on them.`);
+    else if (extra.length && !f.portal.launchPriceIds) line("portal-extra", "fix", "Plan switching offers more than one price", `Plan switching lists more than one price for ${names(extra)}, and SOCIA couldn't read which they are. If a launch price is among them, remove it. ${why}`);
+    else if (extra.length) line("portal-extra", "info", "Plan switching offers more than one price", `Plan switching lists more than one price for ${names(extra)}. None of them is a launch price.`);
     line("portal", problems.length ? "fix" : "ok", "Customer Portal", problems.length ? `Fix in Stripe: ${problems.join("; ")}.` : "Switch plans, update the card and cancel at period end are all on.");
     // Stripe can't switch the portal's prices by date: on the offer's last day this has to be done by hand.
-    if (launchOn(now) && f.portal.updateEnabled) line("portal-switch", "info", "Plan switching after the offer", `On ${STANDARD_FROM_TEXT}, set each plan's price in the portal's plan switching to the standard price (${(["starter", "growth", "pro", "scale"] as const).map((p) => `${PLANS[p].name} ${usd(Math.round(STANDARD_PRICE[p] * 100))}`).join(", ")}). and remove the launch prices from it. Until then this check asks for the launch prices.`);
+    if (launchOn(now) && f.portal.updateEnabled) line("portal-switch", "info", "Plan switching after the offer", `On ${STANDARD_FROM_TEXT}, set each plan's price in the portal's plan switching to the standard price (${(["starter", "growth", "pro", "scale"] as const).map((p) => `${PLANS[p].name} ${usd(Math.round(STANDARD_PRICE[p] * 100))}`).join(", ")}) and remove the launch prices from it. Until then this check asks for the launch prices.`);
     if (f.portal.updateEnabled && f.portal.updateProration && f.portal.updateProration !== "none") {
       line("proration", "info", "Plan switch proration", `Set to "${f.portal.updateProration}". Managed Payments can't bill one-off proration invoices; if a switch fails, set proration to none.`);
     }
@@ -188,6 +197,25 @@ export function assessBilling(f: BillingFacts, now: number = Date.now()): CheckL
       ].filter(Boolean);
       line(`promo-${pc.code.toLowerCase()}`, problems.length ? "fix" : "ok", `Promo code ${pc.code}`,
         `${off} ${how}${until}${cap}${pc.firstTimeOnly ? ", new customers only" : ""}.${problems.length ? ` Fix: ${problems.join("; ")}.` : ""}`);
+    }
+  }
+  if (f.visitCoupon !== undefined) {
+    const label = "First-visit offer coupon";
+    const want = `${OFFER_PERCENT_OFF}% off, repeating, ${OFFER_MONTHS} months`;
+    const starts = launchOn(now) ? ` The offer starts ${STANDARD_FROM_TEXT}, when the launch offer ends.` : "";
+    const c = f.visitCoupon?.coupon;
+    if (f.visitCoupon == null) line("visit-offer", "info", label, `Off: no VISIT_OFFER_COUPON_ID in Vercel, so nobody is shown the offer and everyone pays the ${launchOn(now) ? "launch price now and the standard price after it" : "standard price"}. To turn it on, put the id of a coupon that is ${want} there and redeploy.${starts}`);
+    else if (!c) line("visit-offer", "fix", label, `Stripe said: ${f.visitCoupon.error ?? "the coupon couldn't be read"}. Until VISIT_OFFER_COUPON_ID leads to a coupon in the same mode as the key, nobody is shown the offer.${starts}`);
+    else {
+      const problems = couponProblems(c);
+      const prices = f.visitCoupon.prices;
+      const limits = [
+        c.redeemBy ? `it stops on ${new Date(c.redeemBy * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}` : null,
+        c.maxRedemptions != null ? `it can be used ${c.maxRedemptions} times in total` : null,
+      ].filter(Boolean);
+      if (problems.length) line("visit-offer", "fix", label, `Nobody is shown the offer: ${problems.join("; ")}. Make a coupon that is ${want}, for every product, and put its id in VISIT_OFFER_COUPON_ID.${starts}`);
+      else if (!prices) line("visit-offer", "fix", label, `The coupon is right, but Stripe's preview didn't give the price of each plan with it, so nobody is shown the offer: ${f.visitCoupon.pricesError ?? "no answer"}.${starts}`);
+      else line("visit-offer", "ok", label, `${want}, on every plan's standard monthly price. Stripe charges ${(["starter", "growth", "pro", "scale"] as const).filter((p) => prices[p] != null).map((p) => `${PLANS[p].name} ${centsText(prices[p]!)}`).join(", ")} with it.${limits.length ? ` Note: ${limits.join(" and ")}; the offer goes away then.` : ""}${starts}`);
     }
   }
   for (const e of f.errors) line(`err-${out.length}`, "fix", "Stripe error", e);

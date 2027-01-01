@@ -15,6 +15,7 @@ import { recommendPlan } from "@/lib/planRecommend";
 import type { GrowthProfile } from "@/lib/growth";
 import { readBillingInfo } from "@/lib/billing";
 import { TRIAL_PLAN, trialEligible } from "@/lib/trial";
+import { launchLeft } from "@/lib/launch";
 
 export const runtime = "nodejs";
 
@@ -25,8 +26,9 @@ const ASSUMED_POSTS = 3;
 // brand's strategy (lib/planRecommend.ts), with the reasons. Everything is
 // read from the saved strategy, the tracked competitors, the connected
 // accounts and the plans' own numbers.
-//   GET -> { currentPlan, checkout, yearly, trial, assumed, recommendation, plans: [...] }
+//   GET -> { currentPlan, checkout, yearly, launchLeftMs, trial, assumed, recommendation, plans: [...] }
 // trial: the plan this person can start a free trial of (lib/trial.ts), by their own billing history; null when none.
+// launchLeftMs: how long the launch offer has left (0: over), so the prices on the screen follow the server's time.
 // yearly: yearly plans are on sale (lib/yearly.ts YEARLY_ON_SALE) and all four yearly prices are set, as on the pricing page.
 export async function GET() {
   const supabase = await createClient();
@@ -56,6 +58,7 @@ export async function GET() {
     currentPlan: ent.plan,
     checkout: checkoutAvailable(),
     yearly: YEARLY_ON_SALE && SALE_ORDER.filter(isPaidPlanId).every((id) => priceIdFor(id, "year")),
+    launchLeftMs: launchLeft(),
     trial: billing && trialEligible(billing) ? TRIAL_PLAN : null,
     assumed: strategy ? null : ASSUMED_POSTS,
     recommendation,

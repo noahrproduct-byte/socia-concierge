@@ -77,6 +77,7 @@ describe("is Stripe ready to take a payment", () => {
     const lines = assessBilling(f, NOW);
     expect(lines.find((l) => l.id === "portal-switch")).toMatchObject({ state: "info" });
     expect(lines.find((l) => l.id === "portal-switch")?.detail).toContain("Starter $39.99");
+    expect(lines.find((l) => l.id === "portal-switch")?.detail).toContain("Scale $159.99) and remove the launch prices from it.");
     expect(lines.find((l) => l.id === "promos-offer")).toMatchObject({ state: "info" });
     expect(assessBilling(f, AFTER).some((l) => l.id === "portal-switch" || l.id === "promos-offer")).toBe(false);
   });
@@ -92,12 +93,39 @@ describe("is Stripe ready to take a payment", () => {
     expect(std).toContain("active $69.99 monthly USD price");
     expect(std).toContain("Keep the $34.99 price active");
   });
-  it("after the offer, points out launch prices left in plan switching", () => {
-    const after = { ...good, prices: [price("starter", 3999), price("growth", 6999), price("pro", 9999)], portal: { ...good.portal!, productPrices: { prod_starter: ["price_starter", "price_launch_old"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } };
-    expect(fixes(after, AFTER)).toEqual([]);
-    expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")).toMatchObject({ state: "info" });
-    expect(assessBilling(after, AFTER).find((l) => l.id === "portal-extra")?.detail).toContain("Starter");
+  it("after the offer, a launch price left in plan switching is to fix; another extra price is a note", () => {
+    const after = (launchPriceIds: string[] | null) => ({ ...good, prices: [price("starter", 3999), price("growth", 6999), price("pro", 9999)], portal: { ...good.portal!, launchPriceIds, productPrices: { prod_starter: ["price_starter", "price_launch_old"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } });
+    const line = (ids: string[] | null) => assessBilling(after(ids), AFTER).find((l) => l.id === "portal-extra");
+    expect(fixes(after(["price_launch_old"]), AFTER)).toEqual(["portal-extra"]);
+    expect(line(["price_launch_old"])?.detail).toContain("Remove the launch price of Starter");
+    expect(line(["price_launch_old"])?.detail).toContain("After January 20, 2027");
+    expect(line(["price_launch_old"])?.detail).toContain("pay half of half");
+    // The only price listed, and it is the launch one: both lines say so.
+    const only = { ...after(["price_l"]), portal: { ...after(["price_l"]).portal, productPrices: { prod_starter: ["price_l"], prod_growth: ["price_growth"], prod_pro: ["price_pro"] } } };
+    expect(fixes(only, AFTER)).toEqual(["portal-extra", "portal"]);
+    // Couldn't be read: not assumed to be fine.
+    expect(line(null)).toMatchObject({ state: "fix" });
+    expect(line([])).toMatchObject({ state: "info", detail: expect.stringContaining("Starter") });
     expect(assessBilling(good, NOW).some((l) => l.id === "portal-extra")).toBe(false);
+    // Before the end the launch price is the one plan switching must offer.
+    expect(assessBilling(after(["price_launch_old"]), NOW).some((l) => l.id === "portal-extra")).toBe(false);
+  });
+  it("judges the first-visit offer's coupon: missing is off, anything but 50% for 3 months is to fix", () => {
+    const right = { valid: true, percentOff: 50, amountOff: null, duration: "repeating", durationMonths: 3, appliesTo: [], redeemBy: null, maxRedemptions: null };
+    const prices = { starter: 1999, growth: 3500, pro: 5000, scale: 7999 };
+    const line = (visitCoupon: BillingFacts["visitCoupon"], now = AFTER) => assessBilling({ ...good, visitCoupon }, now).find((l) => l.id === "visit-offer");
+    expect(line(undefined)).toBeUndefined();
+    expect(line(null)).toMatchObject({ state: "info" });
+    expect(line(null)?.detail).toContain("VISIT_OFFER_COUPON_ID");
+    expect(line({ coupon: right, error: null, prices })).toMatchObject({ state: "ok", detail: expect.stringContaining("Starter $19.99, Growth $35.00, Pro $50.00, Scale $79.99") });
+    expect(line({ coupon: right, error: null, prices })?.detail).not.toContain("starts");
+    expect(line({ coupon: right, error: null, prices }, NOW)?.detail).toContain("The offer starts January 21, 2027");
+    expect(line({ coupon: right, error: null, prices: null, pricesError: "scale has no active standard price in Stripe" })).toMatchObject({ state: "fix", detail: expect.stringContaining("scale has no active standard price") });
+    expect(line({ coupon: { ...right, percentOff: 40 }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining("40% off, not 50%") });
+    expect(line({ coupon: { ...right, duration: "forever", durationMonths: null }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining('"forever"') });
+    expect(line({ coupon: { ...right, durationMonths: 6 }, error: null })).toMatchObject({ state: "fix", detail: expect.stringContaining("6 months, not 3") });
+    expect(line({ coupon: null, error: "No such coupon" })).toMatchObject({ state: "fix", detail: expect.stringContaining("No such coupon") });
+    expect(line({ coupon: { ...right, maxRedemptions: 100 }, error: null, prices })).toMatchObject({ state: "ok", detail: expect.stringContaining("100 times") });
   });
   it("flags no webhook for this site and no portal", () => {
     expect(fixes({ ...good, webhooks: [{ url: "https://old.example.com/api/stripe/webhook", status: "enabled", events: ["*"] }], portal: null })).toEqual(["webhook", "portal"]);

@@ -2,6 +2,32 @@
 
 Newest first. One entry per change: what was wrong, the cause, what changed, how it was checked, and what is still open.
 
+## 2026-12-31: First-visit offer from January 21, 3-day trial now (branch `visit-offer`, not merged)
+
+**What was asked.** Noah: 50% off the first 3 months for a new visitor who joins within five minutes and chooses a
+plan while signing up; it starts January 21, 2027, when the launch offer ends as published. The free trial is 3 days,
+450 credits and $3 of AI from now. Plan, decisions and known limits: `docs/plans/visit-offer-2026-12-31.md`.
+
+**What changed.**
+- Until the end of January 20 (Central) prices, terms, checkout and emails are as on main. From then: standard
+  prices, and the offer for a new visitor if the coupon in `VISIT_OFFER_COUPON_ID` is ready.
+- Checkout is told the amount the page showed. If it would charge another, it charges nothing and says the amount
+  that applies now.
+- The five minutes start once, from SOCIA's own page, in a signed cookie; one account per window; one open Checkout
+  page with the coupon at a time. The half price is Stripe's own figure (an invoice preview), not arithmetic.
+- At half price Pro gets 4,800 credits and Scale 9,000; 7,200 and 13,500 from the first standard payment.
+- Trials started under the seven-day terms keep their end date, 800 credits and $7.
+- `/admin/billing-check`: the coupon with its amounts; after January 20, a launch price left in plan switching is "fix".
+
+- Round 3: the offer is recorded when the account is made, so the email can be confirmed in another browser. Prices
+  follow the server's date. The trial's 450 credits and $3 count from its start. Half-price Checkout pages are closed.
+
+**Checked.** Types, lint and unit tests, with Stripe and the database faked. Rounds 2 and 3 have not been run against
+Stripe or a database, or seen in a browser.
+
+**Open.** Sentinel and qa again. Noah: the coupon's id in Vercel before January 21, and the portal's prices on
+January 21 (both in the plan, "Noah has to do, round 2").
+
 ## 2026-12-22: A 7-day free trial on Growth
 
 **What was asked.** Noah: "add a free trial for the growth plan. 7-day free trial that customers can use."
