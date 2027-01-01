@@ -3443,7 +3443,7 @@ a.hub-card:hover {
 
 /* The read, revealed (ReadReveal.tsx): one orchestrated moment when SOCIA
    finishes reading a new account. A scale draws and sweeps; each tick is one
-   post read, lit as the sweep passes; the follower count rises through a mask
+   post read, lit as the sweep passes; the big number rises through a mask
    (final value from the first frame); facts land, the niche wipes in. */
 .rv { padding-top: var(--sp-2); }
 .rv-who { margin: 0; font-size: var(--fs-body); line-height: var(--lh-body); font-weight: var(--fw-medium); color: var(--ink-2); outline: none; animation: rv-fade 500ms var(--ease-out) both; }
@@ -3489,7 +3489,6 @@ a.hub-card:hover {
 @media (prefers-reduced-motion: reduce) {
   .rv, .rv *, .rv *::before, .rv *::after { animation: none !important; }
   .rv-sweep { display: none; }
-  .rv-best { animation: none; }
 }
 
 /* what SOCIA read, and how sure it is */

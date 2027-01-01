@@ -11,18 +11,13 @@
 import { ArrowRight } from "lucide-react";
 import type { Understanding } from "@/lib/intel/understanding";
 import { GOAL_PLATFORM_NAME } from "@/lib/growth";
-import { revealHero, ticksFor } from "@/lib/readReveal";
+import { leadAccount, revealHero, ticksFor } from "@/lib/readReveal";
 
-
-/** The account with the most followers leads; the others are listed under it. */
-function lead(u: Understanding) {
-  return [...u.facts].sort((a, b) => (b.followers ?? -1) - (a.followers ?? -1))[0] ?? null;
-}
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 export default function ReadReveal({ understanding: u, onContinue }: { understanding: Understanding; onContinue: () => void }) {
-  const f = lead(u);
+  const f = leadAccount(u.facts);
   if (!f) return null;
   const hero = revealHero(f, GOAL_PLATFORM_NAME[f.platform]);
   const groups = ticksFor(f.formats, f.postsSampled);
@@ -40,7 +35,8 @@ export default function ReadReveal({ understanding: u, onContinue }: { understan
   return (
     <div className="ob-stage rv" role="status" aria-live="polite">
       <h1 className="rv-who" tabIndex={-1}><span className="sr-only">SOCIA read </span>{f.handle ?? GOAL_PLATFORM_NAME[f.platform]}</h1>
-      <p className="rv-hero" aria-label={`${hero.value} ${hero.label}`}>
+      <p className="rv-hero">
+        <span className="sr-only">{hero.value} {hero.label}</span>
         <span className="rv-num" aria-hidden>
           {hero.value.split("").map((ch, i) => (
             <span className="rv-digit" key={i} style={{ ["--i" as string]: i }}><span>{ch}</span></span>

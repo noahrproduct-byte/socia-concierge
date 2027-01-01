@@ -3,7 +3,15 @@
 
 const MAX_TICKS = 60;
 
-export type RevealFacts = { followers: number | null; postsSampled: number; standouts?: { text: string; format: string; multiple: number; metric: string; value: number }[] };
+export type RevealFacts = { followers: number | null; postsSampled: number; standouts?: { text: string; format: string; multiple: number; metric: string; value: number; usual?: number }[] };
+
+/** The post that beat its own account's usual the most, when it reached at least twice that. Older saved reads have no `usual` and are left out. */
+export const bestPost = (f: RevealFacts) =>
+  [...(f.standouts ?? [])].filter((s) => s.usual && s.usual > 0 && s.value >= 2 * s.usual).sort((a, b) => b.multiple - a.multiple)[0] ?? null;
+
+/** The account the reveal leads with: the one holding the best post, else the one with the most followers. */
+export const leadAccount = <T extends RevealFacts>(facts: T[]): T | null =>
+  [...facts].sort((a, b) => (bestPost(b)?.multiple ?? 0) - (bestPost(a)?.multiple ?? 0) || (b.followers ?? -1) - (a.followers ?? -1))[0] ?? null;
 
 /**
  * The one big number of the reveal: the person's own best post against their
@@ -11,8 +19,8 @@ export type RevealFacts = { followers: number | null; postsSampled: number; stan
  * else followers; else the posts read. Always measured, never rounded up.
  */
 export function revealHero(f: RevealFacts, platformName: string): { value: string; label: string; detail: string | null } {
-  const best = [...(f.standouts ?? [])].sort((a, b) => b.multiple - a.multiple)[0];
-  if (best && best.multiple >= 2) {
+  const best = bestPost(f);
+  if (best) {
     const quote = best.text && best.text !== "(no caption)" ? `: \u201c${best.text}\u201d` : "";
     return {
       value: `${best.multiple.toLocaleString("en-US")}x`,
