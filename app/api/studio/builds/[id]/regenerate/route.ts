@@ -10,6 +10,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT } from "@/
 import { regenerateBuild, accountContext, isManualBuild } from "@/lib/studioClips/server";
 import { REGENERATE_OPTIONS, type RegenerateDirective } from "@/lib/studioClips/types";
 import { publicMessage } from "@/lib/dbError";
+import { cleanAsk } from "@/lib/studioClips/askHistory";
 import { handOverCut } from "@/lib/studioClips/cutMeter";
 
 export const runtime = "nodejs";
@@ -26,12 +27,14 @@ export const POST = withSteps("remake", async (req: Request, { params }: { param
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { directive?: string; style?: unknown; ask?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { directive?: string; style?: unknown; ask?: unknown; entry?: unknown } | null;
   // "restyle" makes it again in the editing style named with it (lib/studioClips/profiles.ts).
   // "asked" makes it again with the change the person asked for, in their words (Tell SOCIA).
   const ask = typeof body?.ask === "string" ? body.ask.replace(/\s+/g, " ").trim().slice(0, 400) : "";
   const directive = (body?.directive === "restyle" ? "restyle" : body?.directive === "asked" && ask ? "asked" : REGENERATE_OPTIONS.find((o) => o.id === body?.directive)?.id) as RegenerateDirective | undefined;
   if (!directive) return NextResponse.json({ error: "Pick one of the regenerate options." }, { status: 400 });
+  // The request this remake carries out, for the video's history (lib/studioClips/askHistory.ts).
+  const entry = cleanAsk(body?.entry);
   const style = isEditStyle(body?.style) ? body.style : undefined;
   if (directive === "restyle" && !style) return NextResponse.json({ error: "Pick an editing style." }, { status: 400 });
   if (!process.env.ANTHROPIC_API_KEY) return NextResponse.json({ error: AI_UNAVAILABLE_COPY.no_key, kind: "no_key" }, { status: 503 });
@@ -46,7 +49,7 @@ export const POST = withSteps("remake", async (req: Request, { params }: { param
     if (limited) return limited;
     const acct = await accountContext(ctx.client, ctx.ownerId, brandWorkspace(ctx), ctx.workspace?.id ?? null);
     recordFor({ ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id });
-    const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style, ...(directive === "asked" ? { ask } : {}) });
+    const build = await regenerateBuild(ctx.client, { ownerId: ctx.ownerId, wsId: ctx.workspace?.id ?? null, buildId: id, directive, acct, style, ...(directive === "asked" ? { ask } : {}), ...(entry ? { entry } : {}) });
     return NextResponse.json(build);
   } catch (e) {
     if (isMissingTable(e)) return NextResponse.json({ error: MIGRATION_HINT, migration: true }, { status: 503 });

@@ -50,6 +50,7 @@ import { studioLearnedLine } from "./learnLoad";
 import { createServiceClient } from "@/lib/supabase/service";
 import { playbookText as nichePlaybookText } from "@/lib/nicheScan/run";
 import { MAX_REGENERATIONS, STUDIO_BUCKET, clipLabel } from "./types";
+import { addAsk, asksOf, asksSlim, canGoBack, cutBefore, settleAsk, type AskEntry } from "./askHistory";
 import { findTakes, takesNote, type Takes } from "./takes";
 import { settleCut, voiceNotes } from "./cutCheck";
 import { settleVoices } from "./heardWords";
@@ -402,6 +403,7 @@ function rowToBuild(b: BuildRow, rows: ClipRow[]): StudioBuild {
     footageExpired: rows.some((r) => used.has(r.id) && (r.purged_at || r.status === "expired")),
     regenerations: b.regenerations ?? 0,
     historyLength: Array.isArray(b.edl_history) ? b.edl_history.length : 0,
+    ...(b.edl.asks?.length ? { askBack: canGoBack(b.edl, b.edl_history) } : {}),
     renderPath: b.render_path ?? null,
     renderedAt: b.rendered_at ?? null,
     postId: b.post_id ?? null,
@@ -625,7 +627,7 @@ export type SavedEdit = { before: Edl | null; after: Edl; savedAt: string; cutRo
  * SOCIA's own steps save through here too. `onSaved` is told what the save changed, after the save has succeeded. It
  * is awaited, and whatever it throws is ignored: the save has happened.
  */
-export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean } = {}): Promise<StudioBuild> {
+export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string | null, buildId: string, edited: Edl, onSaved?: (saved: SavedEdit) => unknown, by?: SavedBy, over?: "mine", /** the make screen: the person chose no graphics for this video, and what they typed this time */ made: { /** the editor: the designs on the last copy this tab had from the server (carry.ts designKey) */ seen?: string[]; noDesigns?: boolean; /** what the model that read their words says to hide or show again (instructModel.ts) */ unseen?: Told; asked?: string | null; /** SOCIA moved the shots of its own cut after making it (Autopilot's order and opening) */ moved?: boolean; /** the request to SOCIA this save carries out (askHistory.ts) */ ask?: AskEntry } = {}): Promise<StudioBuild> {
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
   // `over: "mine"`: the make screen correcting the cut it saved earlier. Somebody has changed it since: theirs stays.
@@ -702,7 +704,11 @@ export async function saveBuildEdl(client: Supa, ownerId: string, wsId: string |
   if (row.edl?.read) edl.read = row.edl.read; else delete edl.read;
   if (craft && edl.read) edl.notes = voiceNotes(edl.notes ?? [], edl.segments, forEdl);
   if (!edl.segments.length) throw new Error("A cut needs at least one clip.");
-  const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
+  // What was asked of SOCIA is the server's list; this save's own request is written as it is true of the cut stored here.
+  const asks = asksOf(row.edl);
+  delete edl.asks;
+  if (made.ask) edl.asks = addAsk(asks, settleAsk({ ...made.ask, at: now() }, row.edl, edited, edl)); else if (asks.length) edl.asks = asks;
+  const history = [...(row.edl_history ?? []), row.edl && asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
   const guide = guideFromEdl(edl, forEdl);
   const savedAt = now();
   const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history, guide, caption: edl.caption || null, updated_at: savedAt }).eq("id", buildId).eq("user_id", ownerId), wsId);
@@ -732,8 +738,46 @@ function keepRemadeDesigns(edl: Edl, row: BuildRow, forEdl: ClipForEdl[]): void 
   if (lost) edl.notes = [...edl.notes, `${lost} animation${lost === 1 ? "" : "s"} from the last version didn't fit this cut and ${lost === 1 ? "was" : "were"} left out.`];
 }
 
+/** A request that left the video as it was, kept in the history. The cut itself is not touched, so nothing is added to go back to. */
+export async function noteAsk(client: Supa, ownerId: string, wsId: string | null, buildId: string, entry: AskEntry): Promise<StudioBuild> {
+  for (let attempt = 0; ; attempt++) {
+    // The time first, then the cut: a save between the two changes the time, and the write below finds nothing.
+    const { data: at } = await scopeToWorkspace(client.from("studio_builds").select("updated_at").eq("id", buildId).eq("user_id", ownerId), wsId).maybeSingle();
+    const savedAt = (at as { updated_at?: string } | null)?.updated_at;
+    const fresh = await loadBuildRow(client, ownerId, wsId, buildId);
+    if (!fresh) throw new Error("That build does not exist.");
+    const rows = await clipRows(client, fresh.project_id, ownerId);
+    const edl: Edl = { ...fresh.edl, asks: addAsk(asksOf(fresh.edl), { ...entry, at: now() }) };
+    // Written only over the cut as it was read: a save that landed meanwhile is never put back.
+    let q = scopeToWorkspace(client.from("studio_builds").update({ edl }).eq("id", buildId).eq("user_id", ownerId), wsId);
+    if (savedAt) q = q.eq("updated_at", savedAt);
+    const { data, error } = await q.select("id");
+    if (error) throw error;
+    if (data?.length) return rowToBuild({ ...fresh, edl }, rows);
+    if (attempt >= 2) throw new Error("That build was saved somewhere else at the same time.");
+  }
+}
+
+/** The video as it was before a request to SOCIA. The cut comes from the build's own history, so it was checked when it was stored; the one it replaces goes to history in turn. Null when that version is no longer kept. */
+export async function goBackBefore(client: Supa, ownerId: string, wsId: string | null, buildId: string, askId: string, entryId: string): Promise<StudioBuild | null> {
+  const row = await loadBuildRow(client, ownerId, wsId, buildId);
+  if (!row) throw new Error("That build does not exist.");
+  const asks = asksOf(row.edl), asked = asks.find((a) => a.id === askId), from = asked ? cutBefore(row.edl_history, askId) : null;
+  if (!asked || !from) return null;
+  const rows = await clipRows(client, row.project_id, ownerId);
+  const run = runOf(row.edl);
+  // The automatic steps' records stay as they are now: going back never starts a paid check or design again.
+  const edl: Edl = { ...withoutRun(from), ...(row.edl.qc ? { qc: row.edl.qc } : {}), asks: addAsk(asks, { id: entryId, at: now(), said: asked.said, state: "back", done: [], left: [] }) };
+  const next = run ? withRun(edl, run) : edl;
+  const guide = guideFromEdl(next, rows.map(toClipForEdl));
+  const history = [...(row.edl_history ?? []), asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
+  const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl: next, edl_history: history, guide, caption: next.caption || null, updated_at: now() }).eq("id", buildId).eq("user_id", ownerId), wsId);
+  if (error) throw error;
+  return rowToBuild({ ...row, edl: next, edl_history: history, guide, caption: next.caption || null }, rows);
+}
+
 /** Pass 3 again with a directive ("faster", "different hook", …); the previous cut goes to history. */
-export async function regenerateBuild(client: Supa, args: { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId; ask?: string }): Promise<StudioBuild> {
+export async function regenerateBuild(client: Supa, args: { ownerId: string; wsId: string | null; buildId: string; directive: RegenerateDirective; acct: AccountContext; style?: EditStyleId; ask?: string; /** the request this remake carries out, for the history (askHistory.ts) */ entry?: AskEntry }): Promise<StudioBuild> {
   const { ownerId, wsId, buildId, directive, acct } = args;
   const row = await loadBuildRow(client, ownerId, wsId, buildId);
   if (!row) throw new Error("That build does not exist.");
@@ -816,9 +860,11 @@ export async function regenerateBuild(client: Supa, args: { ownerId: string; wsI
   // Last, before the record of how the cut was decided and the save (lastOneAtATime below).
   lastOneAtATime(edl, forEdl);
   withRecord(edl, () => remadeRecord({ brief, pick: guessed ? styleMade(edl, guessed) : pick, kept: guessed || pick ? null : style, previous: row.edl.decision, restyled: directive === "restyle" && Boolean(args.style), genre: edl.genre ?? null, clips: ordered.length, brandRead: Boolean(brandContext(acct.brand)), cost: calls.cost() }));
+  const asks = asksOf(row.edl);
+  if (args.entry) edl.asks = addAsk(asks, { ...args.entry, at: now() }); else if (asks.length) edl.asks = asks;
   cutAfter("Saved the cut", edl, { directive, ask: args.ask ?? null });
   const guide = guideFromEdl(edl, forEdl);
-  const history = [...(row.edl_history ?? []), row.edl && withoutShelf(row.edl)].slice(-HISTORY_MAX);
+  const history = [...(row.edl_history ?? []), row.edl && asksSlim(withoutShelf(row.edl))].slice(-HISTORY_MAX);
   const patch: Record<string, unknown> = { edl, edl_history: history, guide, caption: edl.caption || null, model, updated_at: now() };
   let { error } = await client.from("studio_builds").update({ ...patch, regenerations: (row.regenerations ?? 0) + 1 }).eq("id", buildId).eq("user_id", ownerId);
   if (error && /column|does not exist/i.test(error.message ?? "")) ({ error } = await client.from("studio_builds").update(patch).eq("id", buildId).eq("user_id", ownerId));
@@ -1687,7 +1733,7 @@ export async function writeMotionScenes(client: Supa, ownerId: string, wsId: str
     // A line that a new design would sit on gives way to it here, in the stored cut, and the notes say so.
     const clear = clearLines({ ...row.edl, scenes }, words);
     const edl: Edl = withRun(clear.note ? { ...clear.edl, notes: [...clear.edl.notes, `For the designed moments: ${clear.note}.`] } : clear.edl, stepped(runOf(row.edl), run));
-    const history = [...(row.edl_history ?? []), withoutRun(withoutShelf(row.edl))].slice(-HISTORY_MAX);
+    const history = [...(row.edl_history ?? []), asksSlim(withoutRun(withoutShelf(row.edl)))].slice(-HISTORY_MAX);
     const { error } = await scopeToWorkspace(client.from("studio_builds").update({ edl, edl_history: history }).eq("id", buildId).eq("user_id", ownerId), wsId);
     // One retry: the design behind this write has been paid for.
     if (!error) return edl;

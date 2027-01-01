@@ -8,6 +8,7 @@ import { buildPlayerData, clipRows } from "@/lib/studioClips/server";
 import { describeCut, type InstructClip } from "@/lib/studioClips/instruct";
 import { runInstruct } from "@/lib/studioClips/instructRun";
 import { opsFor } from "@/lib/studioClips/instructModel";
+import { askedBefore, asksOf } from "@/lib/studioClips/askHistory";
 import { craftOn } from "@/lib/editingCraft/flag";
 import { hidesOf } from "@/lib/studioClips/oneClip";
 import { playlistForEdit } from "@/lib/music/tracks";
@@ -63,7 +64,7 @@ export const POST = withSteps("instruct", async (req: Request, { params }: { par
       const { unseen: told } = await opsFor("Change nothing in the cut: ops is []. Answer only what is asked below.", describeCut(body.edl, clips), ctx.ownerId, unseen);
       return NextResponse.json({ edl: body.edl, reply: "", done: [], skipped: [], regenerate: null, changed: false, ...(told ? { unseen: told } : {}) });
     }
-    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "" });
+    const run = await runInstruct({ ownerId: ctx.ownerId, edl: body.edl, clips, instruction, ...(unseen ? { unseen } : {}), typed: typeof body.typed === "string" ? body.typed : undefined, noRemake: body.noRemake, playlist, person: body.noRemake !== "first" && body.typed !== "", ...(body.noRemake !== "first" ? { earlier: askedBefore(asksOf(data.build.edl)) } : {}) });
     cutAfter("Did what was asked", run.edl, { done: run.done, skipped: run.skipped });
     // The person's own correction on a cut SOCIA made, kept so the brand's next cut does it unasked (lessons.ts).
     if (run.changed && body.noRemake !== "first" && body.typed !== "" && !body.chip) await noteLesson(ctx.ownerId, ctx.workspace?.id ?? null, id, typeof body.typed === "string" ? body.typed : instruction);

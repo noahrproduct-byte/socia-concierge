@@ -64,11 +64,11 @@ function jsonIn(text: string): unknown {
   return JSON.parse(t.slice(a, b + 1));
 }
 
-export async function opsFor(instruction: string, description: string, ownerId: string, unseen?: UnseenAsk): Promise<{ ops: EditOp[]; reply: string; rejected: number; unseen?: Told }> {
+export async function opsFor(instruction: string, description: string, ownerId: string, unseen?: UnseenAsk, /** what was asked before on this video and what came of it (askHistory.ts askedBefore) */ earlier?: string): Promise<{ ops: EditOp[]; reply: string; rejected: number; unseen?: Told }> {
   const model = modelFor("studio_instruct");
   // The instructions are the same for every message in an editing session, so they are cached for five minutes
   // (lib/ai/cache.ts); the cut and what the person said come after the breakpoint.
-  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\nThe person says: """${instruction.trim()}"""${unseen ? unseenAsk(unseen) : ""}` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
+  const params = { model, max_tokens: TASKS.studio_instruct.maxTokens, system: cachedSystem(SYSTEM + ANSWER), messages: [{ role: "user", content: `The cut now:\n${description}\n\n${earlier ? `${earlier}\n\n` : ""}The person says: """${instruction.trim()}"""${unseen ? unseenAsk(unseen) : ""}` }], output_config: { ...effortFor(model, TASKS.studio_instruct.effort) } };
   // output_config (the effort setting) is ahead of the SDK's types, as in analysis.ts.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const res = await anthropic.messages.create(params as any);

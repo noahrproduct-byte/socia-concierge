@@ -11,22 +11,25 @@ import type { Told } from "@/lib/editingCraft/unseen";
 import type { PlaylistTrack } from "./audioOps";
 import { askedGraphics } from "./askedGraphics";
 import type { Edl, RegenerateDirective } from "./types";
+import { sameVideo } from "./askHistory";
 
-export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean; /** what the model read about footage that must not be seen, when it was asked */ unseen?: Told };
+export type InstructRun = { edl: Edl; reply: string; done: string[]; skipped: string[]; regenerate: RegenerateDirective | null; regenerateAsk?: string; changed: boolean; /** the second of the video where the change shows, when it is at one moment */ sec?: number; /** what the model read about footage that must not be seen, when it was asked */ unseen?: Told };
 
 /**
  * One request carried out on a cut. `typed` is the person's own words when the instruction carries more, "" when SOCIA
  * wrote the request (then no graphics are made); `noRemake` when this cut can't be made again from here. */
-export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first"; unseen?: UnseenAsk; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean }): Promise<InstructRun> {
+export async function runInstruct(args: { ownerId: string; edl: Edl; clips: InstructClip[]; instruction: string; typed?: string; noRemake?: "manual" | "first"; unseen?: UnseenAsk; playlist?: PlaylistTrack[]; /** the person asked for this on their finished cut: where they put the captions is theirs */ person?: boolean; /** the requests before this one (askHistory.ts askedBefore) */ earlier?: string }): Promise<InstructRun> {
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
-    const { ops, reply, rejected, unseen } = await opsFor(instruction, description, args.ownerId, args.unseen);
+    const { ops, reply, rejected, unseen } = await opsFor(instruction, description, args.ownerId, args.unseen, args.earlier);
     const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined, request: args.noRemake === "first" });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
-    const done = [...result.done];
+    let done = [...result.done];
     let edl = result.edl;
     let regenerate = result.regenerate;
+    let regenerateAsk = result.regenerateAsk;
+    let sec: number | undefined;
     // A remake that can't happen here is never reported as done.
     if (regenerate && args.noRemake) {
       for (let i = done.length - 1; i >= 0; i--) if (done[i].startsWith("SOCIA makes")) done.splice(i, 1);
@@ -37,12 +40,18 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // The model's reply was written before anything here: it is replaced when part of the request was not done here.
     let graphicsLeft = Boolean(result.regenerate && args.noRemake);
     // SOCIA's own text (typed "" from the prompt path) never switches graphics on, even if the model asks for them.
-    const graphicsAsked = args.typed === "" ? [] : result.graphics ?? [];
+    let graphicsAsked = args.typed === "" ? [] : result.graphics ?? [];
+    // An animation was asked for and nothing came back to do: the motion designer is asked with the person's own words.
+    if (!graphicsAsked.length && !ops.length && typed && asksForGraphic(typed)) graphicsAsked = [typed.slice(0, 400)];
+    // A new cut is made from the stored video, so a smaller change beside it would be replaced by it. The whole request goes
+    // to the new cut instead, and nothing is said to be done twice.
+    if (regenerate && !args.noRemake && (!sameVideo(args.edl, edl) || graphicsAsked.length)) {
+      regenerate = "asked"; regenerateAsk = (typed || instruction).slice(0, 400); edl = args.edl; graphicsAsked = [];
+      done = [`SOCIA makes the cut again with your change: ${regenerateAsk}`];
+    }
     // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
     // they go on the cut with the rest, so the request changes the video rather than being answered.
     // The graphics count against the same hourly cap as the editor's own graphics step.
-    // Graphics with a remake would be replaced by the new cut: they are asked for again once it is made.
-    if (graphicsAsked.length && regenerate) skipped.push(`the graphic you asked for (${graphicsAsked.join("; ")}): ask for it again once the new cut is made`);
     // "A number on each clip": every shot numbered 1 to N exactly (numberedPick.ts), no motion designer and no cap needed.
     // Only the asks that are about numbering: any other graphic in the same request still goes to the motion designer.
     const numberAsks = graphicsAsked.filter((a) => asksNumberEach(a) || asksNumberEach(typed) && /\bnumber/i.test(a));
@@ -68,13 +77,31 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
       });
       if (made && made.made > 0) {
         edl = { ...edl, scenes: made.scenes };
-        done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added: ${ask}. Change or remove ${made.made === 1 ? "it" : "them"} under Words`);
+        sec = made.at[0];
+        done.push(`${made.made} graphic${made.made === 1 ? "" : "s"} added at ${made.at.map(clock).join(", ")}: ${ask}`);
+        if (made.replaced) done.push(`took off ${made.replaced} older graphic${made.replaced === 1 ? "" : "s"} to make room`);
       } else {
         graphicsLeft = true;
         skipped.push(made ? `the graphic you asked for (${ask}): nothing in the video or your words gave SOCIA what to put on it, so nothing was made up. Say the figure or the words it should show` : `the graphic you asked for (${ask}) couldn't be made this time. Ask again`);
       }
     }
     // The model's reply was written before the graphics were tried: when they weren't made, the reply says so instead.
-    const said = graphicsLeft ? (done.length ? "Done, except what is listed below." : "Nothing changed: see below.") : reply || (done.length ? "Done." : "Nothing changed.");
-    return { edl, reply: said, done, skipped, regenerate, ...(regenerate && result.regenerateAsk ? { regenerateAsk: result.regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length), ...(unseen ? { unseen } : {}) };
+    // Changed only when the video is: a step that found nothing to do ("there was no music") is not a change, and the
+    // model's sentence about what it is doing is never shown over a video that stayed as it was.
+    const changed = Boolean(regenerate) || !sameVideo(args.edl, edl);
+    if (!changed) { skipped.push(...done.splice(0)); if (!skipped.length) skipped.push(whyNot(reply)); }
+    const said = !changed ? "Nothing changed." : graphicsLeft || skipped.length ? "Done, except what is listed below." : reply || "Done.";
+    return { edl: changed ? edl : args.edl, reply: said, done, skipped, regenerate, ...(regenerate && regenerateAsk ? { regenerateAsk } : {}), changed, ...(changed && sec != null ? { sec } : {}), ...(unseen ? { unseen } : {}) };
+}
+
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+
+/** The person asks for an animation or a graphic to be put on the video (not for less of them, and not a caption's own movement). Pure. */
+export function asksForGraphic(said: string): boolean {
+  return /\b(?:add|put|show|make|create|insert|include|give|want|need|have)\b/i.test(said) && /\b(?:animations?|graphics?|motion graphics?|visuals?|icons?|pop-?ups?)\b/i.test(said) && !/\b(?:remove|delete|without|fewer|less|reduce|no more|take (?:off|out|away)|get rid)\b/i.test(said) && !/\bcaptions?\b/i.test(said);
+}
+
+/** Why nothing was done, when the model did nothing: its sentence only when it is a reason, never one that says it is doing it. Pure. */
+export function whyNot(reply: string): string {
+  return /\b(?:can(?:no|')t|cannot|couldn(?:'|’)t|can’t|isn(?:'|’)t|aren(?:'|’)t|doesn(?:'|’)t|don(?:'|’)t|wasn(?:'|’)t|not|no|only|already|nothing|there(?:'|’)s no)\b/i.test(reply) ? reply : "SOCIA couldn't tell what to change. Say which moment, and what should be there";
 }

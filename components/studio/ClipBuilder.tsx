@@ -80,6 +80,8 @@ import EffectsPanel from "./EffectsPanel";
 import { LEGACY_THEME_ID, themeById, type Theme } from "@/lib/studioClips/themes";
 import { muteSilentShots } from "@/lib/studioClips/shotSound";
 import AskPanel from "./AskPanel";
+import { ASKING_LINE, useAskSocia, type Answer } from "./useAskSocia";
+import { asksOf, type AskEntry } from "@/lib/studioClips/askHistory";
 import { applyTheme, captionSizeOverride, resetToTheme, resolveTheme, setThemeOverride } from "@/lib/studioClips/themes/apply";
 import { autoEdit, captionsForSpeech } from "@/lib/studioClips/themes/autoEdit";
 import { remotionLicenseKey } from "@/lib/studioClips/renderLicense";
@@ -757,25 +759,31 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   const setTransition = (i: number, t: TransitionKind) => { if (!edl) return; hand(KIND.transitions); commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, transition: t === "cut" ? undefined : t } : x)) }); };
   const toggleMute = (i: number) => { if (!edl) return; commit({ ...edl, segments: edl.segments.map((x, k) => (k === i ? { ...x, volume: (x.volume ?? 1) === 0 ? 1 : 0 } : x)) }); };
 
+  const unsavedAsk = useRef<{ edl: Edl; ask: AskEntry } | null>(null);
   /**
    * Save the cut. Returns the cut as the server kept it (re-snapped), or null when it couldn't be saved.
    * `own: false`: a save SOCIA makes by itself (the automatic look), which names nothing as changed by hand.
    */
-  const save = async (next?: Edl, opts: { own?: boolean } = {}): Promise<Edl | null> => {
+  const save = async (next?: Edl, opts: { own?: boolean; /** the request to SOCIA this save carries out */ ask?: AskEntry } = {}): Promise<Edl | null> => {
     const body = next ?? edlRef.current;
     if (!body) return null;
     const workedNow = worked.current;
     const tickNow = touchTick.current;
     const byHand = opts.own !== false && workedNow === workedAtSave.current ? [...touched.current.keys()] : [];
     if (fixture) { setDirty(false); clearLocalDraft(buildId); return body; }
+    // Something the person asked for is their change of the cut, whoever made it, so it isn't sent as SOCIA's own save.
+    // A request whose save failed goes with "Save again", while its change is still the cut on screen.
+    if (opts.ask) unsavedAsk.current = { edl: body, ask: opts.ask };
+    const ask = unsavedAsk.current?.edl === body ? unsavedAsk.current.ask : undefined;
     setSaving(true); setSaveErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, seen: [...new Set([...designsShown.current, ...designsSeen(body)])], ...(byHand.length ? { byHand } : {}), ...(opts.own === false ? { by: "socia" } : {}) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: body, seen: [...new Set([...designsShown.current, ...designsSeen(body)])], ...(byHand.length ? { byHand } : {}), ...(opts.own === false && !ask ? { by: "socia" } : {}), ...(ask ? { ask } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
       if (!res) { setSaveErr("Couldn't save: SOCIA couldn't be reached. Your edit is still here; check your connection and save again."); return null; }
       if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setSaveErr(`Couldn't save: ${j?.error ?? "the server refused it"}. Your edit is still here; try again.`); return null; }
       const { rememberOffers: offers, ...b } = j as StudioBuild & { rememberOffers?: RememberOffer[] };
       setRememberState((cur) => afterSave(cur, { allowed: Boolean(data?.remember?.on), saved: b.edl, byHand, offers }));
+      unsavedAsk.current = null;
       // Everything up to this save is saved now, named or not: what is touched or worked out from here on counts again.
       workedAtSave.current = workedNow;
       for (const [k, t] of touched.current) if (t <= tickNow) touched.current.delete(k);
@@ -789,38 +797,80 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
     }
   };
 
-  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string) => {
-    if (!edl || fixture) return;
+  const regenerate = async (directive: RegenerateDirective, style?: EditStyleId, ask?: string, entry?: AskEntry): Promise<{ error: string | null }> => {
+    if (!edl || fixture) return { error: "the video can't be cut again here" };
+    const fail = (error: string) => { if (!entry) setRegenErr(error); return { error }; };
     setRegen(directive); setRegenErr(null);
     try {
-      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style, ...(ask ? { ask } : {}) }) }).catch(() => null);
+      const res = await fetch(`/api/studio/builds/${buildId}/regenerate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ directive, style, ...(ask ? { ask } : {}), ...(entry ? { entry } : {}) }) }).catch(() => null);
       const j = res ? await res.json().catch(() => null) : null;
-      if (!res) { setRegenErr("SOCIA couldn't be reached. Check your connection and try again; the current cut is unchanged."); return; }
-      if (!res.ok) { if (isPlanError(j)) setPlanError(j); else setRegenErr(j?.error ?? "Couldn't regenerate. The current cut is unchanged."); return; }
+      if (!res) return fail("SOCIA couldn't be reached. Check your connection and try again; the current cut is unchanged.");
+      if (!res.ok) { if (isPlanError(j)) { setPlanError(j); return { error: "your plan doesn't include another cut" }; } return fail(j?.error ?? "Couldn't make the cut again. The current cut is unchanged."); }
       const b = j as StudioBuild;
       commit(b.edl);
       // The cut is the server's new one and nothing is unsaved: what SOCIA worked out before it is not in the next edit.
       workedAtSave.current = worked.current;
       touched.current.clear();
       setData((d) => (d ? { ...d, build: b } : d)); setDirty(false);
+      return { error: null };
     } finally {
       setRegen(null);
     }
   };
 
+  // Tell SOCIA what to change (useAskSocia.ts): while it works the video is covered and can't be edited, and the new one
+  // is saved before it is called done.
+  const ask = useAskSocia({
+    buildId, edlRef, dirtyRef, canRemake: !data?.manual,
+    commit: (next) => { sociaWork(); commit(next); setSel(null); },
+    save,
+    remake: (directive, words, entry) => regenerate(directive, undefined, words, entry),
+    onBuild: (b, cut) => {
+      if (cut) { sociaWork(); commit(b.edl); setSel(null); workedAtSave.current = worked.current; touched.current.clear(); setDirty(false); clearLocalDraft(buildId); }
+      setData((d) => (d ? { ...d, build: { ...d.build, ...b } } : d));
+    },
+    onUnstored: (entry) => setData((d) => (d ? { ...d, build: { ...d.build, edl: { ...d.build.edl, asks: [...(d.build.edl.asks ?? []), entry] } } } : d)),
+  });
+  const asking = ask.asking;
+  // Below 1100px the panel lies over the video (studio.css .sd-tool), so it steps aside while SOCIA works and for the new
+  // video to be seen; it comes back by itself when something wasn't done, to say why (with the words, to send again).
+  const overVideo = () => window.matchMedia("(max-width: 1099px)").matches;
+  const aside = async (work: () => Promise<Answer>, words: string): Promise<Answer> => {
+    const over = overVideo();
+    if (over) setSection(null);
+    const came = await work();
+    if (over) { setAskSeed((a) => ({ words: came === "failed" ? words : "", n: (a?.n ?? 0) + 1 })); if (came !== "done") setSection("ask"); }
+    return came;
+  };
+  // The video is what is changing: it stops, and is brought into view when the person is further down the page.
+  const stageRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!asking) return;
+    player.current?.pause();
+    stageRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  // Once per request, not at each step of it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(asking)]);
+  // A change made at one moment is played from just before it, so the person sees it.
+  const playFrom = (sec: number) => { const p = player.current; if (!p) return; p.seekTo(Math.max(0, Math.round((sec - 1) * OUTPUT.fps))); p.play(); };
+  useEffect(() => { if (ask.shown && !asking) playFrom(ask.shown.sec); }, [ask.shown, asking]);
+
   // Unsaved edits are mirrored to this browser (lib/studioClips/localDraft.ts) and the page warns before it
   // closes, so a reload or a closed tab never loses work; an export in progress warns too.
+  // Once the cut is saved nothing is unsaved any more, so the copy goes (a save quicker than this effect used to leave it).
+  const mirrored = useRef(false);
   useEffect(() => {
     if (fixture) return;
-    if (dirty && edl) writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])]);
+    if (dirty && edl) { mirrored.current = true; writeLocalDraft(buildId, edl, [...new Set([...designsShown.current, ...designsSeen(edl)])]); }
+    else if (mirrored.current) { mirrored.current = false; clearLocalDraft(buildId); }
   }, [dirty, edl, buildId, fixture]);
   const exporting = exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error" && exp.phase !== "review";
   useEffect(() => {
-    if (!dirty && !exporting) return;
+    if (!dirty && !exporting && !asking) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, exporting]);
+  }, [dirty, exporting, asking]);
   // A draft from an earlier visit may hold anything that visit did, so it is not taken for hand work alone.
   const takeLocalDraft = () => { if (localDraft) { designsShown.current = new Set(draftSeen.current); sociaWork(); commit(localDraft); setLocalDraft(null); } };
   // An export cut short by a reload (the tab closed mid-render) is made again as soon as the cut and its clips are back.
@@ -1171,7 +1221,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   // Keyboard shortcuts, as in a video editor. The handlers change every
   // render; the listener reads the latest through a ref.
   const keys = useRef({ edit: false, undo, redo, split: splitHere, del: deleteSelected, step, save: () => {} });
-  keys.current = { edit: Boolean(data?.canEdit) && !regen && !saving && !(exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error"), undo, redo, split: splitHere, del: deleteSelected, step, save: () => { if (dirtyRef.current) void save(); } };
+  keys.current = { edit: Boolean(data?.canEdit) && !regen && !saving && !asking && !(exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error"), undo, redo, split: splitHere, del: deleteSelected, step, save: () => { if (dirtyRef.current) void save(); } };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { setSection(null); return; }
@@ -1250,7 +1300,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       const cur = edlRef.current;
       // Taken only while nothing the designs rest on has changed here: the voice or music SOCIA added meanwhile is
       // kept (only the scenes are taken), an edit of the person's is never overwritten.
-      if (!next || !cur || dirtyRef.current || designBasis(cur) !== designBasis(sent)) return null;
+      if (!next || !cur || ask.askingRef.current || dirtyRef.current || designBasis(cur) !== designBasis(sent)) return null;
       // Already the cut here (a reload after the design): nothing to take, go on from it.
       if (JSON.stringify(cur.scenes ?? []) === JSON.stringify(next.scenes ?? [])) return cur;
       const merged = { ...cur, scenes: next.scenes };
@@ -1286,7 +1336,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       if (!res?.ok || !j || j.off) { setWatched(j?.error ? { state: "error", message: j.error } : null); return; }
       // The corrected cut is taken only if nothing changed while SOCIA looked (the person, the automatic voiceover or
       // look): then it is one step the person can undo, saved through the editor's own save as SOCIA's work.
-      const untouched = edlRef.current === sent;
+      const untouched = edlRef.current === sent && !ask.askingRef.current;
       if (j.edl && untouched) { commit(j.edl as Edl); void save(j.edl as Edl, { own: false }); }
       if (!j.looked?.frames && !j.qc?.safe?.length) { setWatched(null); return; }
       setWatched({ state: "done", review: { looked: j.looked, notes: j.notes ?? [] }, qc: { ...(j.qc ?? {}), ...(j.edl && !untouched ? { notApplied: true } : {}) } });
@@ -1299,7 +1349,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
   if (loadErr) return <div className="cbb"><button type="button" className="cb-back" onClick={onBack}><ChevronLeft size={14} /> Back</button><div className="ov-card st-error"><span className="st-error-ico"><AlertTriangle size={16} /></span><div><b>Couldn&apos;t open the video editor</b><p>{loadErr}</p><button type="button" className="ov-btn ghost small" onClick={() => setLoadTry((n) => n + 1)}><RefreshCw size={12} /> Try again</button></div></div></div>;
   if (!data || !edl || !tl) return <div className="cbb"><div className="ov-card st-progress"><ul><li className="on"><i />Loading the cut and your clips</li></ul></div></div>;
 
-  const busy = Boolean(regen) || saving || (exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error");
+  const busy = Boolean(regen) || Boolean(asking) || saving || (exp.phase !== "idle" && exp.phase !== "done" && exp.phase !== "error");
   const build = data.build;
   // "Remember this": one offer, drawn in the open tool panel or under the head (rememberSlot), read out by RememberLive.
   const rememberOffer = shownOffer(rememberState, Boolean(data.remember?.on));
@@ -1336,7 +1386,7 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
       <div className="sd-stage">
         <div className="sd-stage-player">
           <div className="ov-card cbb-player-card">
-            <div className="cbb-player" style={placing ? { position: "relative" } : undefined}>
+            <div ref={stageRef} className={"cbb-player"} style={placing || asking || regen ? { position: "relative" } : undefined} aria-busy={Boolean(asking || regen)}>
               {placing && sel?.kind === "caption" && (
                 <button
                   type="button"
@@ -1361,6 +1411,13 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
                 style={{ width: "100%", aspectRatio: `${edl.width} / ${edl.height}` }}
               />
               </TrackUrlsCtx.Provider>
+              {(asking || regen) && (
+                <div className="sd-remaking" role="status">
+                  <Loader2 size={22} className="spin" aria-hidden />
+                  <b>Remaking your video</b>
+                  <span>{ASKING_LINE[asking?.stage ?? "cut"]}</span>
+                </div>
+              )}
             </div>
           </div>
           <div className="sd-stage-side">
@@ -1548,16 +1605,15 @@ export default function ClipBuilder({ buildId, title, onBack, fixture, initialPa
           <AskPanel
             key={askSeed?.n ?? 0}
             seed={askSeed?.words}
-            buildId={buildId}
-            edl={edl}
-            canEdit={data.canEdit}
+            canEdit={data.canEdit && !fixture}
             busy={busy}
-            remaking={Boolean(regen)}
-            canRemake={!data.manual}
-            remakeError={regenErr}
-            fixture={Boolean(fixture)}
-            onApply={(next) => { sociaWork(); commit(next); setSel(null); }}
-            onRegenerate={(directive, ask) => { if (!data.manual) void regenerate(directive, undefined, ask); }}
+            asking={Boolean(asking)}
+            error={ask.error}
+            asks={asksOf(build.edl)}
+            canGoBack={build.askBack ?? []}
+            onSend={async (words, chip) => (await aside(() => ask.send(words, chip), chip ? "" : words)) !== "failed"}
+            onGoBack={(entry) => void aside(() => ask.goBack(entry), "")}
+            onShow={(sec) => { if (overVideo()) setSection(null); playFrom(sec); }}
           />
           </section>
         )}

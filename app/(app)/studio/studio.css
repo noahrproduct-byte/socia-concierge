@@ -1701,18 +1701,25 @@
 
 /* Tell SOCIA what to change: the box at the top of the editor (components/studio/AskPanel.tsx). */
 .sd-ask { display: flex; flex-direction: column; gap: var(--sp-2); }
-.sd-ask-head { display: flex; flex-direction: column; gap: 2px; }
-.sd-ask-head small { font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-muted); }
 .sd-ask-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-2); align-items: end; }
 .sd-ask-input { width: 100%; min-height: 3.25rem; resize: vertical; padding: var(--sp-2) var(--sp-3); font: inherit; font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); }
 .sd-ask-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .sd-ask-btns { display: flex; align-items: center; gap: var(--sp-2); }
 .sd-ask-mic.is-on { color: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sd-ask-err { display: flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--danger-text); }
-.sd-ask-reply { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); }
-.sd-ask-reply p { display: flex; align-items: center; gap: var(--sp-1); margin: 0; color: var(--ink); }
-.sd-ask-reply ul { margin: 0; padding-left: 1.1rem; }
-.sd-ask-reply ul.is-off { color: var(--text-muted); }
+.sd-ask-history { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); font-size: var(--fs-nav); }
+.sd-ask-history > ul { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; margin: 0; padding: 0; list-style: none; }
+.sd-ask-history p { margin: 0; }
+.sd-ask-said { color: var(--ink); overflow-wrap: anywhere; }
+.sd-ask-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--text-secondary); }
+.sd-ask-state time { color: var(--text-muted); }
+.is-partly > .sd-ask-state svg, .is-nothing > .sd-ask-state svg { color: var(--danger-text); }
+.sd-ask-left { margin: 0; padding-left: 1.1rem; font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--text-secondary); overflow-wrap: anywhere; }
+.sd-ask-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-meta); }
+/* The cover over the video while SOCIA makes a change that was asked for: on the picture, so its colours are the picture's. */
+.sd-remaking { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-4); text-align: center; color: #fff; background: rgb(0 0 0 / .72); }
+.sd-remaking b { font-size: var(--fs-body); }
+.sd-remaking span { font-size: var(--fs-nav); line-height: var(--lh-nav); }
 .sd-done-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 @media (max-width: 640px) { .sd-ask-row { grid-template-columns: minmax(0, 1fr); } .sd-ask-btns { justify-content: flex-end; } }
 

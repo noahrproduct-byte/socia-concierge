@@ -15,6 +15,7 @@
 // "Remember this" (components/studio/RememberPrompt.tsx) on editor-loaded: ?remember=1 (editing style not confirmed),
 // ?remember=confirmed, ?remember=refuse (the route refuses: a preference of the customer's own stands in the way),
 // ?remember=fail (the route cannot be reached). Change where the captions sit (Text, Captions) and save.
+import { addAsk, asksOf, asksSlim, canGoBack, cutBefore, settleAsk, type AskEntry } from "@/lib/studioClips/askHistory";
 import type { Edl } from "@/lib/studioClips/types";
 import { captionStyle } from "@/lib/studioClips/style";
 import { captionPages } from "@/lib/studioClips/timeline";
@@ -73,6 +74,7 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
   const remember = screen === "editor-loaded" && rememberParam ? rememberParam : null;
   // The cut as the lab last saved it, so a choice for a value the cut no longer has is refused as the route refuses it.
   let labSaved: Edl | null = null;
+  const labHistory: Edl[] = [];
   let freshEdl: unknown = null;
   const made = new URLSearchParams(window.location.search).get("made");
   const designs = new URLSearchParams(window.location.search).get("designs");
@@ -147,7 +149,37 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       wanted.forEach((fx, i) => { const made = effectAt(edl, words, fx, 0.4 + i * 3.4); if (made) scenes = addScene({ ...edl, scenes }, words, made); });
       return json({ scenes, pictures: scenes.filter((s) => s.kind === "picture").length, effects: scenes.filter((s) => s.kind === "effect").length });
     }
-    if (p.startsWith("/api/studio/builds/") && p.endsWith("/instruct")) return json({ edl: null, reply: "", done: [], skipped: [], changed: false });
+    // Tell SOCIA in the editor: the lab's stand-in for the model puts one icon on the cut at 3 seconds; "nothing" in the
+    // words is a request it can't do, "again" one that needs a new cut. The history is the real one (askHistory.ts).
+    if (p.startsWith("/api/studio/builds/") && p.endsWith("/instruct")) {
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { instruction?: string; edl?: Edl; noRemake?: string };
+      if (b.noRemake === "first" || !b.edl) return json({ edl: null, reply: "", done: [], skipped: [], changed: false });
+      await new Promise((r) => setTimeout(r, 2500));
+      if (/nothing/i.test(b.instruction ?? "")) return json({ edl: b.edl, reply: "Nothing changed.", done: [], skipped: ["Lab stand-in: there is no second song in your playlist"], regenerate: null, changed: false });
+      if (/again/i.test(b.instruction ?? "")) return json({ edl: b.edl, reply: "", done: [], skipped: [], regenerate: "asked", regenerateAsk: b.instruction, changed: true });
+      const scenes = [...(b.edl.scenes ?? []).filter((s) => s.atSec !== 3), { id: "lab-ask", kind: "line" as const, key: "lab@0", atSec: 3, dur: 2.5, text: (b.instruction ?? "").slice(0, 40) }];
+      return json({ edl: { ...b.edl, scenes }, reply: "Added.", done: ["1 graphic added at 0:03"], skipped: [], regenerate: null, changed: true, sec: 3 });
+    }
+    if (p.startsWith("/api/studio/builds/") && p.endsWith("/asks")) {
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { entry?: AskEntry; before?: string; id?: string };
+      const cur = labSaved ?? fx.build(thumbs, durationSec, 0).edl;
+      if (b.entry) labSaved = { ...cur, asks: addAsk(asksOf(cur), b.entry) };
+      else {
+        const from = cutBefore(labHistory, b.before!), asked = asksOf(cur).find((a) => a.id === b.before);
+        if (!from || !asked) return json({ error: "That version is no longer kept, so the video stays as it is." }, 409);
+        labHistory.push(asksSlim(cur));
+        labSaved = { ...from, asks: addAsk(asksOf(cur), { id: b.id!, at: new Date().toISOString(), said: asked.said, state: "back", done: [], left: [] }) };
+      }
+      return json({ ...fx.build(thumbs, durationSec, 0), edl: labSaved, askBack: canGoBack(labSaved, labHistory) });
+    }
+    if (p.startsWith("/api/studio/builds/") && p.endsWith("/regenerate")) {
+      const b = (init?.body ? JSON.parse(String(init.body)) : {}) as { entry?: AskEntry };
+      await new Promise((r) => setTimeout(r, 2500));
+      const cur = labSaved ?? fx.build(thumbs, durationSec, 0).edl;
+      labHistory.push(asksSlim(cur));
+      labSaved = { ...cur, segments: [...cur.segments].reverse(), ...(b.entry ? { asks: addAsk(asksOf(cur), b.entry) } : {}) };
+      return json({ ...fx.build(thumbs, durationSec, 0), edl: labSaved, askBack: canGoBack(labSaved, labHistory) });
+    }
     if (fresh && p === `/api/studio/projects/${fx.PROJECT_ID}/clip-build`) return json(freshBuild());
     // The designed moments (?designs=): one stand-in design, then its review. The steps asked for are kept on window.__labDesigns.
     if (designs && p.startsWith("/api/studio/builds/") && p.endsWith("/motion") && method === "POST") {
@@ -221,15 +253,18 @@ function installMock(thumbs: fx.Thumb[], durationSec: number, screen: Screen): (
       return json(remember ? { ...data, remember: { on: true, confirmed: remember === "confirmed" } } : data);
     }
     if (p.startsWith("/api/studio/builds/") && method === "PATCH") {
-      const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown } | null;
+      const b = (await (init?.body ? JSON.parse(String(init.body)) : null)) as { edl?: Edl; byHand?: unknown; ask?: AskEntry } | null;
       const base = fx.build(thumbs, durationSec, p.includes(fx.MANUAL_BUILD_ID) ? -1 : 0);
-      const edl = b?.edl ?? base.edl;
+      const was = labSaved ?? base.edl, asks = asksOf(was);
+      const edl = { ...(b?.edl ?? base.edl), asks: b?.ask ? addAsk(asks, settleAsk(b.ask, was, b.edl ?? was, b.edl ?? was)) : asks };
+      labHistory.push(asksSlim(was));
       labSaved = edl;
       // The server's offers for the cut as saved (lib/editingLearning/rememberOffer.ts), from the fixture it is held to
       // (lib/editingLearning/rememberOffer.test.ts): for the things the save named as changed by hand.
       const named = handKinds(b?.byHand);
       const offers = remember ? LAB_OFFERS.filter((o) => named.includes(o.kind) && sameValue(FEEDBACK_THINGS[o.kind].read(edl), o.value)) : [];
-      return json(offers.length ? { ...base, edl, rememberOffers: offers } : { ...base, edl });
+      const askBack = canGoBack(edl, labHistory);
+      return json(offers.length ? { ...base, edl, askBack, rememberOffers: offers } : { ...base, edl, askBack });
     }
     if (p === "/api/editing-dna/learned/remember" && method === "POST") {
       const asked = (init?.body ? JSON.parse(String(init.body)) : {}) as { kind?: string; scope?: string; value?: unknown };

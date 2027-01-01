@@ -370,7 +370,7 @@ export type Edl = {
   /** No one is talking and the action's own sound is the point: the clips' sound is lifted for it, not just cleaned. */
   actionSound?: boolean;
   /** The sound mixed in, from the person's own playlist (lib/music/tracks.ts), and the two levels they chose. */
-  soundtrack?: Soundtrack; /** Audio layers (lib/studioClips/audioMix.ts); absent = the cut's sound as before layers. Then the Creative Review tips the person dismissed (finishedReview.ts), by id. */ audioMix?: import("./audioMix").AudioMix; reviewDismissed?: string[];
+  soundtrack?: Soundtrack; /** Audio layers (lib/studioClips/audioMix.ts); absent = the cut's sound as before layers. Then the Creative Review tips the person dismissed (finishedReview.ts), by id. */ audioMix?: import("./audioMix").AudioMix; reviewDismissed?: string[]; /** what the person asked SOCIA to change and what came of it (askHistory.ts); the server's own list */ asks?: import("./askHistory").AskEntry[];
   /** The text safe zone of the destination the cut was made for (lib/safeZones.ts). Absent = the editor's zone, which every cut made before platform zones keeps. */
   safeZone?: import("../safeZones").SafeZoneId;
   /** The brand's confirmed look was applied to this cut, once (lib/studioClips/brandLook.ts): the preference and when. Absent = not applied. */
@@ -613,6 +613,8 @@ export type StudioBuild = {
   createdAt: string;
   /** output length implied by the EDL */
   durationSec: number;
+  /** the requests to SOCIA this video can be put back to before (askHistory.ts) */
+  askBack?: string[];
   /** footage this build refers to has expired */
   footageExpired: boolean;
   /** Phase B: how many times this build was regenerated with a directive */

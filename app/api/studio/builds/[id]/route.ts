@@ -7,6 +7,7 @@ import { studioRequest, requireMutate, isMissingTable, MIGRATION_HINT, buildMiss
 import { toldOf } from "@/lib/editingCraft/read";
 import { buildFeature, buildPlayerData, isManualBuild, saveBuildEdl } from "@/lib/studioClips/server";
 import type { Edl } from "@/lib/studioClips/types";
+import { cleanAsk } from "@/lib/studioClips/askHistory";
 import { readPresets } from "@/lib/studioClips/styleStore";
 import { errorResponse } from "@/lib/dbError";
 import { handOverCut, isAutopilotBuild } from "@/lib/studioClips/cutMeter";
@@ -34,6 +35,7 @@ export const runtime = "nodejs";
 //                    `asked`: the make screen, what the person typed this time: footage they say not to show is kept out (STUDIO_CRAFT)
 //                    `seen`: the animations this screen has shown: one it never had is not taken off by its save (STUDIO_CRAFT)
 //                    `unseen`: what SOCIA's reading of those words said to hide or show again (the instruct step's answer)
+//                    `ask`: the request to SOCIA this save carries out, kept in the video's history (lib/studioClips/askHistory.ts)
 //                    `over: "mine"`: only where the stored cut is still the make screen's own; 409 when somebody changed it since
 //   The editor's "Remember this" (roadmap 7c, lib/editingLearning/rememberPrompt.ts): GET says whether it is offered
 //   (`remember`, the gate of lib/editingLearning/rememberGate.ts; absent where it is off); a PATCH that names things
@@ -79,7 +81,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const { ctx } = r;
   const forbidden = requireMutate(ctx);
   if (forbidden) return forbidden;
-  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown; over?: unknown; designs?: unknown; asked?: unknown; seen?: unknown; unseen?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as { edl?: Edl; byHand?: unknown; by?: unknown; over?: unknown; designs?: unknown; asked?: unknown; seen?: unknown; unseen?: unknown; ask?: unknown } | null;
   if (!body?.edl || !Array.isArray(body.edl.segments)) return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   try {
     const manual = await isManualBuild(ctx.client, ctx.ownerId, ctx.workspace?.id ?? null, id);
@@ -95,6 +97,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     // and only those things are recorded. It never fails or changes the save, makes no server access with the
     // server's setting off, and keeps the save waiting 1.5 seconds at most.
     const kinds = handKinds(body.byHand);
+    const ask = cleanAsk(body.ask);
     // What of those could be remembered: worked out from the save itself (no model), only for someone who may answer
     // for the brand on a server with the setting on, and only where the feature is on for this account: the same
     // check as the GET's gate and the remember route (lib/editingDna/page.ts editingStyleLinked), asked only when the
@@ -110,7 +113,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         ]);
         if (on) offers = found;
       }
-      : undefined, kinds.length ? undefined : savedBy(body.by), body.over === "mine" ? "mine" : undefined, { ...(Array.isArray(body.seen) ? { seen: body.seen.filter((x): x is string => typeof x === "string" && x.length < 24).slice(0, 60) } : {}), noDesigns: body.designs === "none", ...(body.unseen && typeof body.unseen === "object" ? { unseen: toldOf(body.unseen) } : {}), asked: typeof body.asked === "string" ? body.asked.slice(0, 4000) : null });
+      : undefined, kinds.length ? undefined : savedBy(body.by), body.over === "mine" ? "mine" : undefined, { ...(Array.isArray(body.seen) ? { seen: body.seen.filter((x): x is string => typeof x === "string" && x.length < 24).slice(0, 60) } : {}), noDesigns: body.designs === "none", ...(ask ? { ask } : {}), ...(body.unseen && typeof body.unseen === "object" ? { unseen: toldOf(body.unseen) } : {}), asked: typeof body.asked === "string" ? body.asked.slice(0, 4000) : null });
     // The save that ends SOCIA's making of the video: its first one, with nothing changed by hand. Later saves are the person's edits.
     if (!manual && !kinds.length && build.historyLength === 1) {
       const sent = body.edl;

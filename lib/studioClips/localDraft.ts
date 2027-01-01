@@ -27,8 +27,10 @@ export function readLocalDraft(buildId: string, current: Edl, now = Date.now()):
     if (!raw) return null;
     const j = JSON.parse(raw) as { at?: number; edl?: Edl };
     if (!j?.edl || typeof j.at !== "number" || now - j.at > MAX_AGE_MS || !Array.isArray(j.edl.segments) || !j.edl.segments.length) { clearLocalDraft(buildId); return null; }
-    // The motion design's record is the server's (lib/motionSpec/run.ts): a draft differing only in it is no edit.
-    if (JSON.stringify(withoutRun(j.edl)) === JSON.stringify(withoutRun(current))) { clearLocalDraft(buildId); return null; }
+    // The motion design's record (lib/motionSpec/run.ts) and the history of requests (askHistory.ts) are the server's: a
+    // draft differing only in them is no edit.
+    const own = (e: Edl) => JSON.stringify({ ...withoutRun(e), asks: undefined });
+    if (own(j.edl) === own(current)) { clearLocalDraft(buildId); return null; }
     return j.edl;
   } catch {
     return null;
