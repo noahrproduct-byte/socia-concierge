@@ -3,8 +3,8 @@ import BrandMark from "@/components/BrandMark";
 import SignupProof from "./SignupProof";
 import "./signup.css";
 
-// The sign-up page (Noah's brief, 2027-01-01): dark like SOCIA's dark
-// dashboard whatever the device's choice (lib/appearance.ts). The order here
+// The sign-up page (Noah's brief, 2027-01-01): light or dark as the
+// visitor's device is (lib/appearance.ts followsDevice). The order here
 // is the phone's (words, form, proof); from 900px the form moves to the right.
 
 /** The three parts of getting started. Setup itself has more screens (lib/onboarding.ts). */

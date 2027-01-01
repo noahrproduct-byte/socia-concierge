@@ -32,9 +32,16 @@ export const isLightOnly = (pathname: string): boolean => new RegExp(LIGHT_ONLY_
 
 /**
  * Pages that are dark whatever the choice: SOCIA Manager, one dark room with SOCIA at its centre (Noah, 2026-12-17),
- * its dev lab, and sign-up (Noah, 2027-01-01). The theme script repeats this pattern as a string too.
+ * and its dev lab. The theme script repeats this pattern as a string too.
  */
-export const DARK_ONLY_PATTERN = "^/(manager|dev/manager-lab|signup)(/|$)";
+export const DARK_ONLY_PATTERN = "^/(manager|dev/manager-lab)(/|$)";
 export const isDarkOnly = (pathname: string): boolean => new RegExp(DARK_ONLY_PATTERN).test(pathname);
+
+/**
+ * Pages that follow the device, light or dark, whatever is saved here: sign-up, whose visitors have chosen nothing yet
+ * (Noah, 2027-01-01). The theme script repeats this pattern as a string too.
+ */
+export const DEVICE_PATTERN = "^/signup(/|$)";
+export const followsDevice = (pathname: string): boolean => new RegExp(DEVICE_PATTERN).test(pathname);
 
 export const APPEARANCE_LABEL: Record<Appearance, string> = { light: "Light", dark: "Dark", system: "System" };

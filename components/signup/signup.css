@@ -1,5 +1,5 @@
 /* The sign-up page (components/signup/SignupShell.tsx). Colours, radii and
-   spacing come from app/styles/tokens.css, always in their dark values here. */
+   spacing come from app/styles/tokens.css, light or dark with the page. */
 .sup { min-height: 100vh; min-height: 100dvh; background: var(--ground); color: var(--ink); padding: var(--sp-8) var(--sp-5) var(--sp-12); }
 .sup-grid { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
 .sup-grid > * { min-width: 0; }
@@ -13,17 +13,19 @@
 .sup-sub { margin: var(--sp-4) 0 0; max-width: 46ch; font-size: 18px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
 
 /* the form */
-.sup-card { max-width: none; padding: var(--sp-6) var(--sp-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-dialog); }
+.sup-card { max-width: none; padding: var(--sp-6) var(--sp-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
 .sup-steps { list-style: none; margin: 0 0 var(--sp-6); padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .sup-steps li { padding-top: var(--sp-2); border-top: 2px solid var(--border-strong); font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
 .sup-steps li[aria-current] { border-color: var(--accent); color: var(--ink); font-weight: var(--fw-semibold); }
 .sup-card.auth-formcard :is(h1, h2) { margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: -0.02em; font-weight: var(--fw-semibold); color: var(--ink); }
 .sup-card .auth-sub { margin: var(--sp-2) 0 var(--sp-6); font-size: var(--fs-section); line-height: var(--lh-section); overflow-wrap: anywhere; }
-.sup-card .gbtn, .sup-card.auth-formcard input:not([type="checkbox"]) { background: var(--surface-raised); border-color: var(--border-strong); }
+.sup-card .gbtn, .sup-card.auth-formcard input:not([type="checkbox"]) { background: var(--ground); border-color: var(--border-strong); }
+.sup-card.auth-formcard input:not([type="checkbox"]):focus { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); box-shadow: none; }
+.sup-card .gbtn:hover { border-color: var(--ink-3); }
 .sup-card .divider { margin: var(--sp-6) 0 0; }
 .sup-card.auth-formcard label { margin-top: var(--sp-4); margin-bottom: var(--sp-2); }
 .sup-card .authbtn { background: var(--accent); color: #fff; }
-.sup-card .authbtn:hover { background: var(--accent-hover); opacity: 1; }
+.sup-card .authbtn:hover { background: color-mix(in srgb, var(--accent) 86%, #000); opacity: 1; }
 .sup-card .authbtn:disabled { opacity: 0.5; }
 .sup-card .authbtn:focus-visible, .sup-card .gbtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .sup-card .authfoot { margin-top: var(--sp-6); padding-top: var(--sp-5); }
@@ -63,7 +65,7 @@
   .sup-intro { grid-area: intro; }
   .sup-card { grid-area: form; padding: var(--sp-8); }
   .sup-proof { grid-area: proof; padding: var(--sp-6); }
-  /* smaller dots on a wide card, so the whole proof fits one laptop screen */
+  /* smaller dots on a wide card, so the card stays close to one screen tall */
   .sup-dots { gap: 8px 0; justify-items: center; }
   .sup-dots i { width: 13px; }
   .sup-head { font-size: clamp(40px, calc(7.2vw - 25px), 62px); }
