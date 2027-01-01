@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCRIPT } from "./themeScript";
-import { THEME_COLOR, isDarkOnly, isLightOnly, resolveAppearance } from "./appearance";
+import { THEME_COLOR, followsDevice, isDarkOnly, isLightOnly, resolveAppearance } from "./appearance";
 
 /** Runs the head script against a fake page and returns what it painted. */
 function paint(opts: { saved?: string | null; path: string; deviceDark?: boolean }) {
@@ -42,7 +42,7 @@ describe("theme script", () => {
   });
 
   it("keeps the public site light whatever the choice", () => {
-    for (const path of ["/", "/pricing", "/privacy", "/terms", "/login", "/signup", "/l/salvos"]) {
+    for (const path of ["/", "/pricing", "/privacy", "/terms", "/login", "/l/salvos"]) {
       expect(paint({ saved: "dark", path }).theme, path).toBe("light");
     }
     expect(paint({ saved: "dark", path: "/plan/calendar" }).theme).toBe("dark");
@@ -54,6 +54,16 @@ describe("theme script", () => {
     expect(paint({ saved: "light", path: "/managers" }).theme).toBe("light");
     expect(isDarkOnly("/manager")).toBe(true);
     expect(isDarkOnly("/plan")).toBe(false);
+  });
+
+  it("lets sign-up follow the device, whatever is saved, and only sign-up", () => {
+    for (const saved of [null, "light", "dark", "system"]) {
+      expect(paint({ saved, path: "/signup", deviceDark: true }).theme, `${saved}`).toBe("dark");
+      expect(paint({ saved, path: "/signup", deviceDark: false }).theme, `${saved}`).toBe("light");
+    }
+    expect(followsDevice("/signup")).toBe(true);
+    expect(isLightOnly("/signup") || isDarkOnly("/signup")).toBe(false);
+    expect(followsDevice("/dashboard") || followsDevice("/signups")).toBe(false);
   });
 });
 

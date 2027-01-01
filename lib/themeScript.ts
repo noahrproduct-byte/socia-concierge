@@ -4,11 +4,12 @@
 // components/ThemeProvider.tsx (attribute, class, color-scheme, meta color),
 // APPEARANCE_KEY and THEME_COLOR in lib/appearance.ts.
 
-import { DARK_ONLY_PATTERN, LIGHT_ONLY_PATTERN } from "./appearance";
+import { DARK_ONLY_PATTERN, DEVICE_PATTERN, LIGHT_ONLY_PATTERN } from "./appearance";
 
 export const SCRIPT = `(function(){try{
 var a=null;try{a=localStorage.getItem("socia-appearance")}catch(x){}
 if(a!=="light"&&a!=="dark"&&a!=="system")a="light";
+if(new RegExp("${DEVICE_PATTERN}").test(location.pathname))a="system";
 var d=a==="dark"||(a==="system"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);
 if(new RegExp("${LIGHT_ONLY_PATTERN}").test(location.pathname))d=false;
 if(new RegExp("${DARK_ONLY_PATTERN}").test(location.pathname))d=true;
