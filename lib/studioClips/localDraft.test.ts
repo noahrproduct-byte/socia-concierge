@@ -24,6 +24,10 @@ describe("local draft", () => {
     writeLocalDraft("b4", { ...base, segments: [] });
     expect(readLocalDraft("b4", base)).toBeNull();
   });
+  it("a copy that differs only in the history of requests is no edit", () => {
+    writeLocalDraft("b5", base);
+    expect(readLocalDraft("b5", { ...base, asks: [{ id: "ask-0001", at: "2027-01-01T00:00:00.000Z", said: "x", state: "nothing", done: [], left: ["y"] }] })).toBeNull();
+  });
   it("says which animations its screen had shown, and none for an edit kept before it did", () => {
     writeLocalDraft("b6", { ...base, caption: "x" }, ["m1", "m2"]);
     expect(localDraftSeen("b6")).toEqual(["m1", "m2"]);

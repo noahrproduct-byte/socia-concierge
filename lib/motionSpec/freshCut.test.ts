@@ -480,6 +480,6 @@ describe("who saved (run.ts)", () => {
     const at = (f: string) => readFileSync(new URL(`../../components/studio/${f}`, import.meta.url), "utf8");
     expect(at("QuickEdit.tsx").match(/by: "make"|by=make/g)).toHaveLength(6); // its save, the corrections it makes after watching the video, its music in and out, its voiceover on and off
     expect(at("ClipBuilder.tsx")).not.toContain('by: "make"');
-    expect(at("ClipBuilder.tsx")).toContain('...(opts.own === false ? { by: "socia" } : {})');
+    expect(at("ClipBuilder.tsx")).toContain('...(opts.own === false && !ask ? { by: "socia" } : {})'); // a change the person asked SOCIA for is their change: no design is due on it afterwards
   });
 });
