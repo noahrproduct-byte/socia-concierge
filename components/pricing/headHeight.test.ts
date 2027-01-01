@@ -2,7 +2,7 @@
 // a phone nothing paints over the header. What a browser makes of it is checked by hand; this holds the rules.
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { followHeadHeight, followSideways } from "./headHeight";
+import { followHeadHeight, followNoteRoom, followSideways, opensBelow } from "./headHeight";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -72,4 +72,49 @@ it("an open note is above all of them, and its label isn't: the label makes no l
   // Nothing between the label and the note is a layer either.
   for (const between of [".pr-row-label", ".pr-tip"]) expect(rule(between)).not.toMatch(/z-index|transform|opacity|filter|isolation/);
   expect(layer(".pr-tip-bubble")).toBeGreaterThan(layer(".pr-table thead th.pr-th-feature"));
+});
+
+it("opens a note below its label only where the room above, up to the table's top edge, is less than the note and its gap", () => {
+  expect(opensBelow(106, 98)).toBe(false);
+  expect(opensBelow(105.9, 98)).toBe(true);
+  expect(opensBelow(0, 40)).toBe(true);
+  expect(opensBelow(300, 114)).toBe(false);
+});
+it("decides where a note opens each time it is pointed at or focused, and stops when told", () => {
+  const heard = new Map<string, (e: Event) => void>();
+  const wrap = {
+    getBoundingClientRect: () => ({ top: 200 }),
+    addEventListener: (k: string, f: (e: Event) => void) => heard.set(k, f),
+    removeEventListener: (k: string) => heard.delete(k),
+  } as unknown as HTMLElement;
+  const stop = followNoteRoom(wrap);
+  expect([...heard.keys()].sort()).toEqual(["focusin", "pointerover"]);
+  const attrs = new Set<string>();
+  const row = (labelTop: number, noteHeight: number) => {
+    const label = { getBoundingClientRect: () => ({ top: labelTop }) };
+    const tip = {
+      querySelector: () => ({ offsetHeight: noteHeight }),
+      closest: (q: string) => (q === ".pr-row-label" ? label : null),
+      setAttribute: (k: string) => attrs.add(k),
+      removeAttribute: (k: string) => attrs.delete(k),
+    };
+    return { target: { closest: (q: string) => (q === ".pr-tip" ? tip : null) } } as unknown as Event;
+  };
+  // 106px of header and category row above the label: a 98px note fits, a 114px one does not.
+  heard.get("pointerover")!(row(306, 114));
+  expect(attrs.has("data-below")).toBe(true);
+  heard.get("focusin")!(row(306, 98));
+  expect(attrs.has("data-below")).toBe(false);
+  // Anything that is not a note is left alone.
+  heard.get("pointerover")!({ target: { closest: () => null } } as unknown as Event);
+  expect(attrs.size).toBe(0);
+  stop();
+  expect(heard.size).toBe(0);
+});
+it("has the rule for a note that opens below before the rule that shows it, so an open note is never left shifted", () => {
+  const css = readFileSync("app/pricing/pricing.css", "utf8");
+  const below = css.indexOf(".pr-tip[data-below] .pr-tip-bubble { bottom: auto; top: calc(100% + 8px);");
+  const open = css.indexOf(".pr-tip:hover .pr-tip-bubble, .pr-tip:focus-visible .pr-tip-bubble");
+  expect(below).toBeGreaterThan(-1);
+  expect(open).toBeGreaterThan(below);
 });

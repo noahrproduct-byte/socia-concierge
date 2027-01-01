@@ -536,3 +536,19 @@ Noah, 2026-12-31: "yes, fix both and push it once the recheck passes". The reche
   going back with Shift+Tab left notes under them.
 - **3.** The strip was the table's collapsed 1px line, which neither stuck row paints, so the category row goes under
   the header by 1 to 2px, not by a fraction of one.
+
+### Recheck of round 6 (74adbd65), and the one thing it found
+- Sentinel: PASS. The mark, what is kept after a deletion, the notes and the strip all verified; 9,920 interleaved
+  runs with marks gave no window two coupons and lost no holder.
+- qa: tsc 0, eslint 0, 304 targeted tests, build 0; the full suite fails only tests that also fail on main
+  (`editingDnaFeedback` 8, `costLedger` 2); sticky rows, strip, keyboard and every offer state pass. FAIL on one
+  point: the longest note ("AI Clipper: long videos...") was cut by about 3px at the table's top edge when its row
+  sat directly under the stuck category row (launch and standard prices, every width).
+- [x] Fix: a note opens below its label where the room above it, up to the table's top edge, is less than the note
+  and its gap (`followNoteRoom`, `data-below`), decided each time the note is pointed at or focused.
+- [ ] Recheck of that fix; push to the draft pull request on a pass
+
+Seen by the recheck and left as they are (not changed by this work, the same rules as on main): a note does not
+close on Escape and a focused one stays open when scrolled away; going back with Shift+Tab can leave a control
+behind the site's fixed header; a tapped label is see-through over plan values when the phone table is scrolled
+sideways (`pricing.css:164`); with the offer open at 125% zoom a row shows on the top pixel above the header.

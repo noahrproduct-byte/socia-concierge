@@ -22,3 +22,27 @@ export function followSideways(wrap: HTMLElement): () => void {
   keep();
   return () => wrap.removeEventListener("scroll", keep);
 }
+
+/** The gap between a label and its note, as in app/pricing/pricing.css. */
+const NOTE_GAP = 8;
+
+/** Whether a note this tall opens under its label: when the room above it, up to the table's own top edge, is too little. */
+export function opensBelow(roomAbove: number, noteHeight: number): boolean {
+  return roomAbove < noteHeight + NOTE_GAP;
+}
+
+/** A note opens above its label. Right under the stuck rows a long one would be cut by the table's top edge, so there
+ *  it opens below (data-below, app/pricing/pricing.css). Decided each time a note is pointed at or focused. Returns what stops it. */
+export function followNoteRoom(wrap: HTMLElement): () => void {
+  const place = (e: Event) => {
+    const tip = (e.target as Element | null)?.closest?.(".pr-tip") as HTMLElement | null;
+    const note = tip?.querySelector<HTMLElement>(".pr-tip-bubble");
+    const label = tip?.closest<HTMLElement>(".pr-row-label");
+    if (!tip || !note || !label) return;
+    const below = opensBelow(label.getBoundingClientRect().top - wrap.getBoundingClientRect().top, note.offsetHeight);
+    if (below) tip.setAttribute("data-below", ""); else tip.removeAttribute("data-below");
+  };
+  wrap.addEventListener("pointerover", place, { passive: true });
+  wrap.addEventListener("focusin", place);
+  return () => { wrap.removeEventListener("pointerover", place); wrap.removeEventListener("focusin", place); };
+}
