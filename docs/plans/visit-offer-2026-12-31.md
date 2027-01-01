@@ -546,7 +546,13 @@ Noah, 2026-12-31: "yes, fix both and push it once the recheck passes". The reche
   sat directly under the stuck category row (launch and standard prices, every width).
 - [x] Fix: a note opens below its label where the room above it, up to the table's top edge, is less than the note
   and its gap (`followNoteRoom`, `data-below`), decided each time the note is pointed at or focused.
-- [ ] Recheck of that fix; push to the draft pull request on a pass
+- Recheck of that fix (544b2820): qa, partial: every note 100% visible at portrait and desktop heights. Sentinel
+  FAIL: on a short table (a phone held sideways, 844x390 and smaller) the note sent below was cut at the bottom by 13
+  to 84px, against 4 to 6px at the top before.
+- [x] Fix: below only where that shows more of the note than above (all of it, or on a short table the larger part),
+  so it is never worse than opening above. On a table too short for the longest note either way, a few pixels of it
+  are still cut, as before this work: a stated limit.
+- [ ] Recheck of that; push to the draft pull request on a pass
 
 Seen by the recheck and left as they are (not changed by this work, the same rules as on main): a note does not
 close on Escape and a focused one stays open when scrolled away; going back with Shift+Tab can leave a control

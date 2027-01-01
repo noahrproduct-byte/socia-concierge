@@ -74,15 +74,25 @@ it("an open note is above all of them, and its label isn't: the label makes no l
   expect(layer(".pr-tip-bubble")).toBeGreaterThan(layer(".pr-table thead th.pr-th-feature"));
 });
 
-it("opens a note below its label only where the room above, up to the table's top edge, is less than the note and its gap", () => {
-  expect(opensBelow(106, 98)).toBe(false);
-  expect(opensBelow(105.9, 98)).toBe(true);
-  expect(opensBelow(0, 40)).toBe(true);
-  expect(opensBelow(300, 114)).toBe(false);
+it("opens a note below its label only where above would cut it and below shows more of it", () => {
+  // Room above for the note and its gap: above, whatever is below.
+  expect(opensBelow(106, 500, 98)).toBe(false);
+  expect(opensBelow(300, 0, 114)).toBe(false);
+  // Too little above, all of it fits below: below.
+  expect(opensBelow(105.9, 400, 98)).toBe(true);
+  expect(opensBelow(0, 60, 40)).toBe(true);
+  // A short table (a phone held sideways): fits neither way, so the side that loses less. Above loses 17px here, below 80.
+  expect(opensBelow(106, 43, 115)).toBe(false);
+  expect(opensBelow(40, 90, 115)).toBe(true);
+  // Never worse than opening above: below is chosen only with more room than above.
+  for (let above = 0; above < 130; above += 7) for (let below = 0; below < 130; below += 7) {
+    if (opensBelow(above, below, 115)) expect(below).toBeGreaterThan(above);
+  }
 });
 it("decides where a note opens each time it is pointed at or focused, and stops when told", () => {
   const heard = new Map<string, (e: Event) => void>();
   const wrap = {
+    clientHeight: 500,
     getBoundingClientRect: () => ({ top: 200 }),
     addEventListener: (k: string, f: (e: Event) => void) => heard.set(k, f),
     removeEventListener: (k: string) => heard.delete(k),
@@ -91,7 +101,7 @@ it("decides where a note opens each time it is pointed at or focused, and stops 
   expect([...heard.keys()].sort()).toEqual(["focusin", "pointerover"]);
   const attrs = new Set<string>();
   const row = (labelTop: number, noteHeight: number) => {
-    const label = { getBoundingClientRect: () => ({ top: labelTop }) };
+    const label = { getBoundingClientRect: () => ({ top: labelTop, bottom: labelTop + 20 }) };
     const tip = {
       querySelector: () => ({ offsetHeight: noteHeight }),
       closest: (q: string) => (q === ".pr-row-label" ? label : null),
@@ -104,6 +114,10 @@ it("decides where a note opens each time it is pointed at or focused, and stops 
   heard.get("pointerover")!(row(306, 114));
   expect(attrs.has("data-below")).toBe(true);
   heard.get("focusin")!(row(306, 98));
+  expect(attrs.has("data-below")).toBe(false);
+  // A short table with less room below the label than above it: the note stays above.
+  Object.assign(wrap, { clientHeight: 170 });
+  heard.get("pointerover")!(row(306, 114));
   expect(attrs.has("data-below")).toBe(false);
   // Anything that is not a note is left alone.
   heard.get("pointerover")!({ target: { closest: () => null } } as unknown as Event);
