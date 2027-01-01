@@ -32,7 +32,7 @@ export function saidIn(edl: Edl, words: Words): SaidWord[] {
  * were to show; `replaced` how many older graphics gave way to them; `missed` the second the person named, when none of them is there.
  */
 /** `ask` is what to make (it may be SOCIA's summary of the request); `typed` is the person's own words, the only typed source of a figure or line. */
-export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>): Promise<{ scenes: EdlScene[]; on: { sec: number; text: string }[]; designed: number; replaced: number; missed?: number }> {
+export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: string, ownerId: string, positions: Record<string, number>, /** put it at the moment their words name; not for a whole brief, where that moment may be about something else */ place = true): Promise<{ scenes: EdlScene[]; on: { sec: number; text: string }[]; designed: number; replaced: number; missed?: number }> {
   const tl = timeline(edl), cutSec = tl.durationSec, said = saidIn(edl, words);
   const design = (note: string) => picturesFor(said, ask + coverNote(edl) + note, ownerId, [], Boolean(edl.logo?.src), { cutSec, shots: shotsLine(edl, positions), typed });
   // What the video can really show: a graphic the player would leave out is never put on the cut and counted as made.
@@ -50,7 +50,7 @@ export async function askedGraphics(edl: Edl, words: Words, ask: string, typed: 
   if (first.length && !fresh.length) fresh = showable(await design(` (These can't be drawn on this video, so make it another way: ${PERSON_FX.join(", ")}.)`));
   if (!fresh.length) return none;
   // One graphic for a moment the person named, by its words ("when I say fresh dough") or its time ("at 5 seconds"), goes there.
-  const word = namedMoment(typed, said), second = word ? null : namedSecond(typed, cutSec);
+  const word = place ? namedMoment(typed, said) : null, second = word || !place ? null : namedSecond(typed, cutSec);
   const named = word ? { sec: word.sec, at: { key: word.key } } : second != null ? { sec: second, at: { key: "", atSec: second } } : null;
   // A time after the video ends is nowhere to put it: it stays where it was designed, and the answer says so.
   if (named && named.sec < cutSec && fresh.length === 1 && fresh[0].kind !== "steps" && fresh[0].kind !== "sequence") {

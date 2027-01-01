@@ -71,7 +71,7 @@ export default function StoryboardReview({ buildId, title, onDone, onClose, init
       const j = (await res.json().catch(() => null)) as { edl?: Edl; error?: string; changed?: boolean; done?: string[]; skipped?: string[] } | null;
       if (!res.ok || !j?.edl?.segments?.length) { setError(j?.error ?? "SOCIA couldn't make those changes. Open the editor and change it there."); return; }
       const left = j.skipped ?? [];
-      if (!j.changed) { setError(`Nothing was changed. ${left[0] ? `${cap(left[0].replace(/\.$/, ""))}. ` : ""}Clear the note to open the editor as it is.`); return; }
+      if (!j.changed) { setError(`Nothing was changed. ${left[0] ? `${cap(left[0].replace(/\.$/, ""))}. ` : ""}Skip to open the editor without it.`); return; }
       setBusy("Saving");
       const save = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, // In the history under Tell SOCIA, so a note that wasn't carried out is there to read and ask for again.
         body: JSON.stringify({ edl: j.edl, ask: { id: newId(), at: new Date().toISOString(), said: instruction, state: left.length ? "partly" : "done", done: j.done ?? [], left } }) });

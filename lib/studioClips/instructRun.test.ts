@@ -142,8 +142,8 @@ describe("the answer is true of the video", () => {
     for (const o of [{}, { noRemake: "remade" as const }]) expect(await run("speed the clips up and blur my face", o)).toMatchObject({ changed: true, skipped: ["The face blur: SOCIA can't blur a face"] });
     // Listed nothing, but its sentence says so.
     s.left = [];
-    for (const reply of ["I can't blur a face here.", "Speeding the clips up. I can't blur a face here.", "Not done: the blur.", "There is no second song in your playlist.", "The blur couldn't be added.", "Sped up the clips but couldn't blur your face.", "Blurring isn't something SOCIA can do.", "The request about clip 2 could not be followed.", "The second song isn't in your playlist."]) { s.reply = reply; expect([reply, (await run("speed the clips up and blur my face")).skipped.length]).toEqual([reply, 1]); }
-    for (const reply of ["Speeding every clip up.", "", "Speeding the clips up so nobody gets bored.", "Muted, so there is no sound now.", "Done. There's no sound on the video now.", "I muted it so it can't be heard.", "Every cut is muted, so it cannot be heard.", "Captions are off, so there are no captions on screen.", "Muting the clips so there's no background noise.", "Moving the text up so it can't cover your face.", "I made the title bigger so it cannot be missed.", "There are no other sounds to change."]) { s.reply = reply; expect([reply, (await run("speed the clips up")).skipped]).toEqual([reply, []]); }
+    for (const reply of ["I can't blur a face here.", "Speeding the clips up. I can't blur a face here.", "Not done: the blur.", "There is no second song in your playlist.", "The blur couldn't be added.", "Sped up the clips but couldn't blur your face.", "Blurring isn't something SOCIA can do.", "The request about clip 2 could not be followed.", "The second song isn't in your playlist.", "Your playlist has no second song."]) { s.reply = reply; expect([reply, (await run("speed the clips up and blur my face")).skipped.length]).toEqual([reply, 1]); }
+    for (const reply of ["Speeding every clip up.", "", "Speeding the clips up so nobody gets bored.", "Muted, so there is no sound now.", "Done. There's no sound on the video now.", "I muted it so it can't be heard.", "Every cut is muted, so it cannot be heard.", "Captions are off, so there are no captions on screen.", "Muting the clips so there's no background noise.", "Moving the text up so it can't cover your face.", "I made the title bigger so it cannot be missed.", "There are no other sounds to change.", "Muted every cut. The clips have no sound now.", "Done, your clips have no sound.", "Removed them. Your clips have no captions now.", "That sound isn't in your clips anymore.", "Muted. I can't hear anything now."]) { s.reply = reply; expect([reply, (await run("speed the clips up")).skipped]).toEqual([reply, []]); }
     // A new cut with a part left out is not the whole request either.
     s.ops = [{ op: "regenerate", directive: "shorter" }]; s.left = ["The face blur: SOCIA can't blur a face"];
     expect(await run("make it shorter and blur my face")).toMatchObject({ regenerate: "shorter", skipped: ["The face blur: SOCIA can't blur a face"] });
@@ -153,6 +153,19 @@ describe("the answer is true of the video", () => {
     s.ops = [{ op: "speed", rate: 2, index: "all" }];
     expect((await run("speed the clips up and blur my face", { noRemake: "first" })).skipped).toEqual([]);
     s.left = undefined;
+  });
+  it("a whole brief is not read as one request: no graphic nobody asked for now, no reason made up, nothing moved", async () => {
+    const prompt = "Pizza ad. Add an animation of the dough. Blur my face.";
+    s.ops = []; s.reply = "SOCIA can't blur a face."; s.left = ["The blur: SOCIA can't blur a face"];
+    for (const typed of [prompt, ""]) expect(await run("blur my face", { noRemake: "first", typed })).toMatchObject({ changed: false, done: [], skipped: [], reply: "SOCIA can't blur a face." });
+    expect(s.asked).toEqual([]);
+    s.ops = [{ op: "music", on: false }]; s.reply = ""; s.left = undefined;
+    const quiet = await run("no music", { noRemake: "first" });
+    expect([quiet.done.length, quiet.skipped]).toEqual([1, []]);
+    s.ops = [{ op: "graphics", ask: "dough" }]; s.pictures = [[line(keyOf("flour"))]];
+    const brief = await run("Zoom in when I say oven. Add a graphic of dough.", { noRemake: "first" });
+    expect(brief.edl.scenes?.at(-1)?.key).toBe(keyOf("flour"));
+    expect(brief.done).toEqual(["1 graphic added: dough. Change or remove it under Words"]);
   });
   it("the storyboard: what it can do is done, and the part that needs a new cut is said to be left", async () => {
     s.ops = [{ op: "speed", rate: 2, index: "all" }, { op: "regenerate", directive: "asked", ask: "another clip" }]; s.reply = "";

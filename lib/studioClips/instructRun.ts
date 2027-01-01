@@ -22,6 +22,9 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     const clips = args.clips;
     const description = describeCut(args.edl, clips);
     const instruction = args.instruction;
+    // The make screen and the automatic request check send a whole brief, or SOCIA's own words: nothing there is read as
+    // one request (what it adds, where it goes, what it left out), and those screens have their own account of it.
+    const brief = args.noRemake === "first" || args.typed === "";
     const { ops, reply, left = [], rejected, unseen } = await opsFor(args.noRemake === "remade" ? `${instruction}\n\n${REMADE}` : instruction, description, args.ownerId, args.unseen, args.earlier);
     const result = applyOps(args.edl, keepSaidFinals(ops, instruction), clips, { playlist: args.playlist, person: args.person ? args.typed ?? instruction : undefined, request: args.noRemake === "first" });
     const skipped = rejected ? [...result.skipped, `${rejected} step${rejected === 1 ? "" : "s"} SOCIA proposed did not fit the editor and ${rejected === 1 ? "was" : "were"} left out`] : [...result.skipped];
@@ -43,11 +46,11 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // SOCIA's own text (typed "" from the prompt path) never switches graphics on, even if the model asks for them.
     let graphicsAsked = args.typed === "" ? [] : result.graphics ?? [];
     // An animation was asked for and nothing came back to do: the motion designer is asked with the person's own words.
-    const designerAsked = !graphicsAsked.length && !ops.length && Boolean(typed) && asksForGraphic(typed);
+    const designerAsked = !brief && !graphicsAsked.length && !ops.length && Boolean(typed) && asksForGraphic(typed);
     if (designerAsked) graphicsAsked = [typed.slice(0, 400)];
     // A new cut is made from the stored video, so a graphic or a smaller change put on it now would be lost with it, and
     // the cut's own model makes no graphics. The cut comes first; the rest is carried out on the new one.
-    if (regenerate && !args.noRemake && (!sameVideo(args.edl, edl) || graphicsAsked.length || asksForGraphic(typed))) {
+    if (regenerate && !brief && !args.noRemake && (!sameVideo(args.edl, edl) || graphicsAsked.length || asksForGraphic(typed))) {
       return { edl: args.edl, reply: "", done: done.filter((d) => d.startsWith("SOCIA makes")), skipped: [...left], regenerate, ...(regenerateAsk ? { regenerateAsk } : {}), rest: true, changed: true, ...(unseen ? { unseen } : {}) };
     }
     // Graphics asked for (an animation, a counter, a timer, a picture): the motion designer makes them now and
@@ -72,11 +75,14 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
       const ask = otherAsks.join("; ").slice(0, 800);
       const words = Object.fromEntries(args.clips.map((s) => [s.id, s.words]));
       const positions = Object.fromEntries(args.clips.map((s) => [s.id, s.position]));
-      const made = await askedGraphics(edl, words, ask, typed, args.ownerId, positions).catch((e) => {
+      const made = await askedGraphics(edl, words, ask, typed, args.ownerId, positions, !brief).catch((e) => {
         console.error("[studio] instruct graphics:", e instanceof Error ? e.message : e);
         return null;
       });
-      if (made && made.on.length > 0) {
+      if (made && made.on.length > 0 && brief) {
+        edl = { ...edl, scenes: made.scenes };
+        done.push(`${made.on.length} graphic${made.on.length === 1 ? "" : "s"} added: ${ask}. Change or remove ${made.on.length === 1 ? "it" : "them"} under Words`);
+      } else if (made && made.on.length > 0) {
         edl = { ...edl, scenes: made.scenes };
         sec = made.on[0].sec;
         // What is on the video, by its own words; what was asked for only where a graphic has none.
@@ -93,13 +99,16 @@ export async function runInstruct(args: { ownerId: string; edl: Edl; clips: Inst
     // The model's reply was written before the graphics were tried: when they weren't made, the reply says so instead.
     // Changed only when the video is: a step that found nothing to do ("there was no music") is not a change, and the
     // model's sentence about what it is doing is never shown over a video that stayed as it was.
+    if (brief) {
+      const told = graphicsLeft ? (done.length ? "Done, except what is listed below." : "Nothing changed: see below.") : reply || (done.length ? "Done." : "Nothing changed.");
+      return { edl, reply: told, done, skipped, regenerate, ...(regenerate && regenerateAsk ? { regenerateAsk } : {}), changed: done.length > 0 && Boolean(ops.length), ...(unseen ? { unseen } : {}) };
+    }
     const changed = Boolean(regenerate) || !sameVideo(args.edl, edl);
     // A part the model left out is not done, whatever else was: from its list, or from its sentence when it listed nothing.
-    // Not for the make screen's brief, which has its own account of what was made.
-    if (args.noRemake !== "first" && args.typed !== "") {
+    {
       const out = left.length ? left : changed || args.noRemake === "remade" ? saidLeft(reply, changed) : [];
       // The motion designer was asked after the model gave up on the graphic: made, it isn't left out.
-      const oneThing = !/\b(?:and|then|also|plus)\b|[,;]/i.test(typed);
+      const oneThing = !/\b(?:and|then|also|plus)\b|[,;]|[.!?]\s+\S/i.test(typed);
       const made = (x: string) => designerAsked && sec != null && (oneThing || (new RegExp(`${GRAPHIC}|\\banimat(?:e|ing)\\b`, "i").test(x) && !/\b(?:sounds?|music|songs?|audio)\b/i.test(x)));
       for (const x of out) if (!skipped.includes(x) && !made(x)) skipped.push(x);
     }
@@ -134,9 +143,9 @@ export function asksForGraphic(said: string): boolean {
 }
 
 const CANT = "(?:can(?:no|')t|cannot|can not|couldn't|could not|(?:am |'m |is |was |were )?(?:not able|unable)|wasn't able|isn't able)";
-const OWN = "(?:playlist|clips?|footage|library)";
+const OWN = "(?:playlist|library)";
 // The model owning up to a part it didn't do. How the video is now is not that: "muted, so it can't be heard", "there's no sound now".
-const OWNS_UP = new RegExp(`^not done\\b|^(?:(?!\\b(?:so|because|until|unless|where|which)\\b).)*?(?:\\b(?:i|we|socia)\\s*${CANT}\\b|\\bbut\\s+(?:it\\s+)?${CANT}\\b|\\b(?:can't|cannot|couldn't|could not)\\s+be\\s+(?:done|made|added|found|followed)\\b|\\b(?:isn't|is not|not)\\s+something\\s+(?:i|we|socia)\\s+can\\b|\\bthere(?:'s| is| are| was| were)\\s+no\\b.*\\bin\\s+(?:your|the)\\s+${OWN}\\b(?!\\s+now)|\\b(?:isn't|is not|aren't)\\s+in\\s+(?:your|the)\\s+${OWN}\\b|\\b${OWN}\\s+(?:has|have)\\s+no\\b)`, "i");
+const OWNS_UP = new RegExp(`^not done\\b|^(?:(?!\\b(?:so|because|until|unless|where|which)\\b).)*?(?:\\b(?:i|we|socia)\\s*${CANT}\\b(?!\\s+(?:hear|see)\\b)|\\bbut\\s+(?:it\\s+)?${CANT}\\b|\\b(?:can't|cannot|couldn't|could not)\\s+be\\s+(?:done|made|added|found|followed)\\b|\\b(?:isn't|is not|not)\\s+something\\s+(?:i|we|socia)\\s+can\\b|\\bthere(?:'s| is| are| was| were)\\s+no\\b.*\\bin\\s+(?:your|the)\\s+${OWN}\\b(?!\\s+now)|\\b(?:isn't|is not|aren't)\\s+in\\s+(?:your|the)\\s+${OWN}\\b|\\b${OWN}\\s+(?:has|have)\\s+no\\b)`, "i");
 /** The sentences of a reply that say something was left out. `changed`: whether the video changed; when it didn't, "there is no music on it" is a reason too. Pure. */
 export function saidLeft(reply: string, changed = true): string[] {
   return reply.replace(/[’‘]/g, "'").split(/(?<=[.!?])\s+/).filter((x) => OWNS_UP.test(x) || (!changed && /^there(?:'s| is| are| was| were)\s+no\b(?!\s+(?:more|other|further|need|changes?)\b)/i.test(x))).map((x) => x.replace(/^not done:\s*/i, "").trim()).filter(Boolean);
