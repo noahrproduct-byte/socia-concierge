@@ -8,8 +8,8 @@ const BED_LOOP = 12;
 const BED_GAIN = 0.9;
 
 export type SetupSound = {
-  /** Starts the opening from `at` seconds in, and the bed under it. False when the browser is waiting for a tap. */
-  play: (at: number) => Promise<boolean>;
+  /** Starts the opening from `at` seconds in, and the bed under it (or, at the end, the ready chord if it is due). False when the browser is waiting for a tap. `tap`: called from a person's tap, so the browser is letting the sound start and the audio output is given time to wake. */
+  play: (at: number, tap?: boolean) => Promise<boolean>;
   /** The end: the bed lets go, and with `chord` the ready chord plays. Called again with `chord` if the setup finishes later; the chord plays once. */
   settle: (chord: boolean) => void;
   /** A hidden tab: silence now, `play` again later. */
@@ -74,11 +74,12 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
     const close = () => void a.close().catch(() => {});
 
     return {
-      play: async (at) => {
+      play: async (at, tap = false) => {
         if (ended) return true;
         const asked = performance.now();
-        // A blocked browser leaves resume() waiting for a tap, so it is not waited for past a moment.
-        await Promise.race([a.resume().catch(() => {}), new Promise((r) => setTimeout(r, 120))]);
+        // A blocked browser leaves resume() waiting for a tap, so without one it is not waited for past a moment. After a
+        // tap it resolves once the audio output is awake, which can take a while (Bluetooth), so it is given 3 s.
+        await Promise.race([a.resume().catch(() => {}), new Promise((r) => setTimeout(r, tap ? 3000 : 120))]);
         if (a.state !== "running") return false;
         if (ended) return true;
         // At the end only the ready chord is left to play, if it was asked for.

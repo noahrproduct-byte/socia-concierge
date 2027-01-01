@@ -153,12 +153,12 @@ export default function WelcomeSetup({
       gsap.to(hole, { r: 1, duration: 1.5, ease: "expo.inOut", onUpdate: cut, onComplete: finish });
       later(finish, 2400);
     };
-    const play = async () => {
+    const play = async (tap = false) => {
       if (!sound || gone || left) return;
-      const ok = await sound.play((performance.now() - t0) / 1000);
+      const ok = await sound.play((performance.now() - t0) / 1000, tap);
       if (!gone && !left) setMuted(!ok);
     };
-    api.current = { leave, enter: enterApp, unmute: () => void play() };
+    api.current = { leave, enter: enterApp, unmute: () => void play(true) };
 
     // ---- the real setup, read now and again until nothing is running
     const poll = async (start: boolean) => {
