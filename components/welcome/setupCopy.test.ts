@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allDone, endCopy, lift, newlyDone, settled, stateText, type SetupData, type SetupStep, type SetupStepId } from "./setupCopy";
+import { allDone, endCopy, lift, settled, stateText, type SetupData, type SetupStep, type SetupStepId } from "./setupCopy";
 
 const IDS: SetupStepId[] = ["presence", "brand", "content", "trends", "preferences", "manager", "workspace"];
 const make = (states: Partial<Record<SetupStepId, Partial<SetupStep>>>, base: SetupStep["state"] = "done"): SetupData => {
@@ -53,14 +53,5 @@ describe("the welcome's words and light", () => {
     expect(stateText({ id: "trends", state: "running", detail: null, progress: null })).toBe("Working");
     expect(stateText({ id: "trends", state: "running", detail: null, progress: { done: 0, total: 0 } })).toBe("Working");
     expect(stateText({ id: "manager", state: "none", detail: "Your brand's owner starts this", progress: null })).toBe("Your brand's owner starts this");
-  });
-
-  it("asks SOCIA to start more only after a step finishes", () => {
-    const a = make({ preferences: { state: "waiting" } }, "done");
-    const b = make({ preferences: { state: "waiting" } }, "done");
-    expect(newlyDone(a, b)).toBe(false);
-    const c = make({});
-    expect(newlyDone(a, c)).toBe(true);
-    expect(newlyDone(a, null)).toBe(false);
   });
 });

@@ -50,6 +50,17 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
     let looping: AudioBufferSourceNode | null = null;
     let settledBed = false;
     let chorded = false;
+    // Asked for while the browser held the sound back: it plays on the tap that lets the sound start.
+    let chordDue = false;
+    const ring = () => {
+      if (!chord || chorded || a.state !== "running") return;
+      chorded = true;
+      chordDue = false;
+      const n = a.createBufferSource();
+      n.buffer = chord;
+      n.connect(master);
+      n.start();
+    };
     let ended = false;
     const stop = (n: AudioBufferSourceNode | null) => {
       if (!n) return;
@@ -70,6 +81,8 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
         await Promise.race([a.resume().catch(() => {}), new Promise((r) => setTimeout(r, 120))]);
         if (a.state !== "running") return false;
         if (ended) return true;
+        // At the end only the ready chord is left to play, if it was asked for.
+        if (chordDue) ring();
         // Already playing (a press and its click both asked): it carries on, not started twice.
         if (opening || looping) return true;
         const from = Math.max(0, at + (performance.now() - asked) / 1000);
@@ -107,13 +120,8 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
           if (l) l.stop(a.currentTime + 4);
         }
         if (!withChord || chorded) return;
-        chorded = true;
-        if (chord && a.state === "running") {
-          const n = a.createBufferSource();
-          n.buffer = chord;
-          n.connect(master);
-          n.start();
-        }
+        chordDue = true;
+        ring();
       },
       pause: () => {
         stop(opening);

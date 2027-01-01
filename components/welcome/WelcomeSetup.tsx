@@ -5,7 +5,7 @@ import { gsap } from "gsap";
 import { Check, Volume2 } from "lucide-react";
 import { Sphere, type SphereState } from "@/components/manager/Sphere";
 import { loadSetupSound, type SetupSound } from "./setupSound";
-import { LABEL, allDone, endCopy, lift as liftOf, newlyDone, settled as isSettled, stateText, type SetupData, type SetupStep } from "./setupCopy";
+import { LABEL, allDone, endCopy, lift as liftOf, settled as isSettled, stateText, type SetupData, type SetupStep } from "./setupCopy";
 
 export type { SetupData, SetupStep, SetupStepId } from "./setupCopy";
 
@@ -21,7 +21,7 @@ export type { SetupData, SetupStep, SetupStepId } from "./setupCopy";
 // result exists, and the sphere is lit by the share that is. Nothing waits on slow work: after CAP_MS the screen
 // says what is still running and lets the person in. Skip is there from the first frame, and Escape.
 
-/** Reads the setup; `start` also starts what's missing (the first read of a real welcome, and the read after a step finishes, which may unblock the next; never a replay). The server starts nothing twice. */
+/** Reads the setup; `start` also starts what's missing (every read of a real welcome, since a step finishing can let the next one start; never a replay). The server starts nothing twice. */
 export type SetupLoad = (start: boolean) => Promise<SetupData | null>;
 
 /** Milliseconds. The welcome's two lines, before the steps. */
@@ -111,7 +111,6 @@ export default function WelcomeSetup({
     let left = false;
     let opened = false;
     let polling = true;
-    let lastRead: SetupData | null = null;
 
     const opening = () => {
       if (opened) return;
@@ -166,16 +165,13 @@ export default function WelcomeSetup({
       if (!polling || gone || left) return;
       const d = await load(start);
       if (gone || left) return;
-      const prevRead = lastRead;
-      lastRead = d ?? lastRead;
       if (d) {
         setData(d);
         setFailed(false);
       } else if (!live.current.data) {
         setFailed(true);
       }
-      const before = prevRead;
-      if (polling && !isSettled(d) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(!replay && newlyDone(before, d)), POLL_MS);
+      if (polling && !isSettled(d) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(!replay), POLL_MS);
     };
     void poll(!replay);
 
@@ -292,6 +288,12 @@ export default function WelcomeSetup({
         }
         api.current?.unmute();
       }}
+      // A phone lets the sound start only on the tap's click, not its press: a tap anywhere asks again (it never starts twice).
+      onClick={(e) => {
+        const hit = e.target as HTMLElement;
+        if (!muted || hit.closest("button")) return;
+        api.current?.unmute();
+      }}
     >
       <div className="ws-hello" aria-hidden={phase !== "hello"}>
         <p className="ws-mark">SOCIA</p>
@@ -355,7 +357,8 @@ export default function WelcomeSetup({
       </p>
 
       <div className="ws-controls">
-        {muted && (
+        {/* At the end only the ready chord is left to play, so the button shows there only when every step is done. */}
+        {muted && (phase !== "ready" || complete) && (
           <button
             type="button"
             className="ws-btn ws-sound"

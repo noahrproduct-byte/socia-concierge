@@ -72,7 +72,3 @@ export function endCopy(d: SetupData | null): { title: string; line: string } {
   const missing = d.steps.filter((s) => s.state === "none").map((s) => SHORT[s.id]);
   return { title: "Your SOCIA is ready to use.", line: `Not finished yet: ${list(missing)}.` };
 }
-
-/** The steps done in one read and not in the one before: each may let SOCIA start the next. */
-export const newlyDone = (before: SetupData | null, after: SetupData | null) =>
-  !!after && after.steps.some((s) => s.state === "done" && before?.steps.find((b) => b.id === s.id)?.state !== "done");
