@@ -9,6 +9,8 @@
   --ink-2: rgba(255, 255, 255, 0.64);
   --ink-3: rgba(255, 255, 255, 0.4);
   --rule: rgba(255, 255, 255, 0.12);
+  /* The screen lifts to this when every step is done. */
+  --paper-lit: #14161b;
   --gap: 20px;
   position: fixed;
   inset: 0;
@@ -34,11 +36,11 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
   outline: none;
 }
 .ws:focus-visible { outline: none; }
-.ws > *:not(.ws-controls):not(.ws-sr) { transition: opacity 0.7s ease, filter 0.7s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
+.ws > *:not(.ws-controls):not(.ws-sr) { transition: opacity 0.7s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
 
 /* ---- the screen lifts a little when SOCIA is ready (the sphere draws its own light) */
 .ws { transition: background-color 1.6s ease; }
-.ws.is-ready { background-color: #14161b; }
+.ws.is-ready { background-color: var(--paper-lit); }
 
 /* ---- the hello */
 .ws-hello {
@@ -69,11 +71,11 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
 }
 .ws-sub { margin: 0; max-width: 40ch; color: var(--ink-2); font-size: clamp(16px, 1.5vw, 20px); line-height: 1.45; text-wrap: balance; }
 
-.ws-hello > * { opacity: 0; filter: blur(10px); transition: opacity 0.9s ease, filter 0.9s ease; }
-.ws.is-on[data-phase="hello"] .ws-mark { opacity: 1; filter: none; transition-delay: 0.1s; }
-.ws.is-on[data-phase="hello"] .ws-title { opacity: 1; filter: none; transition-delay: 0.45s; }
-.ws.is-on[data-phase="hello"] .ws-sub { opacity: 1; filter: none; transition-delay: 1.3s; }
-.ws:not([data-phase="hello"]) .ws-hello { opacity: 0; filter: blur(8px); pointer-events: none; }
+.ws-hello > * { opacity: 0; transform: translateY(6px); transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
+.ws.is-on[data-phase="hello"] .ws-mark { opacity: 1; transform: none; transition-delay: 0.1s; }
+.ws.is-on[data-phase="hello"] .ws-title { opacity: 1; transform: none; transition-delay: 0.45s; }
+.ws.is-on[data-phase="hello"] .ws-sub { opacity: 1; transform: none; transition-delay: 1.3s; }
+.ws:not([data-phase="hello"]) .ws-hello { opacity: 0; pointer-events: none; }
 
 /* ---- the stage: the sphere, and under it the steps, the name or the end */
 .ws-stage {
@@ -107,14 +109,13 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
   align-self: start;
   width: min(440px, 100%);
   opacity: 0;
-  filter: blur(8px);
   pointer-events: none;
   text-align: center;
 }
 .ws[data-phase="steps"] .ws-steps,
 .ws[data-phase="name"] .ws-name,
-.ws[data-phase="ready"] .ws-end { opacity: 1; filter: none; pointer-events: auto; }
-.ws-stage > * { transition: opacity 0.7s ease, filter 0.7s ease; }
+.ws[data-phase="ready"] .ws-end { opacity: 1; pointer-events: auto; }
+.ws-stage > * { transition: opacity 0.7s ease; }
 
 .ws-head { margin: 0 0 18px; font-size: clamp(22px, 2.2vw, 30px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.2; }
 .ws-note { margin: 0; color: var(--ink-2); font-size: 15px; }
@@ -210,4 +211,4 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
 
 /* Reduced motion: the same words and states, faded in place; the sphere is drawn still (Sphere.tsx). */
 .ws.is-still *,
-.ws.is-still > * { transition-duration: 0.3s !important; transition-delay: 0s !important; animation: none !important; transform: none !important; filter: none !important; }
+.ws.is-still > * { transition-duration: 0.3s !important; transition-delay: 0s !important; animation: none !important; transform: none !important; }

@@ -27,7 +27,7 @@ function labLoad(kind: string): SetupLoad {
     const s = (Date.now() - t0) / 1000;
     const steps: SetupStep[] = IDS.map((id, i) => {
       const at = c.at[i];
-      if (at === "none") return { id, state: "none", detail: NONE_DETAIL[id] ?? "Not available yet", progress: null };
+      if (at === "none") return { id, state: "none", detail: NONE_DETAIL[id] ?? "Not available yet", reason: id === "presence" ? "no_account" : null, progress: null };
       if (at !== null && s >= at) return { id, state: "done", detail: null, progress: null };
       if (id === "trends") return { id, state: "running", detail: null, progress: { done: Math.min(11, Math.floor(s * 1.4)), total: 24 } };
       return { id, state: i > 0 && c.at[i - 1] !== null && c.at[i - 1] !== "none" && s < (c.at[i - 1] as number) ? "waiting" : "running", detail: null, progress: null };

@@ -10,8 +10,8 @@ const BED_GAIN = 0.9;
 export type SetupSound = {
   /** Starts the opening from `at` seconds in, and the bed under it. False when the browser is waiting for a tap. */
   play: (at: number) => Promise<boolean>;
-  /** The ready chord; the bed lets go under it. Once. */
-  ready: () => void;
+  /** The end: the bed lets go, and with `chord` the ready chord plays. Called again with `chord` if the setup finishes later; the chord plays once. */
+  settle: (chord: boolean) => void;
   /** A hidden tab: silence now, `play` again later. */
   pause: () => void;
   /** Fades everything out and lets go. */
@@ -48,7 +48,8 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
 
     let opening: AudioBufferSourceNode | null = null;
     let looping: AudioBufferSourceNode | null = null;
-    let readied = false;
+    let settledBed = false;
+    let chorded = false;
     let ended = false;
     const stop = (n: AudioBufferSourceNode | null) => {
       if (!n) return;
@@ -81,7 +82,7 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
             opening = null;
           };
         }
-        if (bed && !readied) {
+        if (bed && !settledBed) {
           looping = a.createBufferSource();
           looping.buffer = bed;
           looping.loop = true;
@@ -96,13 +97,17 @@ export async function loadSetupSound(signal: AbortSignal): Promise<SetupSound | 
         }
         return true;
       },
-      ready: () => {
-        if (ended || readied) return;
-        readied = true;
-        bedGain.gain.setTargetAtTime(0, a.currentTime, 0.8);
-        const l = looping;
-        looping = null;
-        if (l) l.stop(a.currentTime + 4);
+      settle: (withChord) => {
+        if (ended) return;
+        if (!settledBed) {
+          settledBed = true;
+          bedGain.gain.setTargetAtTime(0, a.currentTime, 0.8);
+          const l = looping;
+          looping = null;
+          if (l) l.stop(a.currentTime + 4);
+        }
+        if (!withChord || chorded) return;
+        chorded = true;
         if (chord && a.state === "running") {
           const n = a.createBufferSource();
           n.buffer = chord;

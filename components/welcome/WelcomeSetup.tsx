@@ -5,6 +5,9 @@ import { gsap } from "gsap";
 import { Check, Volume2 } from "lucide-react";
 import { Sphere, type SphereState } from "@/components/manager/Sphere";
 import { loadSetupSound, type SetupSound } from "./setupSound";
+import { LABEL, allDone, endCopy, lift as liftOf, newlyDone, settled as isSettled, stateText, type SetupData, type SetupStep } from "./setupCopy";
+
+export type { SetupData, SetupStep, SetupStepId } from "./setupCopy";
 
 // The welcome after a first checkout (Noah's brief, 2027-01-01, docs/plans/welcome-setup-2027-01-01.md):
 // "SOCIA: Personalising Your Intelligence". Black, white type, the manager's sphere.
@@ -18,37 +21,8 @@ import { loadSetupSound, type SetupSound } from "./setupSound";
 // result exists, and the sphere is lit by the share that is. Nothing waits on slow work: after CAP_MS the screen
 // says what is still running and lets the person in. Skip is there from the first frame, and Escape.
 
-export type SetupStepId = "presence" | "brand" | "content" | "trends" | "preferences" | "manager" | "workspace";
-export type SetupStep = {
-  id: SetupStepId;
-  state: "done" | "running" | "waiting" | "none";
-  detail: string | null;
-  progress: { done: number; total: number } | null;
-};
-export type SetupData = { name: string | null; steps: SetupStep[]; ready: boolean };
-/** Reads the setup; `start` also starts what's missing (every read of a real welcome, never a replay: some work can only start once an earlier step is done, and the server starts nothing twice). */
+/** Reads the setup; `start` also starts what's missing (the first read of a real welcome, and the read after a step finishes, which may unblock the next; never a replay). The server starts nothing twice. */
 export type SetupLoad = (start: boolean) => Promise<SetupData | null>;
-
-const LABEL: Record<SetupStepId, string> = {
-  presence: "Connecting your social presence",
-  brand: "Understanding your brand identity",
-  content: "Analysing your existing content",
-  trends: "Researching your industry and trends",
-  preferences: "Learning your content preferences",
-  manager: "Personalising your AI Manager",
-  workspace: "Preparing your content workspace",
-};
-
-/** The same work, named short, for the line that says what is still running at the end. */
-const SHORT: Record<SetupStepId, string> = {
-  presence: "syncing your accounts",
-  brand: "your brand read",
-  content: "reading your posts",
-  trends: "your niche research",
-  preferences: "your content preferences",
-  manager: "your Manager's first note",
-  workspace: "your first weekly plan",
-};
 
 /** Milliseconds. The welcome's two lines, before the steps. */
 const HELLO_MS = 3600;
@@ -57,7 +31,7 @@ const STEPS_MIN_MS = 2800;
 /** Longest anyone waits for slow work before Enter SOCIA shows. */
 const CAP_MS = 14_000;
 const NAME_MS = 3200;
-const POLL_MS = 2500;
+const POLL_MS = 3000;
 /** Polling stops after this, with the screen still honest about what it last read. */
 const POLL_FOR_MS = 180_000;
 
@@ -75,7 +49,7 @@ export const fetchSetup: SetupLoad = async (start) => {
     if (!res.ok) return null;
     const d = ((await res.json()) as { data?: Partial<SetupData> }).data;
     if (!d || !Array.isArray(d.steps)) return null;
-    const steps = d.steps.filter(isStep);
+    const steps = d.steps.filter(isStep).map((x) => ({ ...x, reason: typeof x.reason === "string" ? x.reason : null }));
     return { name: typeof d.name === "string" && d.name.trim() ? d.name.trim() : null, steps, ready: d.ready === true };
   } catch {
     return null;
@@ -83,14 +57,6 @@ export const fetchSetup: SetupLoad = async (start) => {
 };
 
 const still0 = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function stateText(s: SetupStep): string {
-  if (s.state === "done") return "Done";
-  // The only count the setup gives is the niche scan's: Reels studied of those it picked.
-  if (s.state === "running") return s.progress && s.progress.total > 0 ? `${Math.min(s.progress.done, s.progress.total)} of ${s.progress.total} Reels studied` : "Working";
-  if (s.state === "waiting") return "Waiting";
-  return s.detail ?? "Not available yet";
-}
 
 export default function WelcomeSetup({
   onOpening,
@@ -145,6 +111,7 @@ export default function WelcomeSetup({
     let left = false;
     let opened = false;
     let polling = true;
+    let lastRead: SetupData | null = null;
 
     const opening = () => {
       if (opened) return;
@@ -199,18 +166,21 @@ export default function WelcomeSetup({
       if (!polling || gone || left) return;
       const d = await load(start);
       if (gone || left) return;
+      const prevRead = lastRead;
+      lastRead = d ?? lastRead;
       if (d) {
         setData(d);
         setFailed(false);
       } else if (!live.current.data) {
         setFailed(true);
       }
-      if (polling && (!d || !d.ready) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(!replay), POLL_MS);
+      const before = prevRead;
+      if (polling && !isSettled(d) && performance.now() - t0 < POLL_FOR_MS) later(() => void poll(!replay && newlyDone(before, d)), POLL_MS);
     };
     void poll(!replay);
 
     // ---- the phases: the hello, then the steps until the setup is settled (or the cap), the name, the end
-    const settled = () => live.current.failed || live.current.data?.ready === true;
+    const settled = () => live.current.failed || isSettled(live.current.data);
     later(() => {
       if (gone || left) return;
       setPhase("steps");
@@ -280,12 +250,12 @@ export default function WelcomeSetup({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onOpening, onDone, still]);
 
-  // The ready chord when the end shows, or later if the setup finishes after it. Once.
-  const ready = data?.ready === true;
+  // At the end the working bed lets go; the ready chord plays only when every step is done (now or later). Once.
+  const complete = allDone(data);
   useEffect(() => {
     if (phase !== "ready") return;
-    if (ready) soundRef.current?.ready();
-  }, [phase, ready]);
+    soundRef.current?.settle(complete);
+  }, [phase, complete]);
   useEffect(() => {
     if (phase !== "ready") return;
     // Focus moves to the way in.
@@ -296,29 +266,16 @@ export default function WelcomeSetup({
 
   const steps = data?.steps ?? [];
   const doneCount = steps.filter((s) => s.state === "done").length;
-  const lift = steps.length ? doneCount / steps.length : 0;
   const busy = steps.some((s) => s.state === "running");
-  const sphere: SphereState = phase === "ready" && ready ? "ready" : busy ? "reading" : "idle";
-  const pending = steps.filter((s) => s.state === "running" || s.state === "waiting").map((s) => SHORT[s.id]);
+  const lit = phase === "ready" && complete;
+  const sphere: SphereState = lit ? "ready" : busy ? "reading" : "idle";
   const name = data?.name ?? null;
-
-  let endTitle = "Your SOCIA is ready.";
-  let endLine = "Your AI social media manager is waiting.";
-  if (!data) {
-    endTitle = "Welcome to SOCIA.";
-    endLine = "SOCIA couldn't check your setup just now. Your account is ready to use.";
-  } else if (ready && steps.some((x) => x.id === "presence" && x.state === "none")) {
-    endLine = "Connect an Instagram, Facebook, YouTube or TikTok account so SOCIA can read your posts.";
-  } else if (!ready) {
-    endTitle = "Your SOCIA is nearly ready.";
-    const joined = pending.length > 1 ? `${pending.slice(0, -1).join(", ")} and ${pending[pending.length - 1]}` : pending[0];
-    endLine = joined ? `Still working on ${joined}. It carries on while you look around.` : "It carries on while you look around.";
-  }
+  const { title: endTitle, line: endLine } = endCopy(data);
 
   return (
     <div
       ref={root}
-      className={`ws${still ? " is-still" : ""}${on ? " is-on" : ""}${phase === "ready" && ready ? " is-ready" : ""}`}
+      className={`ws${still ? " is-still" : ""}${on ? " is-on" : ""}${lit ? " is-ready" : ""}`}
       data-phase={phase}
       role="dialog"
       aria-modal="true"
@@ -344,7 +301,7 @@ export default function WelcomeSetup({
 
       <div className="ws-stage" aria-hidden={phase === "hello"}>
         <div className="ws-sphere">
-          <Sphere state={sphere} size={360} lift={phase === "ready" && ready ? 1 : lift} />
+          <Sphere state={sphere} size={360} lift={liftOf(data)} />
         </div>
 
         <div className="ws-steps" aria-hidden={phase !== "steps"}>
