@@ -8,7 +8,7 @@
 .sup-logo span { font-size: var(--fs-section); font-weight: var(--fw-medium); letter-spacing: 0.32em; }
 .sup-logo:focus-visible, .sup-toggle button:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 .sup-eyebrow { margin: var(--sp-8) 0 0; font-size: var(--fs-meta); line-height: var(--lh-meta); font-weight: var(--fw-semibold); letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent-ink); }
-.sup-head { margin: var(--sp-3) 0 0; font-size: clamp(34px, 10.6vw, 40px); line-height: 1.06; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); }
+.sup-head { font-family: var(--font-heading); margin: var(--sp-3) 0 0; font-size: clamp(34px, 10.6vw, 40px); line-height: 1.06; letter-spacing: -0.03em; font-weight: 700; color: var(--ink); }
 .sup-head em { display: block; font-weight: 300; color: var(--ink-2); }
 .sup-sub { margin: var(--sp-4) 0 0; max-width: 46ch; font-size: 18px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
 
@@ -24,6 +24,10 @@
 .sup-card .gbtn:hover { border-color: var(--ink-3); }
 .sup-card .divider { margin: var(--sp-6) 0 0; }
 .sup-card.auth-formcard label { margin-top: var(--sp-4); margin-bottom: var(--sp-2); }
+.sup-card .auth-row { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-4); }
+.sup-card.auth-formcard .remember { margin: 0; white-space: nowrap; }
+.sup-card .remember input:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sup-card .auth-mini { white-space: nowrap; }
 .sup-card .authbtn { background: var(--accent); color: #fff; }
 .sup-card .authbtn:hover { background: color-mix(in srgb, var(--accent) 86%, #000); opacity: 1; }
 .sup-card .authbtn:disabled { opacity: 0.5; }
@@ -57,6 +61,8 @@
   .sup-card, .sup-proof { padding-inline: var(--sp-4); }
   .sup-steps { gap: var(--sp-1); }
   .sup-steps li { font-size: var(--fs-meta); }
+  .sup-card .auth-row, .sup-card.auth-formcard .remember { font-size: var(--fs-body); }
+  .sup-card.auth-formcard .remember { gap: var(--sp-2); }
   .sup-card .gbtn { font-size: var(--fs-section); gap: var(--sp-2); }
 }
 @media (min-width: 900px) {

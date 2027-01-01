@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import BrandMark from "@/components/BrandMark";
-import AuthShell, { GoogleIcon } from "@/components/AuthShell";
+import { GoogleIcon } from "@/components/AuthShell";
+import SignupShell from "@/components/signup/SignupShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { safeNext } from "@/lib/safeNext";
 import { applyRemember } from "@/lib/rememberMe";
@@ -107,10 +107,7 @@ export default function LoginPage() {
 
   if (unconfirmed) {
     return (
-      <AuthShell>
-        <div className="auth-mobilelogo">
-          <BrandMark size={32} />SOCIA
-        </div>
+      <SignupShell steps={false} confirming>
         <ConfirmCode
           email={unconfirmed}
           after={nextPath()}
@@ -123,17 +120,13 @@ export default function LoginPage() {
             Confirmed already?<button className="linkbtn" type="button" onClick={() => { setUnconfirmed(null); setErr(null); }}>Back to log in</button>
           </span>
         </div>
-      </AuthShell>
+      </SignupShell>
     );
   }
 
   return (
-    <AuthShell>
-      <div className="auth-mobilelogo">
-        <BrandMark size={32} />SOCIA
-      </div>
-
-      <h1>Welcome back</h1>
+    <SignupShell steps={false}>
+      <h2>Welcome back</h2>
       <p className="auth-sub">Log in to your SOCIA account.</p>
 
       <button className="gbtn" onClick={loginWithGoogle} type="button">
@@ -205,6 +198,6 @@ export default function LoginPage() {
           No account?{SIGNUPS_OPEN ? <Link href="/signup">Sign up</Link> : <Link href="/waitlist">Join the waitlist</Link>}
         </span>
       </div>
-    </AuthShell>
+    </SignupShell>
   );
 }
