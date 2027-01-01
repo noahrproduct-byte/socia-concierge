@@ -528,7 +528,7 @@ Noah, 2026-12-31: "yes, fix both and push it once the recheck passes". The reche
 2. **No account id outlives its account.** The `visit_offer_started` row no longer stores the account's id (`lib/visitOfferServer.ts:315`). It stores a keyed fingerprint of it (HMAC-SHA256 with a key derived from the server secret the offer cookie already uses, under its own label), and the holder is found by comparing fingerprints of the window's claimants. After an account is deleted the row matches nobody, so the window stays closed for good, as before, and nothing in it identifies the account. The privacy page stays as it is. Stated limit: if the server secret changes inside a claim's hour, a started checkout stops matching and that window gives no offer (it fails closed).
 3. **The 1px strip.** The category row's offset is rounded so that no scrolling row's letters show between the header and the stuck category row (qa saw a 1 CSS px strip in the launch state at 375 and 1280 and with the offer at 1280).
 - [x] 1, 2, 3 with tests; type check, lint, targeted tests
-- [ ] Targeted recheck; push to the draft pull request on a pass
+- [x] Targeted recheck; push to the draft pull request on a pass (see "Recheck of round 6" below)
 
 ### Deviations, round 6
 - **1.** The note now opens from its label's left edge instead of centred on the icon, at every width: centred, the
@@ -550,9 +550,19 @@ Noah, 2026-12-31: "yes, fix both and push it once the recheck passes". The reche
   FAIL: on a short table (a phone held sideways, 844x390 and smaller) the note sent below was cut at the bottom by 13
   to 84px, against 4 to 6px at the top before.
 - [x] Fix: below only where that shows more of the note than above (all of it, or on a short table the larger part),
-  so it is never worse than opening above. On a table too short for the longest note either way, a few pixels of it
-  are still cut, as before this work: a stated limit.
-- [ ] Recheck of that; push to the draft pull request on a pass
+  so it is never worse than opening above.
+- [x] Recheck of that (babd7876): sentinel PASS, qa PASS. The longest note under the stuck category row is cut 0 at
+  1280x600 and 932x430 (it opens below) and 2.8 to 3.6px at 844x390, 667x375 and 568x320 (it opens above, the same
+  as before this work); all 24 notes 100% visible at 375x800 and 1280x800 in four positions, by tap, hover, Tab and
+  Shift+Tab; the chosen side was never cut more than the other.
+- [x] Pushed to the draft pull request (704).
+
+Stated limits of the notes:
+- On a table too short for the longest note either way (a phone held sideways), it is still cut at its top: 3 to 6px
+  with its row directly under the stuck rows, up to about 26px with the row 10 to 20px further under them. The same
+  as before this work; scrolling the table shows the rest.
+- A note keeps the side it opened on while it stays open: one that opened below can be cut at the bottom if the table
+  is scrolled under it (read from the code by the reviewer, not run).
 
 Seen by the recheck and left as they are (not changed by this work, the same rules as on main): a note does not
 close on Escape and a focused one stays open when scrolled away; going back with Shift+Tab can leave a control
