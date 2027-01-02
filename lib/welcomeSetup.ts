@@ -145,14 +145,26 @@ export function setupName(f: Pick<SetupFacts, "brandName" | "accounts">): string
   return null;
 }
 
+/** An account connected moments ago whose first read hasn't landed or failed: the sync cron reads it. */
+const isBeingRead = (a: AccountFact, now: Date) => !a.synced && !a.syncFailed && Boolean(a.connectedAt) && now.getTime() - Date.parse(a.connectedAt as string) < SYNC_WAIT_MS;
+/**
+ * Preferences are worked out from Instagram posts only, so they wait only for an Instagram account being read (the
+ * daily run, which visits every Instagram brand, works them out if the welcome has gone by then). Anything else
+ * being read changes nothing they rest on.
+ */
+const instagramBeingRead = (f: Pick<SetupFacts, "accounts">, now: Date) => f.accounts.some((a) => a.platform === "instagram" && isBeingRead(a, now));
+
 function presence(f: Pick<SetupFacts, "accounts">, now: Date): SetupStep {
   if (!f.accounts.length) return step("presence", "none", "No account connected yet", "no_account");
   const names = (ok: boolean) => PLATFORM_ORDER.filter((p) => f.accounts.some((a) => a.platform === p && a.synced === ok)).map((p) => PLATFORM_NAME[p]);
   const synced = names(true);
   if (synced.length) return step("presence", "done", `${list(synced)} connected`);
-  // Being read: connected moments ago, and its read hasn't failed.
-  const reading = f.accounts.some((a) => !a.syncFailed && a.connectedAt && now.getTime() - Date.parse(a.connectedAt) < SYNC_WAIT_MS);
-  if (reading) return step("presence", "running", `Reading your ${list(names(false))} account`, "reading");
+  // Being read: connected moments ago, and its read hasn't failed. Only those are named as being read.
+  const beingRead = f.accounts.filter((a) => isBeingRead(a, now));
+  if (beingRead.length) {
+    const reading = PLATFORM_ORDER.filter((p) => beingRead.some((a) => a.platform === p)).map((p) => PLATFORM_NAME[p]);
+    return step("presence", "running", `Reading your ${list(reading)} account`, "reading");
+  }
   const failed = PLATFORM_ORDER.filter((p) => f.accounts.some((a) => a.platform === p && a.syncFailed)).map((p) => PLATFORM_NAME[p]);
   if (failed.length) return step("presence", "none", `${list(failed)} couldn't be read; reconnect it`, "not_read");
   return step("presence", "none", `${list(names(false))} is connected but hasn't been read yet`, "not_read");
@@ -250,7 +262,7 @@ function preferences(f: SetupFacts, now: Date, started: Started["preferences"]):
   // replaces it when it lands, and one that is refused leaves it as it was.
   if (f.preferences) return savedPreferences(f.preferences);
   if (started === "refused") return step("preferences", "none", "Couldn't be saved just now", "not_started");
-  if (presence(f, now).state === "running") return step("preferences", "waiting", "Waiting for your posts to be read", "upstream");
+  if (instagramBeingRead(f, now)) return step("preferences", "waiting", "Waiting for your posts to be read", "upstream");
   const no = cantStart(f, null);
   if (no) return step("preferences", "none", no.detail, no.reason);
   return step("preferences", "waiting", "Starting", "starting");
@@ -339,7 +351,7 @@ export function whatToStart(f: SetupFacts, now: Date): ToStart {
   if (!f.canStart) return { preferences: false, content: false, fullScan: false, manager: false };
   return {
     // No AI: worked out when missing, or again when what they rest on has changed or they are old.
-    preferences: presence(f, now).state !== "running" && (!f.preferences || restatePreferences(f, now)),
+    preferences: !instagramBeingRead(f, now) && (!f.preferences || restatePreferences(f, now)),
     // No AI: the findings on their own Instagram or YouTube posts, once per welcome, when none have been read.
     content: postsReadable(f) && !insightsRead(f.insights) && !open(f.insights, INSIGHTS_STALE_MS, now) && !f.welcomeInsights && !f.spent.insights,
     // Paid: a full scan on an upgrade (the latest scan is the small one, finished or still running), once.

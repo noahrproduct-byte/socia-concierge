@@ -98,6 +98,21 @@ describe("the welcome's setup steps", () => {
     for (const f of everyFacts()) for (const s of view(f, {}, false).steps) if (s.reason === "upstream") expect(["trends", "content", "preferences"]).toContain(s.id);
   });
 
+  it("preferences wait only for an Instagram read, and a failed read is never named as being read", () => {
+    // A Facebook-only brand (the daily run never visits it): a Page still being read gives preferences nothing to
+    // wait for, so the owner's POST works them out now.
+    const page = [{ platform: "facebook" as const, handle: "p", synced: false, connectedAt: ago(2) }];
+    expect(stepOf({ accounts: page, preferences: null }, "preferences", {}, true)).toMatchObject({ state: "waiting", reason: "starting" });
+    expect(whatToStart({ ...done(), accounts: page, preferences: null }, NOW).preferences).toBe(true);
+    expect(stepOf({ accounts: page, preferences: null }, "preferences", {}, false)).toMatchObject({ state: "none", reason: "not_started" });
+    // An Instagram account being read beside a Page whose read failed: only Instagram is being read.
+    const mixed = [
+      { platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(2) },
+      { platform: "facebook" as const, handle: "p", synced: false, connectedAt: ago(2), syncFailed: true },
+    ];
+    expect(stepOf({ accounts: mixed }, "presence", {}, true)).toMatchObject({ state: "running", detail: "Reading your Instagram account" });
+  });
+
   it("after an account that was being read stops being read, promises nothing a POST can't start", () => {
     const stuck = [{ platform: "instagram" as const, handle: "a", synced: false, connectedAt: ago(60) }];
     const f: SetupFacts = { ...done(), accounts: stuck, insights: null, note: null, preferences: null, brandRead: false, strategy: false };
