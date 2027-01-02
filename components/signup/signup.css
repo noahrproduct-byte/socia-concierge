@@ -17,7 +17,7 @@
 .sup-steps { list-style: none; margin: 0 0 var(--sp-6); padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
 .sup-steps li { padding-top: var(--sp-2); border-top: 2px solid var(--border-strong); font-size: var(--fs-nav); line-height: var(--lh-nav); color: var(--ink-3); }
 .sup-steps li[aria-current] { border-color: var(--accent); color: var(--ink); font-weight: var(--fw-semibold); }
-.sup-card.auth-formcard :is(h1, h2) { margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: -0.02em; font-weight: var(--fw-semibold); color: var(--ink); }
+.sup-card.auth-formcard :is(h1, h2) { font-family: inherit; margin: 0; font-size: var(--fs-display); line-height: var(--lh-display); letter-spacing: -0.02em; font-weight: var(--fw-semibold); color: var(--ink); }
 .sup-card .auth-sub { margin: var(--sp-2) 0 var(--sp-6); font-size: var(--fs-section); line-height: var(--lh-section); overflow-wrap: anywhere; }
 .sup-card .gbtn, .sup-card.auth-formcard input:not([type="checkbox"]) { background: var(--ground); border-color: var(--border-strong); }
 .sup-card.auth-formcard input:not([type="checkbox"]):focus { border-color: var(--accent-ink); outline: 1px solid var(--accent-ink); box-shadow: none; }
@@ -32,6 +32,7 @@
 .sup-card .authbtn:hover { background: color-mix(in srgb, var(--accent) 86%, #000); opacity: 1; }
 .sup-card .authbtn:disabled { opacity: 0.5; }
 .sup-card .authbtn:focus-visible, .sup-card .gbtn:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+.sup-card .authmsg.ok { color: color-mix(in srgb, var(--positive-ink) 85%, var(--ink)); }
 .sup-card .authfoot { margin-top: var(--sp-6); padding-top: var(--sp-5); }
 
 /* the proof */
