@@ -9,7 +9,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { APPEARANCE_KEY, DEFAULT_APPEARANCE, THEME_COLOR, isAppearance, isDarkOnly, isLightOnly, resolveAppearance, type Appearance, type Resolved } from "@/lib/appearance";
+import { APPEARANCE_KEY, DEFAULT_APPEARANCE, THEME_COLOR, followsDevice, isAppearance, isDarkOnly, isLightOnly, resolveAppearance, type Appearance, type Resolved } from "@/lib/appearance";
 export { isAppearance, type Appearance, type Resolved } from "@/lib/appearance";
 
 /** Paint the theme on <html>: data attribute (tokens), `dark` class (Tailwind
@@ -49,30 +49,38 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [appearance, setState] = useState<Appearance>(DEFAULT_APPEARANCE);
   const [resolved, setResolved] = useState<Resolved>("light");
   const [ready, setReady] = useState(false);
+  // What the device itself is set to, for the pages that follow it whatever is saved (lib/appearance.ts followsDevice).
+  const [device, setDevice] = useState<Resolved>("light");
   // The public site keeps its light design whatever the choice (lib/appearance.ts isLightOnly).
   const pathname = usePathname() ?? "/";
   const lightOnly = isLightOnly(pathname);
   // SOCIA Manager is dark whatever the choice (lib/appearance.ts isDarkOnly).
   const darkOnly = isDarkOnly(pathname);
+  const byDevice = followsDevice(pathname);
 
   // The saved choice, after hydration.
   useEffect(() => {
     const a = readSaved();
     setState(a);
     setResolved(resolveAppearance(a, systemDark()));
+    setDevice(systemDark() ? "dark" : "light");
     setReady(true);
   }, []);
 
   // Paint what the page should show: again after hydration, on every choice, and on moving between the app and the public site.
   useEffect(() => {
-    if (ready) applyResolved(lightOnly ? "light" : darkOnly ? "dark" : resolved);
-  }, [ready, resolved, lightOnly, darkOnly]);
+    if (ready) applyResolved(lightOnly ? "light" : darkOnly ? "dark" : byDevice ? device : resolved);
+  }, [ready, resolved, device, lightOnly, darkOnly, byDevice]);
 
-  // System: follow the device while the page is open.
+  // Follow the device while the page is open: the app only while the choice is System.
   useEffect(() => {
-    if (appearance !== "system" || !window.matchMedia) return;
+    if (!window.matchMedia) return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = () => setResolved(mq.matches ? "dark" : "light");
+    const on = () => {
+      const now = mq.matches ? "dark" : "light";
+      setDevice(now);
+      if (appearance === "system") setResolved(now);
+    };
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, [appearance]);

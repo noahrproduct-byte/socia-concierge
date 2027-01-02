@@ -14,7 +14,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { NICHES } from "@/lib/niches";
 import { isPlanError, type PlanError } from "@/lib/planErrors";
-import { STEPS, STEP_LABEL, nextStep, prevStep, type Step } from "@/lib/onboarding";
+import { SETUP_STEPS, STEPS, STEP_LABEL, setupStep, nextStep, prevStep, type Step } from "@/lib/onboarding";
 import { ACCOUNT_TYPES, GOAL_PLATFORM_NAME, type AccountType, type GoalPlatform } from "@/lib/growth";
 import { confidenceLabel, type Understanding } from "@/lib/intel/understanding";
 import type { BrandDetail } from "@/lib/profile";
@@ -24,6 +24,7 @@ import PlanNotice from "@/components/PlanNotice";
 import { Choices } from "./growth/GrowthFields";
 import ConnectAccounts, { type ConnectState } from "./ConnectAccounts";
 import BrandMark from "./BrandMark";
+import ClientProof from "./ClientProof";
 import ReadReveal from "./ReadReveal";
 import StrategyStep from "./onboarding/StrategyStep";
 import PlanStep from "./onboarding/PlanStep";
@@ -320,10 +321,10 @@ export default function OnboardingFlow({
             )}
           </div>
           <p className="ob-stepline">
-            Step {i + 1} of {STEPS.length}: {STEP_LABEL[step]}
+            {step === "connect" && "Account created. "}Step {setupStep(step)} of {SETUP_STEPS}: {STEP_LABEL[step]}
           </p>
           <div className="ob-bar" aria-hidden>
-            <i style={{ width: `${((i + 1) / STEPS.length) * 100}%` }} />
+            <i style={{ width: `${(setupStep(step) / SETUP_STEPS) * 100}%` }} />
           </div>
         </div>
 
@@ -364,6 +365,7 @@ export default function OnboardingFlow({
                 {returned.filter((r) => RETURN_ERRORS[r.code]).map((r) => (
                   <div className="ob-err" key={r.name}>{r.name} {RETURN_ERRORS[r.code]}</div>
                 ))}
+                {!connected.length && <ClientProof />}
                 <ConnectAccounts states={connections} />
                 <ul className="ob-reads">
                   <li><b>What SOCIA reads:</b> your profile, posts and the numbers each platform reports for them.</li>

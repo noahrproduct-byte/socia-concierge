@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import BrandMark from "@/components/BrandMark";
-import AuthShell, { GoogleIcon } from "@/components/AuthShell";
+import { GoogleIcon } from "@/components/AuthShell";
+import SignupShell from "@/components/signup/SignupShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { RESEND_WAIT, alreadyRegistered, sendProblem } from "@/lib/authEmail";
 import { claimOfferAtSignUp } from "@/components/pricing/claimAtSignUp";
@@ -78,10 +78,7 @@ export default function SignupPage() {
 
   if (sentTo) {
     return (
-      <AuthShell>
-        <div className="auth-mobilelogo">
-          <BrandMark size={32} />SOCIA
-        </div>
+      <SignupShell confirming>
         <ConfirmCode
           email={sentTo}
           after="/onboarding"
@@ -95,17 +92,13 @@ export default function SignupPage() {
             Already confirmed?<Link href="/login">Log in</Link>
           </span>
         </div>
-      </AuthShell>
+      </SignupShell>
     );
   }
 
   return (
-    <AuthShell>
-      <div className="auth-mobilelogo">
-        <BrandMark size={32} />SOCIA
-      </div>
-
-      <h1>Create your account</h1>
+    <SignupShell>
+      <h2>Create your account</h2>
       <p className="auth-sub">Start planning smarter content in minutes.</p>
 
       <button className="gbtn" onClick={signUpWithGoogle} type="button">
@@ -168,6 +161,6 @@ export default function SignupPage() {
           By signing up you agree to our <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy Policy</Link>.
         </span>
       </div>
-    </AuthShell>
+    </SignupShell>
   );
 }

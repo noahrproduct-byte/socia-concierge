@@ -52,6 +52,7 @@ import { coverSpans, respell } from "@/lib/studioClips/oneClip";
 import { clearOfLines, clearOfShown, linesClearOfGraphics, shownWords } from "@/lib/studioClips/captionClear";
 import { cardTime, endBeforeCard, linePlace } from "@/lib/studioClips/lineClear";
 import type { CutoutSpan } from "@/lib/studioClips/scenes";
+import { personCanBeCut } from "@/lib/studioClips/drawn";
 import { pictureWindow, skinOf, type SplitSkinId } from "@/lib/studioClips/splitSkins";
 import { cutoutSpans, sceneSpans, type SceneSpan } from "@/lib/studioClips/scenes";
 import { PersonCutout } from "./PersonCutout";
@@ -946,11 +947,8 @@ const ClipCompositionView: React.FC<ClipCompositionProps> = ({ edl, sources, cap
   const scenes = useMemo(() => sceneSpans(edl, words, fps), [edl, words, fps]);
   // With the scenes behind the person: the stretch of each cut a scene runs over, where the person is drawn again on top.
   // Effect scenes (lib/studioClips/sceneFx.ts) are drawn by EffectLayer; the rest are cards.
-  const usable = (sp: SceneSpan) => tl.segments.every((s) => {
-    if (sp.from >= s.startFrame + s.durationFrames || sp.from + sp.durationInFrames <= s.startFrame) return true;
-    const srcOf = sources[s.clipId];
-    return Boolean(srcOf?.width && srcOf?.height) && !s.frame?.path && !effects[s.clipId]?.length && (!s.motion?.speed || s.motion.speed.rate === 1);
-  });
+  // The same rule tells Tell SOCIA what it may count as added (lib/studioClips/drawn.ts).
+  const usable = (sp: SceneSpan) => personCanBeCut(sp, tl.segments, (id) => Boolean(sources[id]?.width && sources[id]?.height), (id) => Boolean(effects[id]?.length));
   // An effect that needs the person in front is left out where they cannot be cut out (it would cover them).
   const fxSpans = scenes.filter((sp) => sp.scene.kind === "effect" && sp.scene.fx && (!fxNeedsPerson(sp.scene.fx) || usable(sp)));
   const cards = scenes.filter((sp) => sp.scene.kind !== "effect");

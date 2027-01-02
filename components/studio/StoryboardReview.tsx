@@ -13,6 +13,7 @@ import { Button, Dialog } from "@/components/system";
 import { timeline } from "@/lib/studioClips/timeline";
 import type { BuildPlayerData, Edl } from "@/lib/studioClips/types";
 import { storyboardInstruction, type Mark } from "@/lib/studioClips/storyboard";
+import { newId } from "./useAskSocia";
 import "./storyboard.css";
 
 const MARKS: { id: Mark; label: string }[] = [{ id: "keep", label: "Keep" }, { id: "maybe", label: "Maybe" }, { id: "drop", label: "Drop" }];
@@ -66,11 +67,14 @@ export default function StoryboardReview({ buildId, title, onDone, onClose, init
     try {
       setBusy("Changing the cut");
       // chip: SOCIA wraps the notes ("Shot N: ..."), so they are never kept as corrections for later videos (lessons.ts).
-      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: data.build.edl, chip: true }) });
-      const j = (await res.json().catch(() => null)) as { edl?: Edl; error?: string } | null;
+      const res = await fetch(`/api/studio/builds/${buildId}/instruct`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instruction, edl: data.build.edl, chip: true, noRemake: "later" }) });
+      const j = (await res.json().catch(() => null)) as { edl?: Edl; error?: string; changed?: boolean; done?: string[]; skipped?: string[] } | null;
       if (!res.ok || !j?.edl?.segments?.length) { setError(j?.error ?? "SOCIA couldn't make those changes. Open the editor and change it there."); return; }
+      const left = j.skipped ?? [];
+      if (!j.changed) { setError(`Nothing was changed. ${left[0] ? `${cap(left[0].replace(/\.$/, ""))}. ` : ""}Skip to open the editor without it.`); return; }
       setBusy("Saving");
-      const save = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ edl: j.edl }) });
+      const save = await fetch(`/api/studio/builds/${buildId}`, { method: "PATCH", headers: { "content-type": "application/json" }, // In the history under Tell SOCIA, so a note that wasn't carried out is there to read and ask for again.
+        body: JSON.stringify({ edl: j.edl, ask: { id: newId(), at: new Date().toISOString(), said: instruction, state: left.length ? "partly" : "done", done: j.done ?? [], left } }) });
       if (!save.ok) { setError("The changes couldn't be saved. Open the editor and change it there."); return; }
       onDone();
     } catch {

@@ -1102,7 +1102,7 @@ describe("a confirmed length for the brand's videos, on the real build paths", (
     expect(revalidateEdl(made, forEdl).edl.notes).toEqual(others);
     // The save path, with the last shot shortened by hand: the saved cut has no length note, and the rest of its notes.
     const updates: Row[] = [];
-    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { if ("edl_history" in r) updates.push(r); const u: Record<string, unknown> = { eq: () => u, is: () => u, select: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "b-test" }], error: null }).then(ok) }; return u; }; return q; } } as never;
     const edited: Edl = { ...made, segments: made.segments.map((s, i) => (i === made.segments.length - 1 ? { ...s, out: s.out - 0.5 } : s)) };
     const build = await saveBuildEdl(client, OWNER, WS_A, "b-test", edited);
     expect(updates).toHaveLength(1);
@@ -1168,7 +1168,7 @@ describe("the decision record on the saved cut", () => {
     const made = row.edl as Edl;
     const stored = made.decision!;
     const updates: Row[] = [];
-    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+    const client = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { if ("edl_history" in r) updates.push(r); const u: Record<string, unknown> = { eq: () => u, is: () => u, select: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "b-test" }], error: null }).then(ok) }; return u; }; return q; } } as never;
     const forged = { ...stored, madeBy: "decision_step" as const, properties: [] };
     await saveBuildEdl(client, OWNER, WS_A, "b-test", { ...made, decision: forged, segments: made.segments.map((s, i) => (i === 0 ? { ...s, out: s.out - 0.2 } : s)) });
     expect((updates[0].edl as Edl).decision).toEqual(stored);
@@ -1178,7 +1178,7 @@ describe("the decision record on the saved cut", () => {
     expect("decision" in (updates[1].edl as Edl)).toBe(false);
   });
 
-  const updating = (db: ReturnType<typeof fakeDb>, updates: Row[]) => ({ from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } }) as never;
+  const updating = (db: ReturnType<typeof fakeDb>, updates: Row[]) => ({ from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { if ("edl_history" in r) updates.push(r); const u: Record<string, unknown> = { eq: () => u, is: () => u, select: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "b-test" }], error: null }).then(ok) }; return u; }; return q; } }) as never;
 
   it("why no library was read is said: off, or the retrieval that took too long", async () => {
     delete process.env.EDITING_KNOWLEDGE;
@@ -1592,7 +1592,7 @@ describe("the record is contained (review findings 1 and 2)", () => {
       const row = db.tables.studio_builds.at(-1)!;
       row.id = "b-test";
       const updates: Row[] = [];
-      const updating = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { updates.push(r); const u: Record<string, unknown> = { eq: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ error: null }).then(ok) }; return u; }; return q; } } as never;
+      const updating = { from: (t: string) => { const q = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from(t); q.update = (r: Row) => { if ("edl_history" in r) updates.push(r); const u: Record<string, unknown> = { eq: () => u, is: () => u, select: () => u, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "b-test" }], error: null }).then(ok) }; return u; }; return q; } } as never;
       await regenerateBuild(updating, { ownerId: OWNER, wsId: WS_A, buildId: "b-test", directive: "faster", acct: ACCT });
       const w = fakeDb(p);
       for (const r of w.tables.studio_clips) r.source_path = "TEST/path.mp4";

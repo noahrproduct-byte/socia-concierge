@@ -568,3 +568,54 @@ Seen by the recheck and left as they are (not changed by this work, the same rul
 close on Escape and a focused one stays open when scrolled away; going back with Shift+Tab can leave a control
 behind the site's fixed header; a tapped label is see-through over plan values when the phone table is scrolled
 sideways (`pricing.css:164`); with the offer open at 125% zoom a row shows on the top pixel above the header.
+
+## Pop-up (2027-01-01, branch `offer-popup`)
+
+Noah, 2027-01-01: "make it a popup with the tier" (read as: with the timer). The offer, its clock and its terms are
+unchanged; this adds one more place they are shown.
+
+- [x] `components/pricing/OfferPopup.tsx`: the first-visit offer in the app's own dialog (`components/system`
+  Dialog), on the homepage and the pricing page. It opens by itself once per offer and per browser, when the server
+  says the offer is open. Never during the launch offer, never for someone signed in.
+- [x] It waits for the intro film (`components/intro/introState.ts`, set by `IntroGate`).
+- [x] Escape, the close button, "Not now" and a press outside close it, and it stays closed; the offer stays on the
+  page behind it. Remembered per offer in the browser's storage, and on the page itself when storage is blocked.
+- [x] The time left is the server's clock, as plain text. If it runs out while the pop-up is open, the pop-up says
+  so ("The first-visit offer has ended") instead of vanishing under a press meant for its button.
+- [x] The offer's three terms are shown beside the clock, as everywhere else; the credits and the fine print open
+  under "More terms".
+- [x] First check (d351cbd3). qa: PASS on all ten items (tsc 0, eslint 0, 154 targeted tests, build 0; opens once on
+  both pages at 1280 and 375, never for launch, off, over, taken, claimed, expired or a failed request; waits for
+  the intro film, also when skipped or with reduced motion; keyboard stays inside; fits at 320x640 and 844x390;
+  with the clock not moved the pages match main). Sentinel: FAIL on one point, with two should-fix findings.
+- [x] Fix (must): when the page slept through the end of the time (a phone switched to another app), the pop-up
+  faded away instead of saying the offer ended. Whether the time is up is now worked out from when the clock was
+  last read, not from the last second drawn (`timeUp`).
+- [x] Fix (should): only the first term was visible beside "Sign up free". All three are now.
+- [x] Fix (should): the clock read 0:00 while the pop-up closed for another reason. It now keeps the last time it
+  showed. The ended text is a status for screen readers.
+- [x] Recheck (79044777). Sentinel: PASS. A page that slept 400 s past the end says the offer ended and stays, with
+  or without a visibility event, offline, and with only one of the browser's two clocks advanced; a shorter sleep
+  stays open and counts on; a failed or "claimed" re-ask at 4:58 and at about 0:02 closes with no 0:00 and no
+  "ended". qa: PASS on the build and browser items 1 to 7 (build 0; tsc 0, eslint 0, 82 targeted tests; the same
+  cases on `/` and `/pricing` at 1280 and 375; fits at 320x640 and 844x390 with "More terms" open; keyboard stays
+  inside; no pop-up during the intro film, opens after "Skip intro"; no hydration or app errors).
+
+Stated limits of the pop-up:
+- If the device's date jumps forward during the five minutes while the server still says the offer is open, the
+  pop-up says "ended" and stays that way; the page behind it shows the offer again.
+- "Ended" can show up to about a second early, when a re-ask fails with under a second left.
+- When only the wall clock jumped past the end, the old time shows for one frame before the ended text.
+- The component's own steps (effect order, closing by Escape, X or "Not now", the intro's signal) are covered by
+  the browser runs above, not by a unit test.
+
+Anti-slop, written reasons: a pop-up on arrival interrupts the page (section 4, "modal when inline would be
+simpler", P2). It stays because Noah asked for it by name, it opens once, closes in one action and hides nothing
+the page doesn't also show. The countdown is not fake urgency (section 17.2): it is the server's own five minutes,
+the offer really ends with it, and it does not come back.
+
+Checked by hand in the built-in browser on a local server with its clock moved to January 21, 2027 and
+`/api/offer` answered in the page (no local Stripe coupon): opens once, the folded terms open, Escape and "Not now" close
+it, the same offer after a reload does not reopen it, the ended state shows at 0:00, 375px and desktop. Not checked
+by anyone: a real answer from `/api/offer` (no local Stripe coupon), signed-in pages, Safari, Firefox, a real
+phone, a screen reader. The public pages are light only, so there is no dark version to check.

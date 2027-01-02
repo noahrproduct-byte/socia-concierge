@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { INTRO_COOKIE, INTRO_SEEN_KEY } from "@/lib/intro";
+import { setIntroState } from "./introState";
 import SociaIntro from "./SociaIntro";
 
 // Plays the intro film over the page it leads into, once. The server only
@@ -50,6 +51,9 @@ export default function IntroGate({ userId, seen = false }: { userId?: string; s
     setShow(false);
     remember();
   }, [remember]);
+
+  // Tells whatever waits for the film (the first-visit offer's pop-up) when it is on screen and when it is over.
+  useEffect(() => { setIntroState(show ? "playing" : "done"); }, [show]);
 
   return show ? <SociaIntro onDone={done} /> : null;
 }

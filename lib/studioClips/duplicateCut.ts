@@ -14,12 +14,15 @@ export function nextCopyIdx(existing: number[]): number {
   return (used.length ? Math.min(...used) : COPY_IDX_BASE + 1) - 1;
 }
 
+/** A copy starts its own history of requests: the original's can't be gone back to from it. And nothing is being made of it. */
+const withoutAsks = (e: Edl): Edl => { if (!e?.asks && !e?.remaking) return e; const { asks: _a, remaking: _r, ...rest } = e; void [_a, _r]; return rest; };
+
 export type CutRow = { project_id: string; edl: Edl; guide: unknown; caption: string | null };
 
 /** The row for the copy: the cut's content, with every render and post link left out. */
 export function copiedCutRow(src: CutRow, ownerId: string, wsId: string | null, idx: number, at: string): Record<string, unknown> {
   const row: Record<string, unknown> = {
-    project_id: src.project_id, user_id: ownerId, opportunity_idx: idx, edl: src.edl, edl_history: [], guide: src.guide,
+    project_id: src.project_id, user_id: ownerId, opportunity_idx: idx, edl: withoutAsks(src.edl), edl_history: [], guide: src.guide,
     caption: src.caption, model: "copy", updated_at: at,
   };
   if (wsId) row.workspace_id = wsId;
