@@ -200,3 +200,11 @@ export async function claimPost(
 /** Instagram's 24-hour publishing cap is 100 API-published posts. SOCIA stays
  *  well inside it and reports the count rather than silently dropping posts. */
 export const DAILY_PUBLISH_CAP = 25;
+
+/**
+ * Whether a publish call's failure leaves the post's fate unknown: no answer at all, or Instagram's "unknown error"
+ * (1) and "service unavailable" (2), which can follow a publish that went through. Every other code is a refusal.
+ */
+export function publishFateUnknown(code: number | undefined): boolean {
+  return code == null || code === 1 || code === 2;
+}

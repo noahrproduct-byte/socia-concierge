@@ -60,6 +60,7 @@ import { aggregateStatus, summarize, firstError } from "@/lib/publishing/status"
 import { PLATFORM_LABEL, type ContentItem, type Destination, type Platform, type TrialShare } from "@/lib/publishing/types";
 import { trialLine } from "@/lib/publishing/trial";
 import { firstLineOf } from "@/lib/publishing/postLabel";
+import { IG_NOT_CONFIRMED_YET, IG_STILL_PROCESSING } from "@/lib/publishing/unconfirmed";
 
 // Loaded on demand: the video preview and renderer are large and only needed once someone presses Make it with AI.
 const MakeWithAi = dynamic(() => import("@/components/animated/MakeWithAi"), { ssr: false });
@@ -1463,7 +1464,7 @@ function Composer({
       const j = await api<{ result: string; post: ScheduledPost }>("POST", undefined, `/publish?id=${cur.id}`);
       onSaved(j.post);
       if (j.post.status === "published") notify("Published to Instagram.");
-      else if (j.post.status === "publishing") notify("Instagram is still processing the video. The calendar updates when it's live.");
+      else if (j.post.status === "publishing") notify(j.result === IG_STILL_PROCESSING ? "Instagram is still processing the video. The calendar updates when it's live." : IG_NOT_CONFIRMED_YET);
       else notify(j.post.error ?? "Instagram didn't publish the post.");
       onClose();
     } catch (e) {
