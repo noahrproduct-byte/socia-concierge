@@ -3,7 +3,7 @@ import BrandMark from "@/components/BrandMark";
 import SignupProof from "./SignupProof";
 import "./signup.css";
 
-// The sign-up page (Noah's brief, 2027-01-01) and the login page, which matches it: light or dark as the
+// The sign-up page (Noah's brief, 2027-01-01) and the login and password pages, which match it: light or dark as the
 // visitor's device is (lib/appearance.ts followsDevice). The order here
 // is the phone's (words, form, proof); from 900px the form moves to the right.
 
@@ -12,7 +12,7 @@ const STAGES = ["Account", "Setup", "First plan"];
 
 /**
  * `confirming`: the form gave way to "Check your email", which brings its own page heading.
- * `steps`: the getting started strip, for sign-up only; someone logging in is past it.
+ * `steps`: the getting started strip, for sign-up only; everyone else is past it.
  */
 export default function SignupShell({ children, confirming = false, steps = true }: { children: React.ReactNode; confirming?: boolean; steps?: boolean }) {
   const Headline = confirming ? "p" : "h1";

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Mail, Lock, Eye, EyeOff, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { GoogleIcon } from "@/components/AuthShell";
+import GoogleIcon from "@/components/GoogleIcon";
 import SignupShell from "@/components/signup/SignupShell";
 import ConfirmCode from "@/components/ConfirmCode";
 import { RESEND_WAIT, alreadyRegistered, sendProblem } from "@/lib/authEmail";

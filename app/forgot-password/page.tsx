@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import AuthShell from "@/components/AuthShell";
+import SignupShell from "@/components/signup/SignupShell";
 
 export default function ForgotPasswordPage() {
   const supabase = createClient();
@@ -26,36 +27,37 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <AuthShell>
-      <div className="auth-mobilelogo">
-        <span className="brand-mark">S</span>SOCIA
-      </div>
-
-      <h1>Reset your password</h1>
+    <SignupShell steps={false}>
+      <h2>Reset your password</h2>
       <p className="auth-sub">
         Enter your email and we&apos;ll send you a reset link.
       </p>
 
       <form onSubmit={sendReset}>
-        <label>Email</label>
-        <input
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
-        />
+        <label htmlFor="forgot-email">Email</label>
+        <div className="field">
+          <Mail size={18} className="field-ico" aria-hidden />
+          <input
+            id="forgot-email"
+            autoComplete="email"
+            type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+          />
+        </div>
         <button className="authbtn" type="submit" disabled={loading}>
           {loading ? "Sending…" : "Send reset link"}
         </button>
       </form>
 
-      {msg && <div className="authmsg ok">{msg}</div>}
-      {err && <div className="authmsg err">{err}</div>}
+      {msg && <div className="authmsg ok" role="status">{msg}</div>}
+      {err && <div className="authmsg err" role="alert">{err}</div>}
 
       <div className="authfoot">
         <Link href="/login">← Back to log in</Link>
       </div>
-    </AuthShell>
+    </SignupShell>
   );
 }
