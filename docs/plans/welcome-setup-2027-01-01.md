@@ -40,4 +40,4 @@ His answers (2027-01-01):
    else handle, else "you"), "Your SOCIA is ready.", Enter SOCIA. About 20 seconds at most before Enter SOCIA
    shows, with what's still running named. Skip, Escape, reduced motion, sound on a tap, no JS = the app.
 7. [x] **Remove the old film** and its sound; `/admin/welcome` and `/dev/welcome-lab` replay the new one.
-8. [ ] Review (sentinel) and tests (qa), then the PR for Noah.
+8. [x] Review (sentinel) and tests (qa), then the PR for Noah. Sentinel passed round 7 (565dd126) and qa round 6 (f00a5cbc, the screen unchanged since), 2027-01-02.
