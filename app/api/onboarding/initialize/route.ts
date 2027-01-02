@@ -4,7 +4,7 @@ import { resolveContext, can, forbiddenCopy } from "@/lib/context";
 import { brandWorkspace } from "@/lib/context";
 import { getProfile } from "@/lib/profile";
 import { runInitialization } from "@/lib/briefingLoad";
-import { generateInitialPlan, needsInitialPlan } from "@/lib/initialPlan";
+import { needsInitialPlan, runInitialPlan } from "@/lib/initialPlan";
 import { perUserLimit } from "@/lib/rateLimit";
 import { startNicheScan } from "@/lib/nicheScan/run";
 
@@ -32,7 +32,7 @@ export async function POST() {
       // SOCIA is writing it, so it is no longer a step for the person.
       out.briefing.actions = out.briefing.actions.filter((a) => a.label !== "Make your first weekly plan");
       after(async () => {
-        const r = await generateInitialPlan(ctx).catch((e) => `failed: ${e instanceof Error ? e.message : String(e)}`);
+        const r = await runInitialPlan(ctx);
         console.log("[initial-plan]", ctx.ownerId, r);
       });
     }

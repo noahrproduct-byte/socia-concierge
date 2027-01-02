@@ -54,6 +54,8 @@ export const TASKS = {
   // ---------------------------------------------------------------- Ask SOCIA
   ask: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "medium", maxTokens: 16000, background: "no", where: "app/api/ask/route.ts (answer and repair)", candidate: "effort low on answers with no draft" },
   manager: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "medium", maxTokens: 6000, background: "no", where: "app/api/manager/ask/route.ts (SOCIA Manager conversation, streamed)", candidate: "effort low" },
+  // New with the welcome (2027-01-01), not a change: the Manager's first note, once per brand, from the saved brand data.
+  manager_note: { tier: "standard", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "low", maxTokens: 1200, background: "sometimes", where: "lib/manager/firstNoteLoad.ts (the Manager's first note, at the welcome)", candidate: "claude-haiku-5-5" },
   ask_intent: { tier: "light", base: "fast", env: "ANTHROPIC_MODEL_ASK", effort: "low", maxTokens: 400, background: "no", where: "lib/research/readIntent.ts", candidate: "claude-haiku-5-5, effort low" },
 
   // ---------------------------------------------------------------- Writing

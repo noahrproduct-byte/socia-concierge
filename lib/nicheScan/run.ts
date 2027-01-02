@@ -168,7 +168,13 @@ async function nicheNow(ctx: Ctx): Promise<string | null> {
   return ((data as { niche?: string | null } | null)?.niche ?? null) || null;
 }
 
-export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" | "cron", opts: { force?: boolean; now?: Date } = {}): Promise<string | null> {
+/**
+ * `upgrade`: the plan was just upgraded (the welcome, lib/welcomeSetupLoad.ts). A small scan still running then gives
+ * way to a full one: the new job is started, and the small one is stopped at its next step by newerScanOpen (one scan
+ * per brand), so what it already read at the small size isn't passed off as the full research. Only when the plan
+ * now has the full scan; a running full scan is kept as it is.
+ */
+export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" | "cron", opts: { force?: boolean; now?: Date; upgrade?: boolean } = {}): Promise<string | null> {
   const svc = createServiceClient();
   if (!svc) return null;
   const now = opts.now ?? new Date();
@@ -176,9 +182,13 @@ export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" 
   try {
     const job = await latestJob(svc, ctx.ownerId, wsId);
     // Only a scan the server started counts as running: a row the owner's session wrote has no signed state.
-    if (job && (job.status === "queued" || job.status === "running") && openState(bindingOf(job), job.result, now, JOB_MAX_AGE_MS).ok) {
-      kick(job.id);
-      return job.id;
+    const open = job && (job.status === "queued" || job.status === "running") ? openState(bindingOf(job), job.result, now, JOB_MAX_AGE_MS) : null;
+    if (job && open?.ok) {
+      const givesWay = opts.upgrade && open.state.size === "lite" && (await planSize(svc, ctx.ownerId)) === "full";
+      if (!givesWay) {
+        kick(job.id);
+        return job.id;
+      }
     }
     const niche = await nicheNow(ctx);
     if (!opts.force) {
@@ -205,7 +215,7 @@ export async function startNicheScan(ctx: Ctx, trigger: "onboarding" | "manual" 
 }
 
 /** The scan's size from the plan, read now: full only with niche intelligence; anything unreadable is the small one. */
-async function planSize(svc: Supa, ownerId: string): Promise<ScanSize> {
+export async function planSize(svc: Supa, ownerId: string): Promise<ScanSize> {
   const ent = await getEntitlements(svc, ownerId).catch(() => null);
   return ent && canUseFeature(ent, "niche_intelligence") ? "full" : "lite";
 }

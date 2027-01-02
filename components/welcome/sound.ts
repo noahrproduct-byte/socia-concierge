@@ -1,6 +1,6 @@
-// A film's sound: the welcome film's (public/welcome/welcome-sound.mp3, made by
-// scripts/welcome-sound.py) or the first-run intro's (public/intro/intro-sound.mp3). It never holds the film up: if the file doesn't
-// load or the browser won't play it, the film runs without it.
+// The first-run intro's sound (public/intro/intro-sound.mp3, made by scripts/intro-sound.py). It never holds the
+// film up: if the file doesn't load or the browser won't play it, the film runs without it. The welcome after a
+// first checkout has its own (setupSound.ts).
 
 export type FilmSound = {
   /** Plays from the film's time. False when the browser is waiting for a tap first. */
@@ -10,7 +10,7 @@ export type FilmSound = {
   end: (fadeSec?: number) => void;
 };
 
-export async function loadSound(signal: AbortSignal, src = "/welcome/welcome-sound.mp3"): Promise<FilmSound | null> {
+export async function loadSound(signal: AbortSignal, src: string): Promise<FilmSound | null> {
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   try {

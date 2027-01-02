@@ -4,19 +4,20 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from "re
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { WELCOME_SEEN_KEY } from "@/lib/welcome";
+import type { SetupLoad } from "./WelcomeSetup";
 import "./welcome.css";
 
-// Where the welcome film plays: over the signed-in app, so its end is the app
-// itself. The server decides (lib/welcomeLoad.ts) and draws the dark first
-// frame, so nothing shows before it. The film's code is only fetched when it
-// is due. If that fails, the dark lifts and the app is simply there.
+// Where the welcome plays (WelcomeSetup.tsx): over the signed-in app, so its end
+// is the app itself. The server decides (lib/welcomeLoad.ts) and draws the black
+// first frame, so nothing shows before it. The welcome's code is only fetched
+// when it is due. If that fails, the black lifts and the app is simply there.
 
 const SIGNAL = "socia:welcome";
 const LOCAL = "socia:welcome-seen";
 
-type Film = ComponentType<{ onOpening: () => void; onDone: () => void }>;
+type Film = ComponentType<{ onOpening: () => void; onDone: () => void; load?: SetupLoad; replay?: boolean }>;
 
-/** Plays the film again over the app without saving anything: the admin page's button. */
+/** Plays the welcome again over the app without saving anything or starting any setup: the admin page's button. */
 export const replayWelcome = () => window.dispatchEvent(new CustomEvent(SIGNAL, { detail: "replay" }));
 
 /** Settings draws this after it has confirmed a first payment itself: the layout round it was drawn before that. */
@@ -27,7 +28,8 @@ export function WelcomeSignal() {
   return null;
 }
 
-export default function WelcomeStage({ userId, due }: { userId: string; due: boolean }) {
+/** `load` stands in for SOCIA's setup on the lab page (app/dev/welcome-lab). */
+export default function WelcomeStage({ userId, due, load }: { userId: string; due: boolean; load?: SetupLoad }) {
   const [on, setOn] = useState(due);
   const [Film, setFilm] = useState<Film | null>(null);
   const replay = useRef(false);
@@ -56,7 +58,7 @@ export default function WelcomeStage({ userId, due }: { userId: string; due: boo
   useEffect(() => {
     if (!on) return;
     let live = true;
-    import("./WelcomeFilm").then(
+    import("./WelcomeSetup").then(
       (m) => live && setFilm(() => m.default),
       () => live && setOn(false),
     );
@@ -65,7 +67,7 @@ export default function WelcomeStage({ userId, due }: { userId: string; due: boo
     };
   }, [on]);
 
-  // Paid from the pricing page, Stripe returns to Settings. The film opens onto Home.
+  // Paid from the pricing page, Stripe returns to Settings. The welcome opens onto Home.
   useEffect(() => {
     if (on && path === "/settings") router.replace("/dashboard");
   }, [on, path, router]);
@@ -88,5 +90,5 @@ export default function WelcomeStage({ userId, due }: { userId: string; due: boo
   const done = useCallback(() => setOn(false), []);
 
   if (!on) return null;
-  return Film ? <Film onOpening={remember} onDone={done} /> : <div className="wf-cover" aria-hidden />;
+  return Film ? <Film onOpening={remember} onDone={done} load={load} replay={replay.current} /> : <div className="wf-cover" aria-hidden />;
 }

@@ -11,6 +11,7 @@ import { MADE_LABEL } from "./intel/reelReadCore";
 import { knowledgeLines, sanitizeKnowledge } from "./brandKnowledge";
 import { cleanIdeas, ideasBlock } from "./planIdeas";
 import { managerLines } from "./manager/memory";
+import { preferencesPrompt } from "./preferences";
 
 /** Renders the user's saved brand & strategist settings as prompt context.
  *  Returns "" when nothing is set, so callers can append unconditionally. */
@@ -44,8 +45,11 @@ export function brandContext(brand?: BrandDetail | null): string {
     // What the customer agreed with SOCIA Manager and told it they like or don't want (lib/manager/memory.ts).
     ...managerLines(brand.manager),
   ].filter(Boolean);
-  if (!lines.length) return "";
-  return `\n# Brand & strategist settings (saved by the user in SOCIA — follow them)\n${lines.join("\n")}`;
+  // What SOCIA measured on the account's own posts (lib/preferences.ts): under its own heading, as SOCIA's reading,
+  // never among the settings the user saved (Noah's rule: SOCIA's guidance never reads as the customer's).
+  const reading = preferencesPrompt(brand.preferences);
+  if (!lines.length && !reading) return "";
+  return `${lines.length ? `\n# Brand & strategist settings (saved by the user in SOCIA — follow them)\n${lines.join("\n")}` : ""}${reading ? `\n${reading}` : ""}`;
 }
 
 // The strategist persona. This is the "insight" the whole business is testing —

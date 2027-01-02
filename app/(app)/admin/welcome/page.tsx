@@ -3,9 +3,9 @@ import { getViewer } from "@/lib/supabase/server";
 import { isAdminEmail } from "@/lib/admin";
 import ReplayWelcome from "@/components/welcome/ReplayWelcome";
 
-export const metadata = { title: "Welcome film | SOCIA" };
+export const metadata = { title: "Welcome | SOCIA" };
 
-/** Admins only: watch the film a new subscriber gets, over the real app. Nothing is saved. */
+/** Admins only: watch the welcome a new subscriber gets, over the real app, with your own brand's setup. Nothing is saved or started. */
 export default async function WelcomeAdminPage() {
   const { user } = await getViewer();
   if (!user) redirect("/login");
@@ -14,8 +14,8 @@ export default async function WelcomeAdminPage() {
     <div className="s-page">
       <header className="s-page-head">
         <div>
-          <h1>Welcome film</h1>
-          <p>A new subscriber sees this once, after their first payment is confirmed. Playing it here saves nothing.</p>
+          <h1>Welcome</h1>
+          <p>A new subscriber sees this once, when their first plan or trial starts. Playing it here shows your own brand&apos;s setup as it is, and saves or starts nothing.</p>
         </div>
       </header>
       <ReplayWelcome />

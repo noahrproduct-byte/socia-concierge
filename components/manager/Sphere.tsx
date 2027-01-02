@@ -35,11 +35,16 @@ const LOOK: Record<SphereState, Look> = {
   ready: { rgb: [205, 228, 255], speed: 0.006, scale: 1.02, glow: 0.16, light: 1 },
 };
 
-/** The sphere. `impulse` is bumped on each keystroke; the surface answers with a small ripple. */
-export function Sphere({ state, size, impulse }: { state: SphereState; size: number; impulse?: MutableRefObject<number> }) {
+/**
+ * The sphere. `impulse` is bumped on each keystroke; the surface answers with a small ripple. `lift`, 0 to 1, is how
+ * lit it is (the welcome: the share of SOCIA's real setup that has finished); the manager leaves it at 1.
+ */
+export function Sphere({ state, size, impulse, lift = 1 }: { state: SphereState; size: number; impulse?: MutableRefObject<number>; lift?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const live = useRef(state);
   live.current = state;
+  const lit = useRef(lift);
+  lit.current = Math.max(0, Math.min(1, lift));
   useEffect(() => {
     const c = ref.current;
     const ctx = c?.getContext("2d");
@@ -55,17 +60,19 @@ export function Sphere({ state, size, impulse }: { state: SphereState; size: num
     });
     const cur: Look = { ...LOOK[live.current], rgb: [...LOOK[live.current].rgb] };
     let raf = 0, wait = 0, t = 0, last = performance.now(), stride = 1, slow = 0, seenImpulse = impulse?.current ?? 0, ripple = 0, scan = -1, split = 0, entered = performance.now(), prevState = live.current;
-    let drawn: SphereState | null = null;
+    let drawn: string | null = null;
 
     const frame = () => {
       if (document.hidden) { wait = window.setTimeout(() => { raf = requestAnimationFrame(frame); }, 500); return; }
       const now = performance.now(), dt = now - last; last = now;
       // Draw fewer points when frames run long (measured, not assumed).
       if (dt > 24 && dt < 200) { if (++slow > 40 && stride < 3) { stride++; slow = 0; } } else if (slow > 0) slow--;
-      const st = live.current, L = LOOK[st], reduce = still.matches;
-      // Held still: draw once per state, then only check for a new one.
-      if (reduce && st === drawn) { raf = requestAnimationFrame(frame); return; }
-      drawn = reduce ? st : null;
+      const st = live.current, reduce = still.matches, lf = lit.current;
+      const L = lf === 1 ? LOOK[st] : { ...LOOK[st], light: LOOK[st].light * (0.3 + 0.7 * lf), glow: LOOK[st].glow * (0.25 + 0.75 * lf) };
+      // Held still: draw once per state and light, then only check for a new one.
+      const key = `${st}:${lf}`;
+      if (reduce && key === drawn) { raf = requestAnimationFrame(frame); return; }
+      drawn = reduce ? key : null;
       if (st !== prevState) { prevState = st; entered = now; if (st === "ready" || st === "saving") ripple = 1; }
       const k = reduce ? 1 : 0.08;
       for (let i = 0; i < 3; i++) cur.rgb[i] += (L.rgb[i] - cur.rgb[i]) * k;

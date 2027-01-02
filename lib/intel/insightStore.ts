@@ -161,12 +161,13 @@ async function jobWriter(ctx: Ctx) {
 }
 
 /** A job record: created as running, finished with its result or error. Written by the server only (jobWriter). */
-export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "manual" | "cron"): Promise<string | null> {
+/** `result`: what the job says about itself while it runs (replaced by its outcome when it finishes). */
+export async function startJob(ctx: Ctx, kind: string, trigger: "onboarding" | "manual" | "cron" | "welcome", opts: { result?: Record<string, unknown> } = {}): Promise<string | null> {
   const db = await jobWriter(ctx);
   if (!db) return null;
   const { data, error } = await db
     .from("intelligence_jobs")
-    .insert({ user_id: ctx.ownerId, workspace_id: wsOf(ctx), kind, trigger, status: "running", attempts: 1, started_at: new Date().toISOString() })
+    .insert({ user_id: ctx.ownerId, workspace_id: wsOf(ctx), kind, trigger, status: "running", attempts: 1, started_at: new Date().toISOString(), ...(opts.result ? { result: opts.result } : {}) })
     .select("id")
     .single();
   return error || !data ? null : String((data as { id: string }).id);

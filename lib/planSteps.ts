@@ -215,11 +215,11 @@ export function beginRetry(b: PlanBuild, index: number): PlanBuild {
 }
 
 /** Accept a day, with the person's edits when they made any: it waits for its full post. Pure. */
-export function acceptDay(b: PlanBuild, index: number, edited?: Partial<IdeaCard> | null): PlanBuild {
+export function acceptDay(b: PlanBuild, index: number, edited?: Partial<IdeaCard> | null, now: Date = new Date()): PlanBuild {
   const s = b.slots[index];
   if (!s || s.state !== "reviewing" || !s.idea) throw new StepError("This day isn't waiting for a decision.", 409);
   const idea = edited ? cleanIdeaCard({ ...s.idea, ...edited, template: edited.template ?? s.idea.template ?? "" }, s.kind, s.idea.fromIdea) ?? s.idea : s.idea;
-  return { ...b, slots: b.slots.map((x, i) => (i === index ? { ...x, idea, state: "writing" as const, writes: 0 } : x)) };
+  return { ...b, slots: b.slots.map((x, i) => (i === index ? { ...x, idea, state: "writing" as const, writes: 0, writingAt: now.toISOString() } : x)) };
 }
 
 /** Save the person's edits to the idea under review, without accepting it. Pure. */
@@ -248,11 +248,11 @@ export function finishDay(b: PlanBuild, index: number, result: { itemId: string 
 }
 
 /** Write a failed day again. Throws when it has had its tries. Pure. */
-export function rewriteDay(b: PlanBuild, index: number): PlanBuild {
+export function rewriteDay(b: PlanBuild, index: number, now: Date = new Date()): PlanBuild {
   const s = b.slots[index];
   if (!s || s.state !== "failed") throw new StepError("This day's post isn't waiting to be written again.", 409);
   if ((s.writes ?? 0) >= WRITES_PER_DAY) throw new StepError("SOCIA couldn't write this post. Edit the idea into the plan yourself with Add your own idea.", 429);
-  return { ...b, status: "building", slots: b.slots.map((x, i) => (i === index ? { ...x, state: "writing" as const, error: undefined } : x)) };
+  return { ...b, status: "building", slots: b.slots.map((x, i) => (i === index ? { ...x, state: "writing" as const, error: undefined, writingAt: now.toISOString() } : x)) };
 }
 
 export class StepError extends Error {

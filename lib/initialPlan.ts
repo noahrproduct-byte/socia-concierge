@@ -14,6 +14,14 @@ import { comingWeekLabel, planInputsFor } from "./weeklyPlanJob";
 import { createServiceClient } from "./supabase/service";
 import { trackEvent } from "./events";
 import { refuseStart } from "./planPermissionsServer";
+import { finishJob, startJob } from "./intel/insightStore";
+
+/**
+ * The job row that marks the first plan being written (intelligence_jobs kind "initial_plan"): made before the
+ * writing starts and finished when it ends, so the welcome (lib/welcomeSetup.ts) can say a plan is being written
+ * only while one really is. The plans row itself is saved only at the end.
+ */
+export const INITIAL_PLAN_KIND = "initial_plan";
 
 /**
  * Whether SOCIA already wrote this brand's first plan. Kept as a server-only
@@ -78,4 +86,23 @@ export async function generateInitialPlan(ctx: Ctx, now = new Date()): Promise<"
     ]);
   }
   return "generated";
+}
+
+/**
+ * generateInitialPlan inside its job row: running while it writes, then done with what happened, or failed. The
+ * routes call it only for a brand that needs its first plan. A job row that can't be made doesn't stop the plan.
+ * `scanAfter`: the caller starts the niche research once the plan is written (app/api/onboarding/strategy), kept on
+ * the running job as `scan_after` so the welcome can say the research waits for the plan only when it really does.
+ */
+export async function runInitialPlan(ctx: Ctx, opts: { scanAfter?: boolean } = {}, now = new Date()): Promise<string> {
+  const job = await startJob(ctx, INITIAL_PLAN_KIND, "onboarding", opts.scanAfter ? { result: { scan_after: true } } : {}).catch(() => null);
+  try {
+    const outcome = await generateInitialPlan(ctx, now);
+    await finishJob(ctx, job, { ok: true, result: { outcome } }).catch(() => undefined);
+    return outcome;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await finishJob(ctx, job, { ok: false, error: msg }).catch(() => undefined);
+    return `failed: ${msg}`;
+  }
 }

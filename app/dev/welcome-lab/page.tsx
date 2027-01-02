@@ -3,8 +3,9 @@ import WelcomeLab from "./Lab";
 
 export const metadata = { title: "Welcome lab", robots: { index: false, follow: false } };
 
-/** The welcome film over the app's own shell, without an account or a payment. Development only: production answers 404. */
-export default function WelcomeLabPage() {
+/** The welcome over the app's own shell, with stand-in setups and no account or payment. Development only: production answers 404. */
+export default async function WelcomeLabPage({ searchParams }: { searchParams: Promise<{ setup?: string }> }) {
   if (process.env.NODE_ENV === "production") notFound();
-  return <WelcomeLab />;
+  const { setup } = await searchParams;
+  return <WelcomeLab kind={["fresh", "done", "slow", "none", "fail"].includes(setup ?? "") ? setup! : "fresh"} />;
 }

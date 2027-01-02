@@ -1,108 +1,186 @@
-/* The welcome film (WelcomeFilm.tsx), over the signed-in app. One deliberate
-   look whatever the app's theme is: white, with black type and thin lines. */
+/* The welcome after a first checkout (WelcomeSetup.tsx), over the signed-in app. One deliberate look whatever the
+   app's theme is: black, white type, the manager's sphere. Timings here are presentation only; every state shown
+   comes from SOCIA's saved setup. */
 
 .wf-cover,
-.wf {
+.ws {
+  --paper: #000;
+  --ink: #fff;
+  --ink-2: rgba(255, 255, 255, 0.64);
+  --ink-3: rgba(255, 255, 255, 0.4);
+  --rule: rgba(255, 255, 255, 0.12);
+  /* The screen lifts to this when every step is done. */
+  --paper-lit: #14161b;
   --gap: 20px;
   position: fixed;
   inset: 0;
   z-index: 2147483000;
 }
 .wf-cover {
-  background: #fff;
-  /* If the film's code never arrives, the white lifts by itself. */
+  background: var(--paper);
+  /* If the welcome's code never arrives, the black lifts by itself. */
   animation: wf-lift 0s 12s forwards;
 }
 @keyframes wf-lift {
   to { visibility: hidden; }
 }
-.wf {
-  overflow: hidden;
-  color: #000;
-  font-family: var(--font-heading-face), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  user-select: none;
-  outline: none;
-}
-.wf:focus-visible { outline: none; border-radius: 0; }
-/* While the film covers it the page isn't drawn, so the film has the machine to itself. */
+/* While the welcome covers it the page isn't drawn, so the welcome has the machine to itself. */
 html[data-welcome="playing"] .s-shell main { visibility: hidden; }
 
-.wf-paper { position: absolute; inset: 0; background: #fff; }
-.wf-word,
-.wf-sentence { visibility: hidden; }
-.wf.is-on .wf-sentence,
-.wf.is-on .wf-line,
-.wf.is-on .wf-word { visibility: visible; }
-
-/* ---- the frame */
-.wf-line { position: absolute; background: #000; visibility: hidden; }
-.wf-top,
-.wf-bottom { left: var(--gap); right: var(--gap); height: 1px; }
-.wf-left,
-.wf-right,
-.wf-col-a,
-.wf-col-b { top: var(--gap); bottom: var(--gap); width: 1px; }
-.wf-top { top: var(--gap); }
-.wf-bottom { bottom: var(--gap); }
-.wf-left { left: var(--gap); }
-.wf-right { right: var(--gap); }
-.wf-col-a { left: 20%; }
-.wf-col-b { right: 20%; }
-
-/* ---- the word, each letter out of its own slot */
-.wf-word {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: clamp(26px, 2.4vw, 40px);
-  font-weight: 500;
-  line-height: 1.2;
+.ws {
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-heading-face), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  outline: none;
 }
-.wf-word span { display: block; overflow: hidden; }
-.wf-word i { display: block; font-style: normal; }
+.ws:focus-visible { outline: none; }
+.ws > *:not(.ws-controls):not(.ws-sr) { transition: opacity 0.7s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
 
-.wf-sentence {
+/* ---- the screen lifts a little when SOCIA is ready (the sphere draws its own light) */
+.ws { transition: background-color 1.6s ease; }
+.ws.is-ready { background-color: var(--paper-lit); }
+
+/* ---- the hello */
+.ws-hello {
   position: absolute;
   inset: 0;
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 0 24px;
   text-align: center;
-  font-size: min(5.2vw, 15vh);
+}
+.ws-mark {
+  margin: 0 0 18px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.32em;
+  text-indent: 0.32em;
+  color: var(--ink-2);
+}
+.ws-title {
+  margin: 0;
+  font-size: clamp(34px, 5.4vw, 76px);
   font-weight: 500;
-  line-height: 1.08;
+  line-height: 1.04;
   letter-spacing: -0.035em;
+  text-wrap: balance;
 }
-.wf-sentence p { margin: 0; }
-.wf-sentence span { display: inline-block; white-space: pre; }
-@media (max-aspect-ratio: 4/5) {
-  .wf-sentence { font-size: 12vw; }
-  .wf-sentence p { max-width: 5.5em; }
-}
+.ws-sub { margin: 0; max-width: 40ch; color: var(--ink-2); font-size: clamp(16px, 1.5vw, 20px); line-height: 1.45; text-wrap: balance; }
 
-.wf-ring {
+.ws-hello > * { opacity: 0; transform: translateY(6px); transition: opacity 0.9s ease, transform 0.9s cubic-bezier(0.2, 0.7, 0, 1); }
+.ws.is-on[data-phase="hello"] .ws-mark { opacity: 1; transform: none; transition-delay: 0.1s; }
+.ws.is-on[data-phase="hello"] .ws-title { opacity: 1; transform: none; transition-delay: 0.45s; }
+.ws.is-on[data-phase="hello"] .ws-sub { opacity: 1; transform: none; transition-delay: 1.3s; }
+.ws:not([data-phase="hello"]) .ws-hello { opacity: 0; pointer-events: none; }
+
+/* ---- the stage: the sphere, and under it the steps, the name or the end */
+.ws-stage {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  border: 1px solid #000;
-  border-radius: 50%;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top, 0px) + 56px) 20px calc(env(safe-area-inset-bottom, 0px) + 32px);
+  opacity: 0;
+}
+.ws:not([data-phase="hello"]) .ws-stage { opacity: 1; }
+.ws-sphere {
+  width: min(360px, 42vh, 80vw);
+  aspect-ratio: 1;
+  transform: scale(0.92);
+  transition: transform 1.4s cubic-bezier(0.2, 0.7, 0, 1);
+}
+.ws-sphere canvas { display: block; width: 100%; height: 100%; }
+.ws:not([data-phase="hello"]) .ws-sphere { transform: none; }
+.ws[data-phase="ready"] .ws-sphere { transform: scale(1.06); }
+
+/* The three texts share one place under the sphere and take turns. */
+.ws-steps,
+.ws-name,
+.ws-end {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: start;
+  width: min(440px, 100%);
   opacity: 0;
   pointer-events: none;
+  text-align: center;
 }
+.ws[data-phase="steps"] .ws-steps,
+.ws[data-phase="name"] .ws-name,
+.ws[data-phase="ready"] .ws-end { opacity: 1; pointer-events: auto; }
+.ws-stage > * { transition: opacity 0.7s ease; }
 
-.wf-controls {
+.ws-head { margin: 0 0 18px; font-size: clamp(22px, 2.2vw, 30px); font-weight: 500; letter-spacing: -0.02em; line-height: 1.2; }
+.ws-note { margin: 0; color: var(--ink-2); font-size: 15px; }
+.ws-list { display: grid; margin: 0; padding: 0; list-style: none; text-align: left; }
+.ws-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid var(--rule);
+  font: 400 15px/1.35 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  color: var(--ink-3);
+  transition: color 0.6s ease;
+}
+.ws-row:last-child { border-bottom: 1px solid var(--rule); }
+.ws-row.is-done,
+.ws-row.is-running { color: var(--ink); }
+.ws-label { min-width: 0; }
+.ws-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  max-width: 48%;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ws-row.is-none .ws-state { color: var(--ink-3); }
+.ws-state svg { width: 15px; height: 15px; color: var(--ink); }
+.ws[data-phase="steps"] .ws-row { animation: ws-row-in 0.6s cubic-bezier(0.2, 0.7, 0, 1) both; animation-delay: calc(var(--i) * 90ms + 0.2s); }
+@keyframes ws-row-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.ws-count { margin: 14px 0 0; color: var(--ink-3); font: 400 13px/1.3 var(--font-sans), ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+
+.ws-name-line { margin: 0; font-size: clamp(26px, 3vw, 42px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.12; text-wrap: balance; }
+.ws-name-sub { margin: 14px 0 0; color: var(--ink-2); font-size: clamp(15px, 1.4vw, 19px); line-height: 1.45; opacity: 0; transition: opacity 0.9s ease 1.2s; }
+.ws[data-phase="name"] .ws-name-sub { opacity: 1; }
+
+.ws-end-title { margin: 0; font-size: clamp(30px, 3.6vw, 52px); font-weight: 500; letter-spacing: -0.035em; line-height: 1.06; text-wrap: balance; }
+.ws-end-line { margin: 12px auto 28px; max-width: 34ch; color: var(--ink-2); font-size: clamp(15px, 1.4vw, 18px); line-height: 1.45; text-wrap: balance; }
+.ws-enter {
+  min-height: 48px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 500 15px/1 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+.ws-enter:disabled { cursor: default; }
+.ws-enter:focus { outline: none; }
+.ws-enter:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+/* ---- Sound on and Skip */
+.ws-controls {
   position: absolute;
-  right: calc(env(safe-area-inset-right, 0px) + var(--gap) + 4px);
-  top: calc(env(safe-area-inset-top, 0px) + var(--gap) + 4px);
+  right: calc(env(safe-area-inset-right, 0px) + var(--gap));
+  top: calc(env(safe-area-inset-top, 0px) + var(--gap));
   display: flex;
 }
-.wf.is-still .wf-word,
-.wf.is-still .wf-col-a,
-.wf.is-still .wf-col-b { display: none; }
-.wf-btn {
+.ws-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -110,12 +188,27 @@ html[data-welcome="playing"] .s-shell main { visibility: hidden; }
   padding: 0 12px;
   border: 0;
   background: none;
-  color: inherit;
+  color: var(--ink-2);
   font: 500 14px/1 var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   cursor: pointer;
 }
-.wf-btn:focus { outline: none; }
-.wf-btn:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 8px; }
-.wf-btn svg { width: 16px; height: 16px; }
+.ws-btn:hover { color: var(--ink); }
+.ws-btn:focus { outline: none; }
+.ws-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 8px; color: var(--ink); }
+.ws-btn svg { width: 16px; height: 16px; }
 
-.wf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ws-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Short screens: a smaller sphere, tighter rows. */
+@media (max-height: 700px) {
+  .ws-sphere { width: min(240px, 34vh, 70vw); }
+  .ws-row { padding: 7px 0; font-size: 14px; }
+  .ws-head { margin-bottom: 12px; }
+}
+@media (max-width: 480px) {
+  .ws-row { font-size: 14px; }
+}
+
+/* Reduced motion: the same words and states, faded in place; the sphere is drawn still (Sphere.tsx). */
+.ws.is-still *,
+.ws.is-still > * { transition-duration: 0.3s !important; transition-delay: 0s !important; animation: none !important; transform: none !important; }
