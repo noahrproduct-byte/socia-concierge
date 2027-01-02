@@ -42,7 +42,7 @@ describe("theme script", () => {
   });
 
   it("keeps the public site light whatever the choice", () => {
-    for (const path of ["/", "/pricing", "/privacy", "/terms", "/forgot-password", "/l/salvos"]) {
+    for (const path of ["/", "/pricing", "/privacy", "/terms", "/data-deletion", "/l/salvos"]) {
       expect(paint({ saved: "dark", path }).theme, path).toBe("light");
     }
     expect(paint({ saved: "dark", path: "/plan/calendar" }).theme).toBe("dark");
@@ -56,14 +56,14 @@ describe("theme script", () => {
     expect(isDarkOnly("/plan")).toBe(false);
   });
 
-  it("lets sign-up and login follow the device, whatever is saved, and only them", () => {
+  it("lets sign-up, login and the password pages follow the device, whatever is saved, and only them", () => {
     for (const saved of [null, "light", "dark", "system"]) {
-      for (const path of ["/signup", "/login"]) {
+      for (const path of ["/signup", "/login", "/forgot-password", "/reset-password"]) {
         expect(paint({ saved, path, deviceDark: true }).theme, `${saved} ${path}`).toBe("dark");
         expect(paint({ saved, path, deviceDark: false }).theme, `${saved} ${path}`).toBe("light");
       }
     }
-    for (const path of ["/signup", "/login"]) {
+    for (const path of ["/signup", "/login", "/forgot-password", "/reset-password"]) {
       expect(followsDevice(path), path).toBe(true);
       expect(isLightOnly(path) || isDarkOnly(path), path).toBe(false);
     }
